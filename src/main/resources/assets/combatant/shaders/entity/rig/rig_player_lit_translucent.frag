@@ -20,6 +20,7 @@ uniform sampler2D u_Lightmap;
 layout(std140) uniform RigPlayerLighting {
     vec4 u_LightCoord; // xy: lightmap, z: opacity, w: damage intensity
     vec4 u_EntityTint; // rgb: vanilla/model tint
+    vec4 u_StyleParams; // x: style id, y: animation seconds, z: per-player variant, w: intensity
 };
 layout(std140) uniform Lighting {
     vec3 Light0_Direction;
@@ -30,6 +31,8 @@ layout(location = 0) in vec2 v_TexCoord;
 layout(location = 2) in vec4 v_Color;
 layout(location = 4) in vec3 v_Normal;
 
+#include <combatant:shaders/entity/rig/player_style.glsl>
+
 void main() {
     vec4 albedo = texture(u_Texture, v_TexCoord) * v_Color;
     if (albedo.a < 0.1) discard;
@@ -37,7 +40,8 @@ void main() {
     // and modded lightmap overrides are all evaluated by Minecraft, not guessed here.
     vec3 worldLight = texture(u_Lightmap, clamp(u_LightCoord.xy,
             vec2(0.5 / 16.0), vec2(15.5 / 16.0))).rgb;
-    vec3 normal = normalize(v_Normal);
+    float nLenSq = dot(v_Normal, v_Normal);
+    vec3 normal = nLenSq > 1e-8 ? v_Normal * inversesqrt(nLenSq) : vec3(0.0, 0.0, 1.0);
     // Minecraft entity directional light, not a hardcoded light direction.
     float directional = min(1.0, 0.4 + 0.6 *
             (max(0.0, dot(normal, Light0_Direction)) +
@@ -47,6 +51,8 @@ void main() {
     vec3 hurt = min(vec3(1.0), lit * vec3(1.2, 0.35, 0.35)
             + worldLight * vec3(0.08, 0.0, 0.0));
     vec3 shaded = mix(lit, hurt, clamp(u_LightCoord.w, 0.0, 1.0));
+    shaded = combatantApplyPlayerStyle(shaded, albedo.rgb, normal, v_TexCoord,
+            worldLight, directional, u_StyleParams);
 #ifdef COMBATANT_RIG_SCENE_LINEAR
     shaded = combatantLegacyToSceneLinear(shaded);
 #endif

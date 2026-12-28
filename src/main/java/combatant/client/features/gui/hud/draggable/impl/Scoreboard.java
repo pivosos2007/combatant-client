@@ -71,12 +71,12 @@ public final class Scoreboard extends DraggableHudElement {
             .reversed()
             .thenComparing(PlayerScoreEntry::owner, String.CASE_INSENSITIVE_ORDER);
 
-    private static final float BASE_PAD_X = 3.0f;
-    private static final float BASE_PAD_Y = 2.0f;
-    private static final float BASE_ROW_GAP = 0.5f;
+    private static final float BASE_PAD_X = 6.0f;
+    private static final float BASE_PAD_Y = 4.0f;
+    private static final float BASE_ROW_GAP = 1.25f;
     private static final float BASE_SCORE_GAP = 5.0f;
-    private static final float BASE_FOOTER_GAP = 3.0f;
-    private static final float BASE_RADIUS = 2.5f;
+    private static final float BASE_FOOTER_GAP = 5.0f;
+    private static final float BASE_RADIUS = 4.0f;
     private static final float BASE_SOFTNESS = 0.7f;
     private static final float BASE_STROKE = 0.45f;
     private static final float CUSTOM_TITLE_SCALE = 0.78f;
@@ -157,7 +157,6 @@ public final class Scoreboard extends DraggableHudElement {
             new SidebarLine(Component.literal("Footer Text"), Component.empty(), true)
     );
 
-    private final List<SidebarLine> lines = new ArrayList<>();
     private final List<VanillaTextTask> vanillaTextTasks = new ArrayList<>();
 
     private boolean toggleArmed = true;
@@ -170,12 +169,11 @@ public final class Scoreboard extends DraggableHudElement {
     private int uiLabelColor;
     private int uiValueColor;
     private int uiFooterColor;
-    private float displayLabelWidth = -1.0f;
-    private float displayValueWidth = -1.0f;
-    private float displayFooterWidth = -1.0f;
+    private float displayContentWidth = -1.0f;
     private float visibilityProgress;
     private Component cachedTitle = Component.literal("Scoreboard");
-    private final List<SidebarLine> cachedLines = new ArrayList<>();
+    private List<SidebarLine> cachedLines = List.of();
+    private final TickSidebar sidebar = new TickSidebar();
 
     public Scoreboard() {
         super("scoreboard", "Scoreboard", "hud.draggable.scoreboard.description", false);
@@ -213,68 +211,12 @@ public final class Scoreboard extends DraggableHudElement {
         return noRender != null && noRender.hideScoreboard();
     }
 
-    private static float measureStyledText(TextRenderer fallback, Component text, int defaultColor, float scale) {
-        if (fallback == null || text == null) return 0.0f;
-        float width = 0.0f;
-        for (Part part : TextRenderUtil.flattenStyled(text, defaultColor)) {
-            width += partWidth(fallback, part, scale, 0.0f, 0);
-        }
-        return width;
-    }
-
-    private float measureVanillaText(Component text, int defaultColor, float scale) {
-        if (mc == null || mc.font == null || text == null) return 0.0f;
-        float width = 0.0f;
-        for (Part part : TextRenderUtil.flattenStyled(text, defaultColor)) {
-            width += mc.font.width(vanillaComponent(part)) * scale;
-        }
-        return width;
-    }
-
-    private void queueVanillaText(Component text,
-                                  int defaultColor,
-                                  float x,
-                                  float y,
-                                  float scale,
-                                  float alpha) {
-        if (mc == null || mc.font == null || text == null) return;
-        float cursorX = x;
-        for (Part part : TextRenderUtil.flattenStyled(text, defaultColor)) {
+    private void queueVanillaLine(ScoreboardLayout.Line line, float x, float y, float scale, float alpha) {
+        for (Part part : line.parts()) {
             Component component = vanillaComponent(part);
-            int color = HudRenderUtil.scaleAlpha(part.color(), alpha);
-            vanillaTextTasks.add(new VanillaTextTask(component, cursorX, y, scale, color));
-            cursorX += mc.font.width(component) * scale;
-        }
-    }
-
-    private void queueVanillaLinesCentered(float boxX,
-                                           float boxWidth,
-                                           float y,
-                                           List<List<Part>> styledLines,
-                                           float scale,
-                                           float lineHeight,
-                                           float lineGap,
-                                           float alpha) {
-        if (mc == null || mc.font == null || styledLines == null) return;
-        float cursorY = y;
-        for (List<Part> line : styledLines) {
-            float lineWidth = 0.0f;
-            for (Part part : line) {
-                lineWidth += mc.font.width(vanillaComponent(part)) * scale;
-            }
-            float cursorX = boxX + Math.max(0.0f, (boxWidth - lineWidth) * 0.5f);
-            for (Part part : line) {
-                Component component = vanillaComponent(part);
-                vanillaTextTasks.add(new VanillaTextTask(
-                        component,
-                        cursorX,
-                        cursorY,
-                        scale,
-                        HudRenderUtil.scaleAlpha(part.color(), alpha)
-                ));
-                cursorX += mc.font.width(component) * scale;
-            }
-            cursorY += lineHeight + lineGap;
+            vanillaTextTasks.add(new VanillaTextTask(component, x, y, scale,
+                    HudRenderUtil.scaleAlpha(part.color(), alpha)));
+            x += mc.font.width(component) * scale;
         }
     }
 
@@ -374,82 +316,46 @@ public final class Scoreboard extends DraggableHudElement {
         return out.toString();
     }
 
-    private static float measureStyledLineWidth(TextRenderer fallback, List<List<Part>> lines, float scale) {
-        if (fallback == null || lines == null || lines.isEmpty()) return 0.0f;
-        float widest = 0.0f;
-        for (List<Part> line : lines) {
-            float width = 0.0f;
-            int partIndex = 0;
-            for (Part part : line) {
-                width += partWidth(fallback, part, scale, 0.0f, partIndex++);
-            }
-            widest = Math.max(widest, width);
+    private void drawLine(UiDrawContext renderer,
+                          TextRenderer font,
+                          ScoreboardLayout.Line line,
+                          float x,
+                          float y,
+                          float scale,
+                          float lineHeight,
+                          float alpha,
+                          boolean customFont) {
+        if (!customFont) {
+            queueVanillaLine(line, x, y, scale, alpha);
+            return;
         }
-        return widest;
-    }
 
-    private static void renderStyledText(UiDrawContext shapeRenderer,
-                                         TextRenderer fallback,
-                                         float scale,
-                                         float x,
-                                         float y,
-                                         Component text,
-                                         int defaultColor,
-                                         boolean animated,
-                                         HudTextEffects.Effect effect,
-                                         int effectSpeed,
-                                         float timeSec,
-                                         float phase) {
-        if (fallback == null || text == null) return;
-        float cursorX = x;
-        int partIndex = 0;
-        float lineHeight = rendererHeight(fallback, scale);
-        for (Part part : TextRenderUtil.flattenStyled(text, defaultColor)) {
-            TextRenderer renderer = styledRenderer(fallback, part);
-            String renderText = part.obfuscated() ? obfuscate(part.text(), timeSec + phase, partIndex) : part.text();
-            float partW = renderTextRuns(shapeRenderer, renderer, scale, cursorX, y, renderText, part.color(), animated,
-                    effect, effectSpeed, timeSec + phase + partIndex * 0.12f);
-            renderDecorations(shapeRenderer, cursorX, y, partW, lineHeight, part);
-            cursorX += partW;
-            partIndex++;
+        int index = 0;
+        for (Part part : line.parts()) {
+            TextRenderer partFont = styledRenderer(font, part);
+            String text = part.obfuscated() ? obfuscate(part.text(), 0.0f, index) : part.text();
+            float advance = renderTextRuns(renderer, partFont, scale, x, y, text, part.color(),
+                    false, HudTextEffects.Effect.NONE, 1, 0.0f);
+            renderDecorations(renderer, x, y, advance, lineHeight, part);
+            x += advance;
+            index++;
         }
     }
 
-    private static void renderStyledLinesCentered(UiDrawContext shapeRenderer,
-                                                  TextRenderer fallback,
-                                                  float scale,
-                                                  float boxX,
-                                                  float boxWidth,
-                                                  float y,
-                                                  List<List<Part>> lines,
-                                                  float lineGap,
-                                                  boolean animated,
-                                                  HudTextEffects.Effect effect,
-                                                  int effectSpeed,
-                                                  float timeSec) {
-        if (fallback == null || lines == null || lines.isEmpty()) return;
-        float lineHeight = rendererHeight(fallback, scale);
-        float cursorY = y;
-        for (int lineIndex = 0; lineIndex < lines.size(); lineIndex++) {
-            List<Part> line = lines.get(lineIndex);
-            float lineWidth = 0.0f;
-            int measurePart = 0;
-            for (Part part : line) {
-                lineWidth += partWidth(fallback, part, scale, timeSec + lineIndex * 0.18f, measurePart++);
-            }
-            float cursorX = boxX + Math.max(0.0f, (boxWidth - lineWidth) * 0.5f);
-            int partIndex = 0;
-            for (Part part : line) {
-                TextRenderer renderer = styledRenderer(fallback, part);
-                String renderText = part.obfuscated() ? obfuscate(part.text(), timeSec + lineIndex * 0.18f, partIndex) : part.text();
-                float partW = renderTextRuns(shapeRenderer, renderer, scale, cursorX, cursorY, renderText, part.color(), animated,
-                        effect, effectSpeed, timeSec + lineIndex * 0.18f + partIndex * 0.12f);
-                renderDecorations(shapeRenderer, cursorX, cursorY, partW, lineHeight, part);
-                cursorX += partW;
-                partIndex++;
-            }
-            cursorY += lineHeight + lineGap;
-        }
+    private static List<Part> protectedParts(List<Part> parts) {
+        return parts.stream()
+                .map(part -> {
+                    String text = NameProtect.applyDisplay(part.text());
+                    return text.equals(part.text()) ? part : new Part(text, part.color(), part.bold(), part.italic(),
+                            part.underline(), part.strikethrough(), part.obfuscated());
+                })
+                .toList();
+    }
+
+    private ScoreboardLayout.PartWidth textMeasure(TextRenderer renderer, float scale, boolean customFont) {
+        return customFont
+                ? (part, index) -> partWidth(renderer, part, scale, 0.0f, index)
+                : (part, index) -> mc.font.width(vanillaComponent(part)) * scale;
     }
 
     private static TextRenderer styledRenderer(TextRenderer fallback, Part part) {
@@ -483,36 +389,32 @@ public final class Scoreboard extends DraggableHudElement {
     }
 
     private static float measureTextRuns(TextRenderer preferred, float scale, String text) {
-        text = NameProtect.applyMeasure(text);
         if (preferred == null || text == null || text.isEmpty()) return 0.0f;
         TextRenderer current = null;
+        int runStart = 0;
         float width = 0.0f;
         float svgAdvance = svgGlyphSize(preferred, scale);
-        try {
-            for (int i = 0; i < text.length(); ) {
-                int cp = text.codePointAt(i);
-                if (TextGlyphFallback.shouldUseVanillaSvg(preferred, cp)) {
-                    if (current != null) {
-                        current.end();
-                        current = null;
-                    }
-                    width += svgAdvance;
-                    i += Character.charCount(cp);
-                    continue;
-                }
-                String glyph = new String(Character.toChars(cp));
-                TextRenderer next = rendererForGlyph(preferred, cp);
-                if (next != current) {
-                    if (current != null) current.end();
-                    current = next;
-                    current.begin(scale, false, false);
-                }
-                width += (float) current.getWidth(glyph, false);
-                i += Character.charCount(cp);
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            boolean svg = TextGlyphFallback.shouldUseVanillaSvg(preferred, cp);
+            TextRenderer next = svg ? null : rendererForGlyph(preferred, cp);
+            if (next != current) {
+                if (current != null) width += measureRun(current, text.substring(runStart, i), scale);
+                current = next;
+                runStart = i;
             }
-            return width;
+            if (svg) width += svgAdvance;
+            i += Character.charCount(cp);
+        }
+        return current == null ? width : width + measureRun(current, text.substring(runStart), scale);
+    }
+
+    private static float measureRun(TextRenderer renderer, String text, float scale) {
+        renderer.begin(scale, false, false);
+        try {
+            return (float) renderer.getWidth(text, false);
         } finally {
-            if (current != null) current.end();
+            renderer.end();
         }
     }
 
@@ -527,7 +429,6 @@ public final class Scoreboard extends DraggableHudElement {
                                         HudTextEffects.Effect effect,
                                         int effectSpeed,
                                         float timeSec) {
-        text = NameProtect.applyDisplay(text);
         if (preferred == null || text == null || text.isEmpty()) return 0.0f;
         TextRenderer current = null;
         StringBuilder run = new StringBuilder();
@@ -670,6 +571,7 @@ public final class Scoreboard extends DraggableHudElement {
 
     @Override
     public void onTick() {
+        sidebar.invalidate();
         if (!toggleInit) {
             if (mc == null || mc.getWindow() == null) {
                 return;
@@ -707,18 +609,16 @@ public final class Scoreboard extends DraggableHudElement {
             height = 0.0f;
             return;
         }
-        Objective objective = resolveObjective();
-        List<SidebarLine> nextLines = objective != null || preview
-                ? resolveLines(objective, preview)
-                : List.of();
-        boolean targetVisible = (preview || (isEnabled() && !isHiddenByNoRender()))
-                && !nextLines.isEmpty();
+        boolean allowed = preview || (isEnabled() && !isHiddenByNoRender());
+        Objective objective = allowed ? resolveObjective() : null;
+        List<SidebarLine> nextLines = sidebar.lines(objective);
+        if (preview && nextLines.isEmpty()) nextLines = previewLinesSample;
+        boolean targetVisible = !nextLines.isEmpty();
         float visibility = updateVisibility(targetVisible);
 
         if (targetVisible) {
             cachedTitle = resolveTitle(objective, preview);
-            cachedLines.clear();
-            cachedLines.addAll(nextLines);
+            cachedLines = nextLines;
         }
         if (visibility <= 0.001f || cachedLines.isEmpty()) {
             width = 0.0f;
@@ -727,80 +627,79 @@ public final class Scoreboard extends DraggableHudElement {
         }
 
         updatePalette();
-        Component title = cachedTitle;
-        lines.clear();
-        lines.addAll(cachedLines);
 
         float baseScale = HudScale.scale(screenW, screenH) * scale.get().floatValue();
-        float padX = BASE_PAD_X * baseScale;
+        float maxPanelWidth = Math.min(216.0f * baseScale, screenW * 0.4f);
+        float padX = Math.min(BASE_PAD_X * baseScale, maxPanelWidth * 0.1f);
         float padY = BASE_PAD_Y * baseScale;
         float rowGap = BASE_ROW_GAP * baseScale;
-        float scoreGap = BASE_SCORE_GAP * baseScale;
         float footerGap = BASE_FOOTER_GAP * baseScale;
         float radius = BASE_RADIUS * baseScale;
-        boolean customFont = FONT_CUSTOM.equals(fontMode.get());
+        float contentLimit = maxPanelWidth - 2.0f * padX;
+        float scoreGap = Math.min(BASE_SCORE_GAP * baseScale, contentLimit * 0.08f);
+        boolean customFont = FONT_CUSTOM.equals(fontMode.get()) || mc.font == null;
         float titleScale = CUSTOM_TITLE_SCALE * baseScale;
         float textScale = CUSTOM_TEXT_SCALE * baseScale;
         TextRenderer fallback = textRenderer != null ? textRenderer : TextRenderer.get();
         TextRenderer titleRenderer = BuiltinFontCatalog.MONTSERRAT_BOLD_ITALIC.renderer(fallback);
         TextRenderer bodyRenderer = BuiltinFontCatalog.MONTSERRAT_MEDIUM.renderer(titleRenderer);
-        if (titleRenderer == null) titleRenderer = fallback;
-        if (bodyRenderer == null) bodyRenderer = titleRenderer;
+        if (titleRenderer == null || bodyRenderer == null) {
+            width = 0.0f;
+            height = 0.0f;
+            return;
+        }
 
-        Component normalizedTitle = customFont ? normalizeHeaderTitle(title) : title;
-
-        List<List<Part>> titleLines = splitStyledLines(normalizedTitle, uiTitleColor);
-        float titleW = measureStyledLineWidth(titleRenderer, titleLines, titleScale);
         float titleH = rendererHeight(titleRenderer, titleScale);
-
         float textH = rendererHeight(bodyRenderer, textScale);
-        float vanillaTitleScale = titleH / Math.max(1.0f, mc.font.lineHeight);
-        float vanillaTextScale = textH / Math.max(1.0f, mc.font.lineHeight);
-        float maxLabelW = 0.0f;
-        float maxValueW = 0.0f;
-        float maxFooterW = 0.0f;
-        float[] measuredValueWidths = new float[lines.size()];
-        int measureIndex = -1;
-        for (SidebarLine line : lines) {
-            measureIndex++;
-            if (line.footer()) {
-                maxFooterW = Math.max(maxFooterW, measureStyledText(bodyRenderer, line.label(), uiFooterColor, textScale));
-                continue;
-            }
-            maxLabelW = Math.max(maxLabelW, measureStyledText(bodyRenderer, line.label(), uiLabelColor, textScale));
-            if (redNumbers.get() && !isBlankText(line.value())) {
-                float valueWidth = measureStyledText(bodyRenderer, line.value(), uiValueColor, textScale);
-                measuredValueWidths[measureIndex] = valueWidth;
-                maxValueW = Math.max(maxValueW, valueWidth);
-            }
+        if (!customFont) {
+            titleScale = titleH / Math.max(1.0f, mc.font.lineHeight);
+            textScale = textH / Math.max(1.0f, mc.font.lineHeight);
+        }
+        ScoreboardLayout.PartWidth measureTitle = textMeasure(titleRenderer, titleScale, customFont);
+        ScoreboardLayout.PartWidth measureBody = textMeasure(bodyRenderer, textScale, customFont);
+        Component title = customFont ? normalizeHeaderTitle(cachedTitle) : cachedTitle;
+        float widestTitle = 0.0f;
+        var titleLines = new ArrayList<ScoreboardLayout.Line>();
+        for (List<Part> parts : splitStyledLines(title, uiTitleColor)) {
+            ScoreboardLayout.Line line = ScoreboardLayout.fit(protectedParts(parts), contentLimit, measureTitle);
+            titleLines.add(line);
+            widestTitle = Math.max(widestTitle, line.width());
         }
 
-        displayLabelWidth = smoothWidth(displayLabelWidth, maxLabelW);
-        displayValueWidth = smoothWidth(displayValueWidth, maxValueW);
-        displayFooterWidth = smoothWidth(displayFooterWidth, maxFooterW);
+        int footerStart = ScoreboardLayout.footerStart(cachedLines, SidebarLine::blankScore);
+        boolean showValues = redNumbers.get();
+        var values = new ArrayList<ScoreboardLayout.Line>(cachedLines.size());
+        float widestValue = 0.0f;
+        for (SidebarLine line : cachedLines) {
+            List<Part> parts = showValues && !line.blankScore()
+                    ? protectedParts(TextRenderUtil.flattenStyled(line.value(), uiValueColor))
+                    : List.of();
+            ScoreboardLayout.Line value = ScoreboardLayout.fit(parts, contentLimit * 0.3f, measureBody);
+            values.add(value);
+            widestValue = Math.max(widestValue, value.width());
+        }
+        float valueColumn = widestValue > 0.0f ? widestValue + scoreGap : 0.0f;
 
-        float widestRow = displayLabelWidth + (displayValueWidth > 0.0f ? scoreGap + displayValueWidth : 0.0f);
-        float widest = Math.max(titleW, Math.max(widestRow, displayFooterWidth));
-        width = padX * 2.0f + widest;
+        float widest = widestTitle;
+        var labels = new ArrayList<ScoreboardLayout.Line>(cachedLines.size());
+        for (int i = 0; i < cachedLines.size(); i++) {
+            boolean footer = i >= footerStart;
+            int color = footer ? uiFooterColor : uiLabelColor;
+            List<Part> parts = protectedParts(TextRenderUtil.flattenStyled(cachedLines.get(i).label(), color));
+            float reserved = footer ? 0.0f : valueColumn;
+            ScoreboardLayout.Line label = ScoreboardLayout.fit(parts, Math.max(0.0f, contentLimit - reserved), measureBody);
+            labels.add(label);
+            widest = Math.max(widest, label.width() + reserved);
+        }
+
+        displayContentWidth = Math.min(contentLimit, smoothWidth(displayContentWidth, widest));
+        width = 2.0f * padX + displayContentWidth;
         float titleLineGap = BASE_TITLE_LINE_GAP * baseScale;
-        float titleBlockHeight = titleLines.size() * titleH + Math.max(0, titleLines.size() - 1) * titleLineGap;
-        float headerHeight = titleBlockHeight + padY * 2.0f;
-
-        int footerCount = 0;
-        int bodyCount = 0;
-        for (SidebarLine line : lines) {
-            if (line.footer()) {
-                footerCount++;
-            } else {
-                bodyCount++;
-            }
-        }
-
-        float rowsH = bodyCount > 0 ? bodyCount * textH + Math.max(0, bodyCount - 1) * rowGap : 0.0f;
-        float footersH = footerCount > 0 ? footerCount * textH + Math.max(0, footerCount - 1) * rowGap : 0.0f;
-        float footerSectionGap = footerCount > 0 && bodyCount > 0 ? footerGap : 0.0f;
-        float bodyHeight = padY + rowsH + footerSectionGap + footersH + padY;
-        height = headerHeight + bodyHeight;
+        float headerHeight = 2.0f * padY + titleLines.size() * titleH + (titleLines.size() - 1) * titleLineGap;
+        float rowPitch = textH + rowGap;
+        boolean hasFooter = footerStart < labels.size();
+        height = headerHeight + 2.0f * padY + labels.size() * rowPitch - rowGap
+                + (hasFooter ? footerGap : 0.0f);
         float drawY = y + (1.0f - visibility) * 5.0f * baseScale;
         double previousRendererAlpha = renderer.colorOpacity();
         renderer.colorOpacity(previousRendererAlpha * visibility);
@@ -809,81 +708,59 @@ public final class Scoreboard extends DraggableHudElement {
             if (bodyRenderer != titleRenderer) bodyRenderer.setAlpha(visibility);
         }
 
-        if (shadowEnabled.get()) {
-            HudRenderUtil.drawHudShadow(
-                    renderer, x, drawY, width, height, radius, baseScale,
-                    isThemeShadow(), shadowAlpha.get(), 1.0f,
-                    themeShadowStrength.get() / 100.0f
-            );
-        }
+        try {
+            if (shadowEnabled.get()) {
+                HudRenderUtil.drawHudShadow(renderer, x, drawY, width, height, radius, baseScale,
+                        isThemeShadow(), shadowAlpha.get(), 1.0f, themeShadowStrength.get() / 100.0f);
+            }
 
-        boolean blurEnabled = isBlurEffect();
-        if (blurEnabled) {
-            drawBlur(x, drawY, width, height, radius, visibility);
-            drawBlur(x, drawY, width, headerHeight, radius, visibility);
-        }
-        float bodyY = drawY + headerHeight;
-        drawBackground(renderer, x, drawY, width, height, radius, baseScale);
-        drawHeader(renderer, x, drawY, width, headerHeight, radius);
+            if (isBlurEffect()) {
+                drawBlur(x, drawY, width, height, radius, visibility);
+            }
+            drawBackground(renderer, x, drawY, width, height, radius, baseScale);
+            drawHeader(renderer, x, drawY, width, headerHeight, radius);
 
-        float cursorY = bodyY + padY;
-        float titleY = drawY + (headerHeight - titleBlockHeight) * 0.5f;
+            float contentX = x + padX;
+            int accent = isThemeMode() ? theme().accent() : uiTitleColor;
+            float accentWidth = width * 0.42f;
+            float hairline = Math.max(0.5f, 0.65f * baseScale);
+            renderer.submit(UiBoxComponent.roundedRect(x + (width - accentWidth) * 0.5f,
+                    drawY, accentWidth, hairline, hairline * 0.5f, HudRenderUtil.setAlpha(accent, 190)));
 
-        if (customFont) {
-            renderStyledLinesCentered(renderer, titleRenderer, titleScale, x, width, titleY, titleLines, titleLineGap,
-                    false, HudTextEffects.Effect.NONE, 1, 0.0f);
-        } else {
-            queueVanillaLinesCentered(x, width, titleY, titleLines, vanillaTitleScale,
-                    titleH, titleLineGap, visibility);
-        }
+            float titleY = drawY + padY;
+            for (ScoreboardLayout.Line line : titleLines) {
+                drawLine(renderer, titleRenderer, line, x + (width - line.width()) * 0.5f,
+                        titleY, titleScale, titleH, visibility, customFont);
+                titleY += titleH + titleLineGap;
+            }
 
-        boolean footerStarted = false;
-        int drawIndex = -1;
-        for (SidebarLine line : lines) {
-            drawIndex++;
-            if (line.footer()) {
-                if (!footerStarted && bodyCount > 0) {
+            float cursorY = drawY + headerHeight + padY;
+            for (int i = 0; i < labels.size(); i++) {
+                if (hasFooter && i == footerStart) {
+                    float separatorY = cursorY + (footerGap - rowGap - hairline) * 0.5f;
+                    renderer.submit(UiRectComponent.fill(contentX, separatorY, displayContentWidth,
+                            hairline, HudRenderUtil.setAlpha(accent, 78)));
                     cursorY += footerGap;
-                    footerStarted = true;
+                } else if (i < footerStart && i % 2 == 1) {
+                    renderer.submit(UiBoxComponent.roundedRect(
+                            x + padX * 0.5f, cursorY - rowGap * 0.5f, width - padX, rowPitch,
+                            1.5f * baseScale, HudRenderUtil.setAlpha(uiTitleColor, 13)));
                 }
-                if (customFont) {
-                    renderStyledText(renderer, bodyRenderer, textScale, x + padX, cursorY, line.label(), uiFooterColor,
-                            false, HudTextEffects.Effect.NONE, 1, 0.0f, 0.0f);
-                } else {
-                    queueVanillaText(line.label(), uiFooterColor, x + padX, cursorY,
-                            vanillaTextScale, visibility);
-                }
-                cursorY += textH + rowGap;
-                continue;
-            }
 
+                drawLine(renderer, bodyRenderer, labels.get(i), contentX,
+                        cursorY, textScale, textH, visibility, customFont);
+                ScoreboardLayout.Line value = values.get(i);
+                drawLine(renderer, bodyRenderer, value, x + width - padX - value.width(),
+                        cursorY, textScale, textH, visibility, customFont);
+                cursorY += rowPitch;
+            }
+        } finally {
             if (customFont) {
-                renderStyledText(renderer, bodyRenderer, textScale, x + padX, cursorY, line.label(), uiLabelColor,
-                        false, HudTextEffects.Effect.NONE, 1, 0.0f, 0.0f);
-            } else {
-                queueVanillaText(line.label(), uiLabelColor, x + padX, cursorY,
-                        vanillaTextScale, visibility);
+                titleRenderer.setAlpha(1.0);
+                if (bodyRenderer != titleRenderer) bodyRenderer.setAlpha(1.0);
             }
-            if (redNumbers.get() && !isBlankText(line.value())) {
-                float valueW = customFont
-                        ? measuredValueWidths[drawIndex]
-                        : measureVanillaText(line.value(), uiValueColor, vanillaTextScale);
-                float valueX = x + width - padX - valueW;
-                if (customFont) {
-                    renderStyledText(renderer, bodyRenderer, textScale, valueX, cursorY, line.value(), uiValueColor,
-                            false, HudTextEffects.Effect.NONE, 1, 0.0f, 0.0f);
-                } else {
-                    queueVanillaText(line.value(), uiValueColor, valueX, cursorY,
-                            vanillaTextScale, visibility);
-                }
-            }
-            cursorY += textH + rowGap;
+            renderer.colorOpacity(previousRendererAlpha);
         }
-        if (customFont) {
-            titleRenderer.setAlpha(1.0);
-            if (bodyRenderer != titleRenderer) bodyRenderer.setAlpha(1.0);
-        }
-        renderer.colorOpacity(previousRendererAlpha);
     }
 
     @Override
@@ -940,11 +817,26 @@ public final class Scoreboard extends DraggableHudElement {
         return isBlankText(title) ? Component.literal("Scoreboard") : title;
     }
 
-    private List<SidebarLine> resolveLines(Objective objective, boolean preview) {
-        if (objective == null) {
-            return preview ? previewLinesSample : List.of();
+    /** Server data is formatted once per client tick. Theme, fonts and animation remain per-frame. */
+    static final class TickSidebar {
+        private Objective source;
+        private List<SidebarLine> lines = List.of();
+
+        void invalidate() {
+            source = null;
+            lines = List.of();
         }
 
+        List<SidebarLine> lines(Objective objective) {
+            if (objective != source) {
+                lines = objective == null ? List.of() : resolveLines(objective);
+                source = objective;
+            }
+            return lines;
+        }
+    }
+
+    private static List<SidebarLine> resolveLines(Objective objective) {
         net.minecraft.world.scores.Scoreboard scoreboard = objective.getScoreboard();
         NumberFormat numberFormat = objective.numberFormatOrDefault(StyledFormat.SIDEBAR_DEFAULT);
         List<SidebarLine> resolved = new ArrayList<>();
@@ -974,7 +866,7 @@ public final class Scoreboard extends DraggableHudElement {
             );
         }
 
-        return resolved.isEmpty() && preview ? previewLinesSample : resolved;
+        return resolved;
     }
 
     private void toggleNoRenderHidden() {
@@ -1019,7 +911,7 @@ public final class Scoreboard extends DraggableHudElement {
                     Math.min(panelAlpha, 190)
             );
             uiTitleColor = theme().textPrimary();
-            uiLabelColor = theme().textMuted();
+            uiLabelColor = HudRenderUtil.mixColor(theme().textPrimary(), theme().textMuted(), 0.25f);
             uiValueColor = theme().textPrimary();
             uiFooterColor = HudRenderUtil.mixColor(theme().accent(), theme().textPrimary(), 0.35f);
             return;
@@ -1120,7 +1012,7 @@ public final class Scoreboard extends DraggableHudElement {
         return !EFFECT_NONE.equals(bgEffect.get());
     }
 
-    private record SidebarLine(Component label, Component value, boolean footer) {
+    record SidebarLine(Component label, Component value, boolean blankScore) {
     }
 
     private record VanillaTextTask(Component component, float x, float y, float scale, int color) {

@@ -9,6 +9,9 @@ package combatant.client.features.gui.hud.draggable.impl;
 
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiDynamicPatchBuffer;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderContext;
@@ -18,6 +21,7 @@ import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModule;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModuleHandle;
 import combatant.client.render.engine.text.TextRenderer;
 import combatant.client.util.resources.asset.UiScriptAsset;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +32,15 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 final class ScriptedStatisticsHudPanel {
     private final UiScriptModuleHandle moduleHandle = HudScriptLayouts.handle(ScriptedStatisticsHudPanel.class);
     private final CachedUiScriptRuntime runtime = new CachedUiScriptRuntime(HudScriptLayouts.runtimeReporter());
+    private final PatchCache patchCache = new PatchCache();
+    private BoundsCache boundsCache;
+
+    static BoundsCache boundsCacheFor(BoundsCache current, UiRuntime runtime) {
+        if (current != null && current.runtime == runtime && current.revision == runtime.treeRevision()) {
+            return current;
+        }
+        return new BoundsCache(runtime);
+    }
 
     private static String hex(int argb) {
         return UiScriptColor.hex(argb);
@@ -39,13 +52,6 @@ final class ScriptedStatisticsHudPanel {
 
     private static String string(Object value) {
         return value instanceof String text ? text : "";
-    }
-
-    private static void putPatch(LinkedHashMap<String, LinkedHashMap<String, Object>> patches,
-                                 String key,
-                                 String prop,
-                                 Object value) {
-        patches.computeIfAbsent(key, ignored -> new LinkedHashMap<>()).put(prop, value);
     }
 
     boolean render(UiDrawContext renderer,
@@ -60,14 +66,15 @@ final class ScriptedStatisticsHudPanel {
         HudScriptLayouts.pollReloadCombo(mc);
         if (moduleHandle.consumeChanged()) {
             runtime.reset();
+            boundsCache = null;
         }
 
         UiScriptModule module = ensureModule(mc);
         if (module == null) return false;
 
         TextRenderer fallback = textRenderer != null ? textRenderer : TextRenderer.get();
-        LinkedHashMap<String, Object> props = panel.toProps();
-        UiRuntime baked = runtime.bake(
+        patchCache.bind(panel);
+        UiRuntime baked = runtime.bakeDynamic(
                 moduleHandle,
                 module,
                 "statistics",
@@ -79,12 +86,14 @@ final class ScriptedStatisticsHudPanel {
                 0.0f,
                 panel.width,
                 panel.height,
-                () -> props,
-                panel::patches
+                panel::toProps,
+                patchCache
         );
         if (baked == null) return false;
+        BoundsCache bounds = boundsCacheFor(boundsCache, baked);
+        boundsCache = bounds;
         baked.render(new UiRenderContext(renderer, fallback, ctx, tickDelta, UiProjectionMode.CURRENT)
-                .at(panel.x, panel.y, panel.renderScale));
+                .at(panel.x, panel.y, panel.renderScale), () -> panel.patchAnimatedBounds(baked.root(), bounds));
         return true;
     }
 
@@ -229,31 +238,78 @@ final class ScriptedStatisticsHudPanel {
             for (Map<String, Object> row : rows) {
                 h = CachedUiScriptRuntime.mix(h, string(row.get("key")));
                 h = CachedUiScriptRuntime.mix(h, string(row.get("label")));
-                h = CachedUiScriptRuntime.mix(h, floatValue(row.get("animation")));
             }
             h = mixPalette(h);
             return h;
         }
 
-        LinkedHashMap<String, LinkedHashMap<String, Object>> patches() {
-            LinkedHashMap<String, LinkedHashMap<String, Object>> patches = new LinkedHashMap<>();
+        void patchAnimatedBounds(UiNode root, BoundsCache cache) {
+            if (root == null) return;
+            BoundsCache nodes = cache != null && cache.root == root ? cache : BoundsCache.forRoot(root);
+            float rowLeft = 7.0f;
+            float contentRight = showPlayTime ? width - 62.0f : width - 6.0f;
+            float rowWidth = Math.max(0.0f, contentRight - rowLeft);
+            float fullRowHeight = rowTextHeight + 4.0f;
+            float cursorY = 23.0f;
             for (Map<String, Object> row : rows) {
                 String key = string(row.get("key"));
-                putPatch(patches, "stat:" + key + ":value", "text", string(row.get("value")));
+                Object animRaw = row.get("animation");
+                float progress = Math.max(0.0f, Math.min(1.0f, animRaw instanceof Number ? floatValue(animRaw) : 1.0f));
+                UiNode rowNode = nodes.row(key);
+                if (rowNode != null) {
+                    rowNode.patchFloatProp("runtimeOpacity", progress);
+                    float slideX = (1.0f - progress) * 5.0f;
+                    float clipHeight = fullRowHeight * progress;
+                    UiBounds before = rowNode.bounds();
+                    float nextX = rowLeft + slideX;
+                    float nextW = Math.max(0.0f, rowWidth - slideX);
+                    if (Float.floatToIntBits(before.x()) != Float.floatToIntBits(nextX)
+                            || Float.floatToIntBits(before.y()) != Float.floatToIntBits(cursorY)
+                            || Float.floatToIntBits(before.width()) != Float.floatToIntBits(nextW)
+                            || Float.floatToIntBits(before.height()) != Float.floatToIntBits(clipHeight)) {
+                        float dy = cursorY - before.y();
+                        float dx = nextX - before.x();
+                        rowNode.setBounds(new UiBounds(nextX, cursorY, nextW, clipHeight));
+                        if (dx != 0.0f || dy != 0.0f) {
+                            translateChildren(rowNode, dx, dy);
+                        }
+                    }
+                }
+                cursorY += 12.0f * progress;
+            }
+        }
+
+        private static void translateChildren(UiNode node, float dx, float dy) {
+            for (UiNode child : node.children()) {
+                UiBounds b = child.bounds();
+                child.setBounds(new UiBounds(b.x() + dx, b.y() + dy, b.width(), b.height()));
+                if (!child.children().isEmpty()) translateChildren(child, dx, dy);
+            }
+        }
+
+        /** Direct typed instructions; never allocate per-frame patch maps. */
+        void writeDynamicPatches(UiDynamicPatchBuffer patches) {
+            writeDynamicPatches(patches, new PatchCache());
+        }
+
+        void writeDynamicPatches(UiDynamicPatchBuffer patches, PatchCache cache) {
+            if (patches == null) return;
+            for (Map<String, Object> row : rows) {
+                String key = string(row.get("key"));
+                patches.put(cache.statValueKey(key), "text", string(row.get("value")));
             }
             if (showPlayTime) {
-                putPatch(patches, "playtime:value", "text", playTime);
-                putPatch(patches, "playtime:arc", "endAngle", arcEndAngle);
-                putPatch(patches, "playtime:arc", "hashTime", arcHashTime);
+                patches.put("playtime:value", "text", playTime);
+                patches.putFloat("playtime:arc", "endAngle", arcEndAngle);
+                patches.putFloat("playtime:arc", "hashTime", arcHashTime);
             }
-            putPatch(patches, "header:icon", "tint", hex(headerIconColor));
-            putPatch(patches, "header:icon", "gradientStartColor", hex(headerIconGradientStart));
-            putPatch(patches, "header:icon", "gradientEndColor", hex(headerIconGradientEnd));
+            patches.put("header:icon", "tint", cache.iconColorHex(headerIconColor));
+            patches.put("header:icon", "gradientStartColor", cache.gradientStartHex(headerIconGradientStart));
+            patches.put("header:icon", "gradientEndColor", cache.gradientEndHex(headerIconGradientEnd));
             if (showGraph) {
-                putPatch(patches, "graph:average", "text", "Average: " + averageSpeed);
-                putPatch(patches, "graph:series", "values", graphValues);
+                patches.put("graph:average", "text", cache.averageText(averageSpeed));
+                patches.put("graph:series", "values", graphValues);
             }
-            return patches;
         }
 
         private long mixPalette(long h) {
@@ -269,6 +325,116 @@ final class ScriptedStatisticsHudPanel {
             h = CachedUiScriptRuntime.mix(h, palette.divider());
             h = CachedUiScriptRuntime.mix(h, palette.blurTint());
             return h;
+        }
+    }
+
+    static final class PatchCache implements CachedUiScriptRuntime.DynamicPatchFactory {
+        private static final int MAX_CACHED_ROW_KEYS = 1024;
+        private final HashMap<String, String> statValueKeys = new HashMap<>();
+        private Panel panel;
+        private String lastAverageSpeed;
+        private String lastAverageText;
+        private boolean hasIconColor;
+        private int lastIconColor;
+        private String iconColorHex;
+        private boolean hasGradientStart;
+        private int lastGradientStart;
+        private String gradientStartHex;
+        private boolean hasGradientEnd;
+        private int lastGradientEnd;
+        private String gradientEndHex;
+
+        void bind(Panel panel) {
+            this.panel = panel;
+        }
+
+        @Override
+        public void write(UiDynamicPatchBuffer patches) {
+            Panel current = panel;
+            if (current != null) current.writeDynamicPatches(patches, this);
+        }
+
+        String statValueKey(String rowKey) {
+            String key = statValueKeys.get(rowKey);
+            if (key != null) return key;
+            if (statValueKeys.size() >= MAX_CACHED_ROW_KEYS) statValueKeys.clear();
+            key = "stat:" + rowKey + ":value";
+            statValueKeys.put(rowKey, key);
+            return key;
+        }
+
+        String averageText(String averageSpeed) {
+            if (lastAverageText == null || !averageSpeed.equals(lastAverageSpeed)) {
+                lastAverageSpeed = averageSpeed;
+                lastAverageText = "Average: " + averageSpeed;
+            }
+            return lastAverageText;
+        }
+
+        String iconColorHex(int argb) {
+            if (!hasIconColor || lastIconColor != argb) {
+                hasIconColor = true;
+                lastIconColor = argb;
+                iconColorHex = hex(argb);
+            }
+            return iconColorHex;
+        }
+
+        String gradientStartHex(int argb) {
+            if (!hasGradientStart || lastGradientStart != argb) {
+                hasGradientStart = true;
+                lastGradientStart = argb;
+                gradientStartHex = hex(argb);
+            }
+            return gradientStartHex;
+        }
+
+        String gradientEndHex(int argb) {
+            if (!hasGradientEnd || lastGradientEnd != argb) {
+                hasGradientEnd = true;
+                lastGradientEnd = argb;
+                gradientEndHex = hex(argb);
+            }
+            return gradientEndHex;
+        }
+    }
+
+    static final class BoundsCache {
+        final UiRuntime runtime;
+        final long revision;
+        final UiNode root;
+        private final HashMap<String, UiNode> rowsByKey = new HashMap<>();
+
+        BoundsCache(UiRuntime runtime) {
+            this(runtime, runtime.treeRevision(), runtime.root());
+        }
+
+        private BoundsCache(UiRuntime runtime, long revision, UiNode root) {
+            this.runtime = runtime;
+            this.revision = revision;
+            this.root = root;
+        }
+
+        static BoundsCache forRoot(UiNode root) {
+            return new BoundsCache(null, Long.MIN_VALUE, root);
+        }
+
+        UiNode row(String rowKey) {
+            UiNode cached = rowsByKey.get(rowKey);
+            if (cached != null) return cached;
+            UiNode found = findNode(root, "stat:" + rowKey);
+            if (found != null) rowsByKey.put(rowKey, found);
+            return found;
+        }
+
+        private static UiNode findNode(UiNode node, String key) {
+            if (node == null) return null;
+            if (node.key().equals(key)) return node;
+            for (UiNode child : node.children()) {
+                UiNode match = findNode(child, key);
+                if (match != null) return match;
+            }
+            return null;
         }
     }
 }

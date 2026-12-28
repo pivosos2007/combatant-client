@@ -13,7 +13,9 @@ import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.WorldChangeEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ServerboundChatCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.world.InteractionHand;
@@ -55,7 +57,8 @@ public final class TeleportImpulseTracker {
 
     @EventHandler
     private void onTick(GameTickEvent event) {
-        LocalPlayer player = Minecraft.getInstance().player;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null) return;
         if (player.isUsingItem() && player.getUseItem().is(Items.CHORUS_FRUIT)) {
             chorusTick = player.tickCount;
@@ -64,7 +67,9 @@ public final class TeleportImpulseTracker {
 
     @EventHandler
     private void onSend(PacketEvent.Send event) {
-        LocalPlayer player = Minecraft.getInstance().player;
+        if (event.isCancelled()) return;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null) return;
         if (event.getPacket() instanceof ServerboundUseItemPacket packet) {
             ItemStack item = packet.hand() == InteractionHand.MAIN_HAND
@@ -79,8 +84,14 @@ public final class TeleportImpulseTracker {
 
     @EventHandler(priority = -100)
     private void onReceive(PacketEvent.Receive event) {
-        if (!(event.getPacket() instanceof ClientboundPlayerPositionPacket packet) || event.isCancelled()) return;
-        LocalPlayer player = Minecraft.getInstance().player;
+        Object received = event.getPacket();
+        if (received instanceof ClientboundRespawnPacket || received instanceof ClientboundLoginPacket) {
+            reset();
+            return;
+        }
+        if (!(received instanceof ClientboundPlayerPositionPacket packet) || event.isCancelled()) return;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null) return;
         pendingPacket = packet;
         pendingOrigin = player.position();
@@ -89,7 +100,8 @@ public final class TeleportImpulseTracker {
     @EventHandler
     private void onReceivePost(PacketEvent.ReceivePost event) {
         if (!(event.getPacket() instanceof ClientboundPlayerPositionPacket packet)) return;
-        LocalPlayer player = Minecraft.getInstance().player;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null) return;
         Vec3 from = pendingPacket == packet && pendingOrigin != null ? pendingOrigin : player.position();
         pendingPacket = null;
@@ -99,6 +111,10 @@ public final class TeleportImpulseTracker {
 
     @EventHandler
     private void onWorldChange(WorldChangeEvent event) {
+        reset();
+    }
+
+    private void reset() {
         pearlTick = Integer.MIN_VALUE;
         chorusTick = Integer.MIN_VALUE;
         commandTick = Integer.MIN_VALUE;
@@ -107,8 +123,10 @@ public final class TeleportImpulseTracker {
         previousOrigin = null;
         targetPearl = null;
         targetPearlOwner = null;
+        targetPearlRequireLanding = true;
         activeTargetOwner = null;
         activeTargetImpact = null;
+        activeTargetRequireLanding = true;
         activeTargetUntil = Integer.MIN_VALUE;
         pendingOrigin = null;
         pendingPacket = null;
@@ -126,8 +144,10 @@ public final class TeleportImpulseTracker {
 
     public Vec3 targetAfterLanding(int tick) {
         if (activeTargetOwner == null || activeTargetImpact == null || tick > activeTargetUntil) return null;
-        LocalPlayer player = Minecraft.getInstance().player;
-        Player target = player == null ? null : player.level().getPlayerByUUID(activeTargetOwner);
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player == null || player.level() == null) return null;
+        Player target = player.level().getPlayerByUUID(activeTargetOwner);
         if (target == null || !target.isAlive()
                 || (activeTargetRequireLanding && !target.onGround())
                 || target.position().distanceToSqr(activeTargetImpact) > 49.0D) return null;
@@ -159,18 +179,19 @@ public final class TeleportImpulseTracker {
                 && tick >= previousTeleportTick && tick - previousTeleportTick < 100
                 && to.distanceToSqr(previousOrigin) < 6.25;
         Kind kind;
-        if (distance < 0.75 || recent || rollback) {
+        if (distance < 0.75) {
             kind = Kind.CORRECTION;
-        } else if (inWindow(pearlTick, tick, 100)) {
-            kind = Kind.PEARL;
-        } else if (chorusRelease || inWindow(chorusTick, tick, 35)) {
-            kind = Kind.CHORUS;
-        } else if (inWindow(commandTick, tick, 120)) {
-            kind = Kind.COMMAND;
-        } else if (distance >= 3.0) {
-            kind = Kind.GENERIC;
         } else {
-            kind = Kind.CORRECTION;
+            Kind triggered = triggeredKind(tick, chorusRelease);
+            if (triggered != null) {
+                kind = triggered;
+            } else if (recent || rollback) {
+                kind = Kind.CORRECTION;
+            } else if (distance >= 3.0) {
+                kind = Kind.GENERIC;
+            } else {
+                kind = Kind.CORRECTION;
+            }
         }
         if (kind == Kind.PEARL && inWindow(targetPearlTick, tick, 100)
                 && targetPearl != null && targetPearlOwner != null
@@ -179,7 +200,7 @@ public final class TeleportImpulseTracker {
             activeTargetImpact = targetPearl;
             activeTargetRequireLanding = targetPearlRequireLanding;
             activeTargetUntil = tick + 12;
-        } else {
+        } else if (shouldClearActiveTarget(kind, tick, activeTargetUntil)) {
             activeTargetOwner = null;
             activeTargetImpact = null;
             activeTargetUntil = Integer.MIN_VALUE;
@@ -196,6 +217,33 @@ public final class TeleportImpulseTracker {
             targetPearl = null;
             targetPearlOwner = null;
         }
+    }
+
+    private Kind triggeredKind(int tick, boolean chorusRelease) {
+        if (inWindow(pearlTick, tick, 100)) return Kind.PEARL;
+        if (chorusRelease || inWindow(chorusTick, tick, 35)) return Kind.CHORUS;
+        if (inWindow(commandTick, tick, 120)) return Kind.COMMAND;
+        return null;
+    }
+
+    static boolean shouldClearActiveTarget(Kind kind, int tick, int activeUntil) {
+        return kind != Kind.CORRECTION || tick > activeUntil;
+    }
+
+    void resetForTest() {
+        reset();
+    }
+
+    void markPearlForTest(int tick) {
+        pearlTick = tick;
+    }
+
+    void markCommandForTest(int tick) {
+        commandTick = tick;
+    }
+
+    void applyForTest(Vec3 from, Vec3 to, int tick) {
+        applied(from, to, tick, false);
     }
 
     private static boolean inWindow(int since, int tick, int window) {

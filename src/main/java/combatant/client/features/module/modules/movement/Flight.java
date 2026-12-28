@@ -114,7 +114,7 @@ public class Flight extends Module {
             }
         }
 
-        if (mode.get() == Mode.VULCAN_286_113) {
+        if (mode.get() == Mode.VULCAN_286_113 && mc.player.connection != null) {
             mc.player.connection.send(new ServerboundMovePlayerPacket.Pos(
                     mc.player.getX(),
                     mc.player.getY() - 0.1,
@@ -135,6 +135,12 @@ public class Flight extends Module {
             abilitiesOff();
         }
         resetModeState();
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        resetModeState();
+        lastYaw = 0.0f;
     }
 
     @EventHandler
@@ -282,6 +288,7 @@ public class Flight extends Module {
 
     @EventHandler
     private void onSync(EventSync event) {
+        if (event.isCancelled()) return;
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc != null ? mc.player : null;
         if (player == null) return;

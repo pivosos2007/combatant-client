@@ -34,7 +34,7 @@ public enum ChatSpamHeuristics {
         if (first == second) return true;
         if (first == null || second == null) return false;
         if (Objects.equals(first, second)) return true;
-        return normalizeVisible(first.getString()).equals(normalizeVisible(second.getString()));
+        return sameVisibleText(first.getString(), second.getString());
     }
 
     /**
@@ -200,24 +200,34 @@ public enum ChatSpamHeuristics {
         };
     }
 
-    /** Collapses whitespace code points to single ASCII spaces and removes boundary whitespace. */
-    private static String normalizeVisible(String text) {
-        if (text == null || text.isEmpty()) return "";
-        StringBuilder out = new StringBuilder(text.length());
-        boolean pendingSpace = false;
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            i += Character.charCount(cp);
-            if (Character.isWhitespace(cp)) {
-                pendingSpace = !out.isEmpty();
-                continue;
+    /** Compare collapsed whitespace in place, ignoring leading and trailing runs. */
+    private static boolean sameVisibleText(String left, String right) {
+        if (left == null) left = "";
+        if (right == null) right = "";
+        int i = skipWhitespace(left, 0);
+        int j = skipWhitespace(right, 0);
+        while (i < left.length() && j < right.length()) {
+            int a = left.codePointAt(i);
+            int b = right.codePointAt(j);
+            if (Character.isWhitespace(a)) {
+                if (!Character.isWhitespace(b)) return false;
+                i = skipWhitespace(left, i);
+                j = skipWhitespace(right, j);
+            } else {
+                if (a != b) return false;
+                i += Character.charCount(a);
+                j += Character.charCount(b);
             }
-            if (pendingSpace) {
-                out.append(' ');
-                pendingSpace = false;
-            }
-            out.appendCodePoint(cp);
         }
-        return out.toString().strip();
+        return skipWhitespace(left, i) == left.length() && skipWhitespace(right, j) == right.length();
+    }
+
+    private static int skipWhitespace(String text, int index) {
+        while (index < text.length()) {
+            int cp = text.codePointAt(index);
+            if (!Character.isWhitespace(cp)) break;
+            index += Character.charCount(cp);
+        }
+        return index;
     }
 }

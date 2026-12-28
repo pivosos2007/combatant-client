@@ -9,9 +9,11 @@ package combatant.client.features.module.modules.combat.autocrystal;
 
 import combatant.client.util.combat.ExplosionDamageCandidate;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.phys.Vec3;
 
 public record AutoCrystalCrystalData(
         EndCrystal crystal,
+        Vec3 aim,
         float damage,
         float selfDamage
 ) implements ExplosionDamageCandidate {

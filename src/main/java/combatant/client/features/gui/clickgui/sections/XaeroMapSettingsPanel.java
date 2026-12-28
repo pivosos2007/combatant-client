@@ -144,6 +144,9 @@ final class XaeroMapSettingsPanel {
     private static final float SEARCH_WIDTH = 210.0f;
     private static final float SEARCH_HEIGHT = 34.0f;
     private static final float CLOSE_SIZE = 32.0f;
+    private static final XaeroMapTextCache TEXT = new XaeroMapTextCache(
+            XaeroMapTextCache::currentLanguageRevision, XaeroMapSettingsPanel::translateUncached);
+    private static final Category[] CATEGORIES = Category.values();
 
     private final UiScriptModuleHandle moduleHandle = HudScriptLayouts.handle(XaeroMapSettingsPanel.class);
     private final CachedUiScriptRuntime scriptRuntime = new CachedUiScriptRuntime(HudScriptLayouts.runtimeReporter());
@@ -166,8 +169,21 @@ final class XaeroMapSettingsPanel {
     private final Supplier<MapProcessor> processorSupplier;
     private final Supplier<MapDimension> dimensionSupplier;
     private final List<Entry> entries = new ArrayList<>();
+    private final List<Entry> visibleEntries = new ArrayList<>();
     private final List<Hit> hits = new ArrayList<>();
+    private int hitCount;
     private final List<CategoryHit> categoryHits = new ArrayList<>();
+    private final LinkedHashMap<String, Object> browserProps = new LinkedHashMap<>();
+    private final CachedUiScriptRuntime.PropsFactory browserPropsFactory = () -> browserProps;
+    private final List<LinkedHashMap<String, Object>> browserCategories = new ArrayList<>();
+    private SolidBrowserLayout cachedLayout;
+    private LinkedHashMap<String, Object> cachedLayoutProps;
+    private boolean geometryInitialized;
+    private SolidBrowserLayout geometryLayout;
+    private float geometryOriginX = Float.NaN;
+    private float geometryOriginY = Float.NaN;
+    private int cachedAccentArgb = Integer.MIN_VALUE;
+    private String cachedAccentHex = "";
     // A shared navigation hover surface and a separate moving selection surface.
     // Values persist across UI JS tree rebuilds and are fed as lightweight patches.
     private float navigationHoverPosition = -1.0f;
@@ -184,6 +200,8 @@ final class XaeroMapSettingsPanel {
     private float contentAnim = 1.0f;
     private boolean searchFocused;
     private String search = "";
+    private String searchNeedle = "";
+    private boolean searchBlank = true;
     private final SingleLineTextInput searchInput = new SingleLineTextInput(64);
     private float x;
     private float y;
@@ -350,8 +368,9 @@ final class XaeroMapSettingsPanel {
         flushXaeroSavesIfDue();
         if (!open && openAnim <= 0.001f) {
             openAnim = 0.0f;
-            hits.clear();
+            hitCount = 0;
             categoryHits.clear();
+            geometryInitialized = false;
             return;
         }
 
@@ -361,7 +380,7 @@ final class XaeroMapSettingsPanel {
         x = viewportX + (viewportWidth - width) * 0.5f;
         y = viewportY + (viewportHeight - height) * 0.5f + (1.0f - eased) * 16.0f;
 
-        SolidBrowserLayout layout = SolidBrowserLayout.of(width, height);
+        SolidBrowserLayout layout = layoutFor(width, height);
         updateInteractiveGeometry(layout);
 
         float lifecycleAlpha = smootherStep(openAnim);
@@ -395,13 +414,14 @@ final class XaeroMapSettingsPanel {
             SystemCursor.set(SystemCursor.CursorType.HAND);
             return;
         }
-        for (CategoryHit hit : categoryHits) {
-            if (hit.contains(mouseX, mouseY)) {
+        for (int i = 0; i < categoryHits.size(); i++) {
+            if (categoryHits.get(i).contains(mouseX, mouseY)) {
                 SystemCursor.set(SystemCursor.CursorType.HAND);
                 return;
             }
         }
-        for (Hit hit : hits) {
+        for (int i = 0; i < hitCount; i++) {
+            Hit hit = hits.get(i);
             if (!inside(mouseX, mouseY, hit.x, hit.y, hit.width, hit.height)) continue;
             if (hit.setting instanceof TargetPlayersSetting target
                     && target.inputContains(mouseX, mouseY)) {
@@ -464,23 +484,30 @@ final class XaeroMapSettingsPanel {
         UiScriptModule module = moduleHandle.module();
         if (module == null) return;
 
-        LinkedHashMap<String, Object> props = new LinkedHashMap<>();
-        props.put("width", width);
-        props.put("height", height);
-        props.put("title", tr("gui.combatant.map.browser.title", "World Map"));
-        props.put("selectedCategory", selectedCategory.id);
-        props.put("accent", hex(Theme.theme().accent()));
-        props.put("layout", layout.toProps());
-        List<LinkedHashMap<String, Object>> categories = new ArrayList<>();
-        for (Category category : Category.values()) {
-            LinkedHashMap<String, Object> item = new LinkedHashMap<>();
-            item.put("id", category.id);
-            item.put("label", category.label());
-            item.put("description", category.description());
-            item.put("icon", category.icon);
-            categories.add(item);
+        if (browserCategories.isEmpty()) {
+            for (Category category : CATEGORIES) {
+                LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+                item.put("id", category.id);
+                item.put("label", category.label());
+                item.put("description", category.description());
+                item.put("icon", category.icon);
+                browserCategories.add(item);
+            }
+        } else {
+            for (int i = 0; i < browserCategories.size() && i < CATEGORIES.length; i++) {
+                Category category = CATEGORIES[i];
+                LinkedHashMap<String, Object> item = browserCategories.get(i);
+                item.put("label", category.label());
+                item.put("description", category.description());
+            }
         }
-        props.put("categories", categories);
+        browserProps.put("width", width);
+        browserProps.put("height", height);
+        browserProps.put("title", tr("gui.combatant.map.browser.title", "World Map"));
+        browserProps.put("selectedCategory", selectedCategory.id);
+        browserProps.put("accent", accentHex());
+        browserProps.put("layout", cachedLayoutProps != null ? cachedLayoutProps : layout.toProps());
+        browserProps.put("categories", browserCategories);
 
         UiRuntime runtime = scriptRuntime.bakeTracked(
                 moduleHandle,
@@ -493,7 +520,7 @@ final class XaeroMapSettingsPanel {
                 y,
                 width,
                 height,
-                () -> props,
+                browserPropsFactory,
                 null,
                 null
         );
@@ -519,7 +546,7 @@ final class XaeroMapSettingsPanel {
 
     private void renderSettingsContent(SolidBrowserLayout layout, float mouseX, float mouseY, float transition) {
         SettingsGuiPalette palette = SettingsGuiPalette.current();
-        hits.clear();
+        hitCount = 0;
 
         float contentEase = easeOutCubic(transition);
         float contentAlpha = 0.62f + 0.38f * smootherStep(transition);
@@ -544,8 +571,11 @@ final class XaeroMapSettingsPanel {
         CombatantRenderSystem.ui().drawContext().colorOpacity(previousRendererAlpha * contentAlpha);
         LayoutRender2D.setRenderAlphaMultiplier(previousGuiAlpha * contentAlpha);
         try (SettingRenderContext.Scope ignored = SettingRenderContext.push(SettingRenderSurface.MAP_SETTINGS, MAP_SETTING_SCALE, overlayHost)) {
-            List<Entry> visible = entries.stream().filter(this::matches).toList();
-            for (Entry entry : visible) {
+            visibleEntries.clear();
+            for (Entry entry : entries) {
+                if (matches(entry)) visibleEntries.add(entry);
+            }
+            for (Entry entry : visibleEntries) {
                 Setting setting = entry.setting;
                 float vis = clamp(setting.updateVisibilitySafely(), 0.0f, 1.0f);
                 float baseHeight = setting.getHeightSafely();
@@ -558,7 +588,7 @@ final class XaeroMapSettingsPanel {
                 if (animatedHeight > 0.2f && cursorY + animatedHeight >= contentY && cursorY <= contentY + contentH) {
                     renderAnimatedSetting(setting, contentX, cursorY, settingsW, baseHeight, animatedHeight, vis, mouseX, mouseY);
                     if (setting.isVisibilityTargetVisibleSafely() && vis > 0.45f) {
-                        hits.add(new Hit(setting, contentX, cursorY, settingsW, animatedHeight));
+                        hitAt(hitCount++).set(setting, contentX, cursorY, settingsW, animatedHeight);
                     }
                 }
                 cursorY += animatedHeight + animatedGap;
@@ -571,9 +601,16 @@ final class XaeroMapSettingsPanel {
         }
 
         if (total <= 0.0f) {
-            LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), tr("gui.combatant.map.browser.no_results", "No matching settings"),
-                    contentX + 6.0f, contentY + 16.0f, 18.0f,
-                    SettingsGuiPalette.withAlpha(palette.panelMuted(), Math.round(255.0f * contentAlpha)), false);
+            int emptyColor = SettingsGuiPalette.withAlpha(palette.panelMuted(), Math.round(255.0f * contentAlpha));
+            LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(),
+                    tr("gui.combatant.map.browser.no_results", "No matching settings"),
+                    contentX + 6.0f, contentY + 16.0f, 18.0f, emptyColor, false);
+            String hint = searchBlank
+                    ? tr("gui.combatant.map.browser.empty_section_hint", "This section has no settings available")
+                    : tr("gui.combatant.map.browser.no_results_hint", "Try a different keyword or clear the search");
+            LayoutRender2D.drawText(BuiltinFontCatalog.ONEST_MEDIUM.renderer(), hint,
+                    contentX + 6.0f, contentY + 42.0f, 13.5f,
+                    SettingsGuiPalette.withAlpha(palette.panelMuted(), Math.round(190.0f * contentAlpha)), false);
         }
         maxScroll = Math.max(0.0f, total - contentH);
         scrollTarget = clamp(scrollTarget, -maxScroll, 0.0f);
@@ -629,14 +666,23 @@ final class XaeroMapSettingsPanel {
     }
 
     private void updateInteractiveGeometry(SolidBrowserLayout layout) {
-        categoryHits.clear();
+        if (geometryInitialized && layout == geometryLayout
+                && x == geometryOriginX && y == geometryOriginY) {
+            return;
+        }
+        geometryInitialized = true;
+        geometryLayout = layout;
+        geometryOriginX = x;
+        geometryOriginY = y;
+        if (categoryHits.size() != CATEGORIES.length) {
+            categoryHits.clear();
+            for (Category category : CATEGORIES) categoryHits.add(new CategoryHit(category));
+        }
         float navX = x + layout.navX;
         float navY = y + layout.navStartY;
-        Category[] categories = Category.values();
-        for (int i = 0; i < categories.length; i++) {
-            categoryHits.add(new CategoryHit(categories[i], navX,
-                    navY + i * (layout.navRowHeight + layout.navRowGap),
-                    layout.navRowWidth, layout.navRowHeight));
+        float rowStep = layout.navRowHeight + layout.navRowGap;
+        for (int i = 0; i < CATEGORIES.length; i++) {
+            categoryHits.get(i).set(navX, navY + i * rowStep, layout.navRowWidth, layout.navRowHeight);
         }
         searchX = x + layout.detailX + layout.toolbarLeftX;
         searchY = y + layout.toolbarY;
@@ -646,6 +692,32 @@ final class XaeroMapSettingsPanel {
         closeY = y + layout.closeY;
         closeW = layout.closeWidth;
         closeH = layout.closeHeight;
+    }
+
+    private SolidBrowserLayout layoutFor(float layoutWidth, float layoutHeight) {
+        SolidBrowserLayout layout = cachedLayout;
+        if (layout != null && layout.width() == layoutWidth && layout.height() == layoutHeight) {
+            return layout;
+        }
+        layout = SolidBrowserLayout.of(layoutWidth, layoutHeight);
+        cachedLayout = layout;
+        if (cachedLayoutProps == null) cachedLayoutProps = new LinkedHashMap<>();
+        layout.writeToProps(cachedLayoutProps);
+        return layout;
+    }
+
+    private String accentHex() {
+        int accent = Theme.theme().accent();
+        if (cachedAccentHex.isEmpty() || accent != cachedAccentArgb) {
+            cachedAccentArgb = accent;
+            cachedAccentHex = hex(accent);
+        }
+        return cachedAccentHex;
+    }
+
+    private Hit hitAt(int index) {
+        if (index >= hits.size()) hits.add(new Hit());
+        return hits.get(index);
     }
 
     boolean mousePressed(float mouseX, float mouseY, int button) {
@@ -675,7 +747,8 @@ final class XaeroMapSettingsPanel {
             return true;
         }
         if (button == combatant.client.input.InputKeys.MOUSE_LEFT) {
-            for (CategoryHit hit : categoryHits) {
+            for (int i = 0; i < categoryHits.size(); i++) {
+                CategoryHit hit = categoryHits.get(i);
                 if (!hit.contains(mouseX, mouseY)) continue;
                 if (selectedCategory != hit.category) {
                     selectedCategory = hit.category;
@@ -686,7 +759,8 @@ final class XaeroMapSettingsPanel {
             }
         }
         try (SettingRenderContext.Scope ignored = SettingRenderContext.push(SettingRenderSurface.MAP_SETTINGS, MAP_SETTING_SCALE, overlayHost)) {
-            for (Hit hit : hits) {
+            for (int i = 0; i < hitCount; i++) {
+                Hit hit = hits.get(i);
                 if (inside(mouseX, mouseY, hit.x, hit.y, hit.width, hit.height)) {
                     hit.setting.mouseClickedSafely(mouseX, mouseY, button, hit.x, hit.y, hit.width);
                 } else {
@@ -714,7 +788,8 @@ final class XaeroMapSettingsPanel {
         if (!open || !inside(mouseX, mouseY, x, y, width, height)) return true;
         try (SettingRenderContext.Scope ignored = SettingRenderContext.push(SettingRenderSurface.MAP_SETTINGS, MAP_SETTING_SCALE, overlayHost)) {
             if (overlayHost.hasActiveOverlay() && overlayHost.mouseScrolled(mouseX, mouseY, amount)) return true;
-            for (Hit hit : hits) {
+            for (int i = 0; i < hitCount; i++) {
+                Hit hit = hits.get(i);
                 if (inside(mouseX, mouseY, hit.x, hit.y, hit.width, hit.height)
                         && hit.setting.mouseScrolledSafely(mouseX, mouseY, amount)) return true;
             }
@@ -732,13 +807,13 @@ final class XaeroMapSettingsPanel {
             if (keyCode == combatant.client.input.InputKeys.ESCAPE) {
                 if (!searchInput.text().isEmpty()) {
                     searchInput.clear();
-                    search = searchInput.text();
+                    updateSearch(searchInput.text());
                 } else searchFocused = false;
                 resetScroll();
                 return true;
             }
             if (searchInput.keyPressed(keyCode, scanCode, modifiers)) {
-                search = searchInput.text();
+                updateSearch(searchInput.text());
                 resetScroll();
                 return true;
             }
@@ -762,7 +837,7 @@ final class XaeroMapSettingsPanel {
         }
         if (searchFocused) {
             searchInput.type(chr);
-            search = searchInput.text();
+            updateSearch(searchInput.text());
             resetScroll();
             return true;
         }
@@ -774,11 +849,18 @@ final class XaeroMapSettingsPanel {
         return searchFocused;
     }
 
+    private void updateSearch(String value) {
+        String next = value == null ? "" : value;
+        search = next;
+        searchBlank = next.isBlank();
+        searchNeedle = next.trim().toLowerCase(Locale.ROOT);
+    }
+
     private boolean matches(Entry entry) {
-        if (search.isBlank()) return entry.category == selectedCategory;
-        String needle = search.toLowerCase(Locale.ROOT).trim();
-        if (entry.searchText.contains(needle)) return true;
-        return entry.setting instanceof DynamicSearchEntry dynamic && dynamic.dynamicSearchText().contains(needle);
+        if (searchBlank) return entry.category == selectedCategory;
+        if (entry.searchText.contains(searchNeedle)) return true;
+        return entry.setting instanceof DynamicSearchEntry dynamic
+                && dynamic.dynamicSearchText().contains(searchNeedle);
     }
 
     private static boolean isCompact(Setting setting) {
@@ -1338,7 +1420,7 @@ final class XaeroMapSettingsPanel {
         // Always leave search mode and reveal the selected profile's editor in the MapLink section.
         selectedCategory = Category.MAPLINK;
         searchInput.clear();
-        search = "";
+        updateSearch("");
         searchFocused = false;
         pendingRevealSetting = mapLinkEditorAnchor;
     }
@@ -1606,6 +1688,10 @@ final class XaeroMapSettingsPanel {
         return mx >= x && mx <= x + w && my >= y && my <= y + h;
     }
     private static String tr(String key, String fallback) {
+        return TEXT.tr(key, fallback);
+    }
+
+    private static String translateUncached(String key, String fallback) {
         String translated;
         try {
             translated = I18n.get(key, "");
@@ -1793,10 +1879,10 @@ final class XaeroMapSettingsPanel {
             float body = Math.max(0.0f, height - header);
             float navGap = 6.0f;
             float navRowHeight = Math.max(32.0f, Math.min(46.0f,
-                    (body - BASE_INSET * 2.0f - navGap * (Category.values().length - 1))
-                            / Category.values().length));
-            float navStackHeight = Category.values().length * navRowHeight
-                    + (Category.values().length - 1) * navGap;
+                    (body - BASE_INSET * 2.0f - navGap * (CATEGORIES.length - 1))
+                            / CATEGORIES.length));
+            float navStackHeight = CATEGORIES.length * navRowHeight
+                    + (CATEGORIES.length - 1) * navGap;
             float navStartY = header + Math.max(BASE_INSET, (body - navStackHeight) * 0.5f);
             float detailViewportWidth = Math.max(240.0f, detail - BASE_INSET * 2.0f);
             float detailHeaderY = header + BASE_INSET;
@@ -1823,6 +1909,11 @@ final class XaeroMapSettingsPanel {
 
         LinkedHashMap<String, Object> toProps() {
             LinkedHashMap<String, Object> props = new LinkedHashMap<>();
+            writeToProps(props);
+            return props;
+        }
+
+        void writeToProps(LinkedHashMap<String, Object> props) {
             props.put("width", width);
             props.put("height", height);
             props.put("navWidth", navWidth);
@@ -1861,13 +1952,47 @@ final class XaeroMapSettingsPanel {
             props.put("headerSeparatorX", headerSeparatorX);
             props.put("headerSeparatorY", headerSeparatorY);
             props.put("headerSeparatorWidth", headerSeparatorWidth);
-            return props;
         }
     }
     private record Entry(Setting setting, Category category, String searchText) {}
-    private record Hit(Setting setting, float x, float y, float width, float height) {}
-    private record CategoryHit(Category category, float x, float y, float width, float height) {
-        boolean contains(float mx, float my) { return inside(mx, my, x, y, width, height); }
+
+    private static final class Hit {
+        Setting setting;
+        float x;
+        float y;
+        float width;
+        float height;
+
+        void set(Setting setting, float x, float y, float width, float height) {
+            this.setting = setting;
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.height = height;
+        }
+    }
+
+    private static final class CategoryHit {
+        final Category category;
+        float x;
+        float y;
+        float width;
+        float height;
+
+        CategoryHit(Category category) {
+            this.category = category;
+        }
+
+        void set(float x, float y, float width, float height) {
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.height = height;
+        }
+
+        boolean contains(float mx, float my) {
+            return inside(mx, my, x, y, width, height);
+        }
     }
     private static final class ExternalIdentifierSetValue extends SetValue {
         private final Supplier<Set<Identifier>> getter;
@@ -2478,7 +2603,7 @@ final class XaeroMapSettingsPanel {
 
         private List<TargetRow> displayTargetRows() {
             List<TargetRow> rows = targetRowsForFrame();
-            String needle = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
+            String needle = searchNeedle;
             if (Objects.equals(cachedFilter, needle)) return cachedFilteredRows;
             cachedFilter = needle;
             if ("target targets players targeted locator triangulation tracking player list relations staff friend enemy цели игроки стафф друг враг".contains(needle)) {
@@ -2795,7 +2920,7 @@ final class XaeroMapSettingsPanel {
 
         private List<HeuristicTargetMetrics> displayTelemetry() {
             List<HeuristicTargetMetrics> rows = telemetryRowsForFrame();
-            String needle = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
+            String needle = searchNeedle;
             if (Objects.equals(cachedFilter, needle)) return cachedFilteredRows;
             cachedFilter = needle;
             if ("triangulation resolver status telemetry observations bearings confidence uncertainty estimate data mining targeted триангуляция резолвер состояние наблюдения".contains(needle)) {
@@ -3152,7 +3277,7 @@ final class XaeroMapSettingsPanel {
 
         private List<MapLinkProfile> displayMapLinkProfiles() {
             List<MapLinkProfile> profiles = mapLinkProfilesForFrame();
-            String needle = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
+            String needle = searchNeedle;
             if (Objects.equals(cachedFilter, needle)) return cachedFilteredRows;
             cachedFilter = needle;
             if ("maplink providers profiles status live stale players worlds server карта профили сервер".contains(needle)) {

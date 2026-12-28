@@ -38,6 +38,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import net.minecraft.resources.Identifier;
 
 public final class HudRenderContributions {
@@ -517,36 +518,55 @@ public final class HudRenderContributions {
         UiDeferredScheduler.markHudExtracted();
         if (suppressesBackgroundRendering()) return;
         if (!RuntimeGate.canRunHud()) return;
-        UiLayer layer = deferredLayerForHudAnchor(phase);
-        if (renderHudEngine(phase, layer, ctx, tickCounter)) {
-            appendHudDeferredMarker(layer, ctx);
-            renderNativeHudOverlays(phase, ctx);
-        }
+        extractAnchor(phase, ctx, tickCounter, true);
     }
 
     /**
-     * Fallback extraction for frames where a HUD-caching mod (e.g. Gnetum) skips
-     * {@code Hud.extractRenderState} and blits a cached vanilla HUD FBO instead.
-     * Runs inside {@code GameRenderer.extract} before {@code UiDeferredScheduler.endExtractFrame()}
-     * so all Combatant HUD and 2D ESP layers still record and replay cleanly every frame.
+     * Uses the live extractor after a HUD cache skips vanilla HUD extraction, while the HUD
+     * can still add native draws and deferred markers below the current screen or overlay.
      */
+    public static void extractFallbackWithGui(Minecraft mc, GuiGraphicsExtractor ctx, DeltaTracker tickCounter) {
+        if (!canExtractFallback(mc)) return;
+        extractFallback(ctx, tickCounter, true);
+        UiDeferredScheduler.markHudExtracted();
+    }
+
+    /** When GUI extraction itself was skipped, only the deferred renderer has a replay target. */
     public static void extractFallbackIfHudSkipped(Minecraft mc, DeltaTracker tickCounter) {
-        if (UiDeferredScheduler.hadHudExtractionThisFrame()) return;
-        if (mc == null || mc.level == null || mc.player == null) return;
-        if (mc.gui != null && mc.gui.hud != null && mc.gui.hud.isHidden()) return;
-        if (suppressesBackgroundRendering()) return;
-        if (!RuntimeGate.canRunHud()) return;
+        if (!UiDeferredScheduler.needsHudFallback(true)) return;
+        if (!canExtractFallback(mc)) return;
 
         GuiGraphicsExtractor scratch = new GuiGraphicsExtractor(
                 mc,
-                new net.minecraft.client.renderer.state.gui.GuiRenderState(),
-                0,
-                0
+                new GuiRenderState(),
+                (int) mc.mouseHandler.getScaledXPos(mc.getWindow()),
+                (int) mc.mouseHandler.getScaledYPos(mc.getWindow())
         );
+        extractFallback(scratch, tickCounter, false);
+    }
+
+    private static boolean canExtractFallback(Minecraft mc) {
+        return mc != null && mc.level != null && mc.player != null
+                && (mc.gui == null || mc.gui.hud == null || !mc.gui.hud.isHidden())
+                && !suppressesBackgroundRendering() && RuntimeGate.canRunHud();
+    }
+
+    private static void extractFallback(GuiGraphicsExtractor ctx, DeltaTracker tickCounter, boolean liveGui) {
         for (HudAnchor anchor : FALLBACK_HUD_ANCHORS) {
-            renderHudEngine(anchor, deferredLayerForHudAnchor(anchor), scratch, tickCounter);
+            extractAnchor(anchor, ctx, tickCounter, liveGui);
+            if (anchor == HudAnchor.BEFORE_HOTBAR) {
+                renderHudAfterHotbarInternal(ctx, tickCounter, liveGui);
+            }
         }
-        renderHudAfterHotbarInternal(scratch, tickCounter, false);
+    }
+
+    private static void extractAnchor(HudAnchor anchor, GuiGraphicsExtractor ctx, DeltaTracker tickCounter,
+                                      boolean liveGui) {
+        UiLayer layer = deferredLayerForHudAnchor(anchor);
+        if (renderHudEngine(anchor, layer, ctx, tickCounter) && liveGui) {
+            appendHudDeferredMarker(layer, ctx);
+            renderNativeHudOverlays(anchor, ctx);
+        }
     }
 
     private static boolean renderHudEngine(HudAnchor phase,

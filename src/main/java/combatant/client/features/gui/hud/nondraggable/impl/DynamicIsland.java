@@ -37,15 +37,15 @@ import combatant.client.render.engine.renderer.ui.primitive.UiBlurComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiBoxComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiDynamicPatchBuffer;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiProjectionMode;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiRenderContext;
 import combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime;
-import combatant.client.render.engine.renderer.ui.runtime.script.UiBoundsPatchSet;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptColor;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModule;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptModuleHandle;
-import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptPatchSet;
 import combatant.client.render.engine.renderer.ui.runtime.script.UiScriptProps;
 import combatant.client.render.engine.text.BuiltinFontCatalog;
 import combatant.client.render.engine.text.TextRenderer;
@@ -132,6 +132,30 @@ public final class DynamicIsland extends AbstractHudElement {
 
     private final UiScriptModuleHandle moduleHandle = HudScriptLayouts.handle(DynamicIsland.class);
     private final CachedUiScriptRuntime scriptRuntime = new CachedUiScriptRuntime(HudScriptLayouts.runtimeReporter());
+    private final AlphaColorCache alphaColors = new AlphaColorCache();
+    private final DynamicPatchCache patchCache = new DynamicPatchCache();
+    private BoundsCache boundsCache;
+    private static final String[] PROGRESS_DOT_KEYS = keys("music:progress:dot:", 32);
+    private static final String[] WAVE_KEYS = keys("wave:", 3);
+    private static final String[] CLICKGUI_TAB_KEYS = keys("clickgui:tab:", 16);
+    private static final String[] CLICKGUI_SEP_KEYS = keys("clickgui:separator:", 16);
+    private static final String ICON_SHUFFLE_STR = iconString(ICON_SHUFFLE);
+    private static final String ICON_PREV_STR = iconString(ICON_PREV);
+    private static final String ICON_PAUSE_STR = iconString(ICON_PAUSE);
+    private static final String ICON_PLAY_STR = iconString(ICON_PLAY);
+    private static final String ICON_NEXT_STR = iconString(ICON_NEXT);
+    private int cachedClockMinute = -1;
+    private String cachedClockText = "00:00";
+    private long cachedPvpSeconds = Long.MIN_VALUE;
+    private String cachedPvpText = "PVP 00";
+    private String cachedPvpTemplate = "PVP 88";
+    private long cachedElapsedSeconds = Long.MIN_VALUE;
+    private String cachedElapsedText = "0:00";
+    private long cachedTotalSeconds = Long.MIN_VALUE;
+    private String cachedTotalText = "0:00";
+    private TextRenderer cachedHeightRenderer;
+    private int cachedHeightScaleBits;
+    private float cachedHeightValue;
 
     private float visibilityAnim;
     private float expandAnim;
@@ -218,140 +242,184 @@ public final class DynamicIsland extends AbstractHudElement {
         return ClientScreen.current() instanceof ClickGuiScreen;
     }
 
-    private static void putControlBounds(UiBoundsPatchSet patches,
-                                         String key,
-                                         float x,
-                                         float y,
-                                         float size,
-                                         float press) {
+    private static String[] keys(String prefix, int count) {
+        String[] out = new String[count];
+        for (int i = 0; i < count; i++) out[i] = prefix + i;
+        return out;
+    }
+
+    private static String tabKey(int index) {
+        return index < CLICKGUI_TAB_KEYS.length ? CLICKGUI_TAB_KEYS[index] : "clickgui:tab:" + index;
+    }
+
+    private static String sepKey(int index) {
+        return index < CLICKGUI_SEP_KEYS.length ? CLICKGUI_SEP_KEYS[index] : "clickgui:separator:" + index;
+    }
+
+    private String cachedClock(LocalTime time) {
+        int minuteKey = time.getHour() * 60 + time.getMinute();
+        if (minuteKey != cachedClockMinute) {
+            cachedClockMinute = minuteKey;
+            cachedClockText = formatClock(time);
+        }
+        return cachedClockText;
+    }
+
+    private String cachedPvp(float seconds) {
+        long remaining = Math.max(0L, (long) Math.ceil(Math.max(0f, seconds)));
+        if (remaining != cachedPvpSeconds) {
+            cachedPvpSeconds = remaining;
+            cachedPvpText = remaining < 100L ? "PVP " + FastFormat.pad2(remaining) : "PVP " + remaining;
+            cachedPvpTemplate = reserveTimeTemplate(cachedPvpText);
+        }
+        return cachedPvpText;
+    }
+
+    private String cachedElapsed(long seconds) {
+        long clamped = Math.max(0L, seconds);
+        if (clamped != cachedElapsedSeconds) {
+            cachedElapsedSeconds = clamped;
+            cachedElapsedText = formatShortTime(clamped);
+        }
+        return cachedElapsedText;
+    }
+
+    private String cachedTotal(long seconds) {
+        long clamped = Math.max(0L, seconds);
+        if (clamped != cachedTotalSeconds) {
+            cachedTotalSeconds = clamped;
+            cachedTotalText = formatShortTime(clamped);
+        }
+        return cachedTotalText;
+    }
+
+    private String alphaHex(int argb, float amount) {
+        return alphaColors.get(argb, amount);
+    }
+
+    private static final class AlphaColorCache {
+        private static final int SIZE = 128;
+        private static final int MASK = SIZE - 1;
+        private final long[] keys = new long[SIZE];
+        private final String[] values = new String[SIZE];
+
+        String get(int argb, float amount) {
+            int scaledAlpha = Math.round(((argb >>> 24) & 0xFF) * clamp01(amount));
+            int scaledArgb = (argb & 0x00FFFFFF) | (scaledAlpha << 24);
+            long key = (scaledArgb & 0xFFFFFFFFL) + 1L;
+            int slot = (scaledArgb * 0x9E3779B9) >>> 25;
+            if (keys[slot & MASK] == key && values[slot & MASK] != null) return values[slot & MASK];
+            String encoded = UiScriptColor.hex(scaledArgb);
+            keys[slot & MASK] = key;
+            values[slot & MASK] = encoded;
+            return encoded;
+        }
+    }
+
+    private void putControlBounds(BoundsCache cache,
+                                  String key,
+                                  float cx,
+                                  float cy,
+                                  float size,
+                                  float press) {
         float down = clamp01(press);
         float haloSize = size * (1.0f - 0.055f * down);
         float haloOffset = (size - haloSize) * 0.5f;
         float iconScale = 1.0f - 0.08f * down;
         float iconW = size * iconScale;
         float iconH = Math.max(0.0f, (size - 4.0f) * iconScale);
-        putBounds(patches, key + ":hover", x - 1.0f + haloOffset, y - 1.0f + haloOffset, haloSize + 2.0f, haloSize + 2.0f);
-        putBounds(patches, key, x + (size - iconW) * 0.5f, y + 4.0f + ((size - 4.0f) - iconH) * 0.5f, iconW, iconH);
-        putBounds(patches, key + ":active", x + size * 0.43f, y + size - 2.5f, size * 0.14f, 1.5f);
+        cache.set(key + ":hover", cx - 1.0f + haloOffset, cy - 1.0f + haloOffset, haloSize + 2.0f, haloSize + 2.0f);
+        cache.set(key, cx + (size - iconW) * 0.5f, cy + 4.0f + ((size - 4.0f) - iconH) * 0.5f, iconW, iconH);
+        cache.set(key + ":active", cx + size * 0.43f, cy + size - 2.5f, size * 0.14f, 1.5f);
     }
 
-    private static void putSvgControlBounds(UiBoundsPatchSet patches,
-                                            String key,
-                                            float x,
-                                            float y,
-                                            float size,
-                                            float press) {
+    private void putSvgControlBounds(BoundsCache cache,
+                                     String key,
+                                     float cx,
+                                     float cy,
+                                     float size,
+                                     float press) {
         float down = clamp01(press);
         float haloSize = size * (1.0f - 0.055f * down);
         float haloOffset = (size - haloSize) * 0.5f;
         float iconSize = Math.max(0.0f, size * 0.74f * (1.0f - 0.08f * down));
-        putBounds(patches, key + ":hover", x - 1.0f + haloOffset, y - 1.0f + haloOffset, haloSize + 2.0f, haloSize + 2.0f);
-        putBounds(patches, key, x + (size - iconSize) * 0.5f, y + (size - iconSize) * 0.5f, iconSize, iconSize);
-        putBounds(patches, key + ":active", x + size * 0.43f, y + size - 2.5f, size * 0.14f, 1.5f);
+        cache.set(key + ":hover", cx - 1.0f + haloOffset, cy - 1.0f + haloOffset, haloSize + 2.0f, haloSize + 2.0f);
+        cache.set(key, cx + (size - iconSize) * 0.5f, cy + (size - iconSize) * 0.5f, iconSize, iconSize);
+        cache.set(key + ":active", cx + size * 0.43f, cy + size - 2.5f, size * 0.14f, 1.5f);
     }
 
-    private static void putBounds(UiBoundsPatchSet patches,
-                                  String key,
-                                  float x,
-                                  float y,
-                                  float width,
-                                  float height) {
-        patches.put(key, x, y, width, height);
-    }
-
-    private static void patchControl(UiScriptPatchSet patches,
+    private void patchControlDynamic(UiDynamicPatchBuffer patches,
                                      String key,
+                                     String hoverKey,
+                                     String activeKey,
                                      String icon,
-                                     String iconColor,
-                                     String phosphor,
+                                     int iconArgb,
+                                     int phosphorArgb,
                                      float expandedAlpha,
                                      float hover,
                                      float press,
                                      boolean active) {
-        patchText(patches, key, icon, scaleHexAlpha(iconColor, expandedAlpha));
+        String glowHex = alphaHex(phosphorArgb, expandedAlpha);
+        patches.put(key, "text", icon);
+        patches.put(key, "color", alphaHex(iconArgb, expandedAlpha));
         float focus = Math.max(0.0f, hover) + Math.max(0.0f, press) * 0.65f;
-        patchShape(patches, key,
-                "textGlowWidth", 1.5f + Math.min(1.0f, focus) * 0.7f,
-                "textGlowStrength", (0.12f + Math.min(1.0f, focus) * 0.24f) * expandedAlpha,
-                "textGlowColor", scaleHexAlpha(phosphor, expandedAlpha));
-        patchShape(patches, key + ":hover", "fill", scaleHexAlpha(phosphor, focus * 0.13f * expandedAlpha));
-        patchShape(patches, key + ":active", "fill", scaleHexAlpha(phosphor, active ? 0.92f * expandedAlpha : 0.0f));
+        patches.putFloat(key, "textGlowWidth", 1.5f + Math.min(1.0f, focus) * 0.7f);
+        patches.putFloat(key, "textGlowStrength", (0.12f + Math.min(1.0f, focus) * 0.24f) * expandedAlpha);
+        patches.put(key, "textGlowColor", glowHex);
+        patchShapeColor(patches, hoverKey, alphaHex(phosphorArgb, focus * 0.13f * expandedAlpha));
+        patchShapeColor(patches, activeKey, alphaHex(phosphorArgb, active ? 0.92f * expandedAlpha : 0.0f));
     }
 
-    private static void patchSvgControl(UiScriptPatchSet patches,
+    private void patchSvgControlDynamic(UiDynamicPatchBuffer patches,
                                         String key,
+                                        String hoverKey,
+                                        String activeKey,
                                         String asset,
-                                        String iconColor,
-                                        String phosphor,
+                                        int iconArgb,
+                                        int phosphorArgb,
                                         float expandedAlpha,
                                         float hover,
                                         float press,
                                         boolean active) {
-        patchImage(patches, key, asset, scaleHexAlpha(iconColor, expandedAlpha));
+        patches.put(key, "asset", asset);
+        patches.put(key, "tint", alphaHex(iconArgb, expandedAlpha));
         float focus = Math.max(0.0f, hover) + Math.max(0.0f, press) * 0.65f;
-        patchShape(patches, key + ":hover", "fill", scaleHexAlpha(phosphor, focus * 0.13f * expandedAlpha));
-        patchShape(patches, key + ":active", "fill", scaleHexAlpha(phosphor, active ? 0.92f * expandedAlpha : 0.0f));
+        patchShapeColor(patches, hoverKey, alphaHex(phosphorArgb, focus * 0.13f * expandedAlpha));
+        patchShapeColor(patches, activeKey, alphaHex(phosphorArgb, active ? 0.92f * expandedAlpha : 0.0f));
     }
 
-    private static void patchText(UiScriptPatchSet patches,
-                                  String key,
-                                  String text,
-                                  String color) {
-        patches.text(key, text, color);
+    private static void patchShapeColor(UiDynamicPatchBuffer patches, String key, String color) {
+        patches.put(key, "color", color);
+        patches.put(key, "fill", color);
     }
 
-    private static void patchPhosphorText(UiScriptPatchSet patches,
-                                          String key,
-                                          String text,
-                                          String color,
-                                          String glowColor,
-                                          float glowWidth,
-                                          float glowStrength) {
-        patches.text(key, text, color);
-        patches.props(key,
-                "textGlowColor", glowColor,
-                "textGlowWidth", glowWidth,
-                "textGlowStrength", glowStrength);
+    private static void patchPhosphorDynamic(UiDynamicPatchBuffer patches,
+                                             String key,
+                                             String text,
+                                             String colorHex,
+                                             float glowWidth,
+                                             float glowStrength) {
+        patches.put(key, "text", text);
+        patches.put(key, "color", colorHex);
+        patches.put(key, "textGlowColor", colorHex);
+        patches.putFloat(key, "textGlowWidth", glowWidth);
+        patches.putFloat(key, "textGlowStrength", glowStrength);
     }
 
-    private static void patchClippedText(UiScriptPatchSet patches,
-                                         String key,
-                                         float measuredWidth,
-                                         float boxWidth,
-                                         float scrollTime,
-                                         float delay,
-                                         float speed,
-                                         float fadeWidth) {
-        patches.clippedText(key, measuredWidth, boxWidth, scrollTime, delay, speed, fadeWidth);
-    }
-
-    private static void patchImage(UiScriptPatchSet patches,
-                                   String key,
-                                   String asset,
-                                   String tint) {
-        patches.image(key, asset, tint);
-    }
-
-    private static void patchShape(UiScriptPatchSet patches,
-                                   String key,
-                                   Object... pairs) {
-        patches.props(key, pairs);
-    }
-
-    private static void patchShape(UiScriptPatchSet patches,
-                                   String key,
-                                   String prop,
-                                   Object value) {
-        patches.put(key, prop, value);
-    }
-
-    private static void patchShape(UiScriptPatchSet patches,
-                                   String key,
-                                   String propA,
-                                   Object valueA,
-                                   String propB,
-                                   Object valueB) {
-        patches.put(key, propA, valueA, propB, valueB);
+    private static void patchClippedDynamic(UiDynamicPatchBuffer patches,
+                                            String key,
+                                            float measuredWidth,
+                                            float boxWidth,
+                                            float scrollTime,
+                                            float delay,
+                                            float speed,
+                                            float fadeWidth) {
+        float overflow = Math.max(0.0f, measuredWidth - Math.max(0.0f, boxWidth));
+        float offset = overflow <= 1.0f ? 0.0f : Math.min(overflow, Math.max(0.0f, scrollTime - delay) * speed);
+        patches.putFloat(key, "textOffsetX", -offset);
+        patches.putBoolean(key, "textFade", overflow > 1.0f);
+        patches.putFloat(key, "fadeLeft", offset > 0.5f ? fadeWidth : 0.0f);
+        patches.putFloat(key, "fadeRight", overflow > 1.0f ? fadeWidth : 0.0f);
     }
 
     private static String stringProp(UiScriptProps props, String key, String fallback) {
@@ -374,10 +442,6 @@ public final class DynamicIsland extends AbstractHudElement {
 
     private static float clamp01(float value) {
         return Math.max(0.0f, Math.min(1.0f, value));
-    }
-
-    private static String scaleHexAlpha(String hex, float amount) {
-        return UiScriptColor.alpha(hex, amount);
     }
 
     private static String repeatSvg(MediaSessionService.Snapshot snapshot) {
@@ -707,13 +771,53 @@ public final class DynamicIsland extends AbstractHudElement {
         UiScriptModule loaded = ensureModule();
         if (loaded == null) return false;
 
-        UiScriptProps props = buildProps(
-                screenW, screenH, width, height, mainWidth, mainX,
-                alpha, compactAlpha, expandedAlpha, bezelCut, accent,
-                titleRenderer, metaRenderer
+        boolean pvpActive = PvpState.isActive();
+        String mode = currentMode.name().toLowerCase(java.util.Locale.ROOT);
+        Identifier artwork = currentSnapshot != null ? currentSnapshot.artworkTexture() : null;
+        String artworkTexture = artwork != null ? artwork.toString() : "";
+        boolean showShuffle = currentSnapshot != null && currentSnapshot.supportsShuffle();
+        boolean showRepeat = currentSnapshot != null && currentSnapshot.supportsRepeat();
+        boolean shuffleActive = showShuffle && currentSnapshot.isShuffleActive();
+        RepeatMode repeatMode = currentSnapshot != null ? currentSnapshot.repeatMode() : RepeatMode.OFF;
+        boolean repeatActive = showRepeat && (repeatMode == RepeatMode.ALL || repeatMode == RepeatMode.ONE);
+        boolean playing = currentSnapshot != null && currentSnapshot.isPlaying();
+        long duration = currentSnapshot != null ? currentSnapshot.durationSeconds() : 0L;
+        long position = currentSnapshot != null ? currentSnapshot.predictedPositionSeconds() : 0L;
+        float progress = duration > 0L ? ScalarInterpolation.clampUnitIeee((float) position / (float) duration) : 0f;
+        String title = currentSnapshot != null ? currentSnapshot.title() : "";
+        String artist = currentSnapshot != null ? currentSnapshot.artist() : "";
+        String clockText = cachedClock(LocalTime.now());
+        String pvpText = pvpActive ? cachedPvp(predictedPvpSeconds()) : "";
+        String elapsedText = cachedElapsed(position);
+        String totalText = cachedTotal(duration);
+        ClickGuiRenderer.ClickGuiIslandState clickGuiState = currentMode == IslandMode.CLICKGUI
+                ? ClickGuiRenderer.islandState() : null;
+        int modePhosphor = currentMode == IslandMode.PVP
+                ? HudRenderUtil.mixColor(accent, 0xFFFFFFFF, 0.12f) : uiPhosphor;
+        int modePhosphorDim = currentMode == IslandMode.PVP
+                ? HudRenderUtil.mixColor(modePhosphor, uiDisplayBg, 0.48f) : uiPhosphorDim;
+        int modeMatrixOff = currentMode == IslandMode.PVP
+                ? HudRenderUtil.mixColor(modePhosphor, uiDisplayBg, 0.86f) : uiMatrixOff;
+        float titleWidthCompact = currentMode == IslandMode.MUSIC ? measureWidth(titleRenderer, title, 0.82f) : 0f;
+        float titleWidthExpanded = currentMode == IslandMode.MUSIC ? measureWidth(titleRenderer, title, 0.86f) : 0f;
+        float artistWidthExpanded = currentMode == IslandMode.MUSIC ? measureWidth(metaRenderer, artist, 0.72f) : 0f;
+        float titleScrollTime = currentMode == IslandMode.MUSIC ? titleScrollSeconds(title, artist, duration) : 0f;
+        boolean blurEnabled = blur.get();
+        float blurStrength = blurAlpha.get() / 255.0f;
+        String repeatAsset = showRepeat ? repeatSvg(currentSnapshot) : "repeat-off";
+
+        patchCache.update(
+                mode, width, height, mainWidth, mainX, alpha, compactAlpha, expandedAlpha, bezelCut,
+                blurEnabled, blurStrength, pvpActive, artworkTexture, playing, progress,
+                showShuffle, showRepeat, shuffleActive, repeatActive, repeatAsset,
+                clockText, pvpText, title, artist, elapsedText, totalText,
+                titleWidthCompact, titleWidthExpanded, artistWidthExpanded, titleScrollTime,
+                modePhosphor, modePhosphorDim, modeMatrixOff, clickGuiState
         );
-        long treeSignature = islandStructuralSignature(props);
-        UiRuntime baked = scriptRuntime.bake(
+
+        long treeSignature = islandStructuralSignature(mode, blurEnabled, !artworkTexture.isEmpty(),
+                pvpActive, expandAnim > 0.5f, showShuffle, showRepeat, clickGuiState);
+        UiRuntime baked = scriptRuntime.bakeDynamic(
                 moduleHandle,
                 loaded,
                 "dynamic_island",
@@ -725,324 +829,376 @@ public final class DynamicIsland extends AbstractHudElement {
                 y,
                 width,
                 height,
-                props::asMap,
-                () -> islandRuntimePatches(props)
+                () -> buildProps(
+                        screenW, screenH, width, height, mainWidth, mainX,
+                        alpha, compactAlpha, expandedAlpha, bezelCut, accent,
+                        titleRenderer, metaRenderer
+                ).asMap(),
+                patchCache
         );
         if (baked == null) return false;
+        BoundsCache cache = boundsCacheFor(boundsCache, baked);
+        boundsCache = cache;
         // Apply animated geometry after runtime layout, which can restore the authored bounds.
         baked.render(new UiRenderContext(renderer, textRenderer, ctx, tickDelta, UiProjectionMode.UNSCALED_LOGICAL),
-                () -> baked.patchBoundsByKey(islandBoundsPatches(props)));
+                () -> patchIslandBounds(cache, width, height, mainX, mainWidth, mode,
+                        !artworkTexture.isEmpty(), pvpActive, playing, progress,
+                        showShuffle, showRepeat, clickGuiState));
         return true;
     }
 
-    private long islandStructuralSignature(UiScriptProps props) {
+    private static BoundsCache boundsCacheFor(BoundsCache current, UiRuntime runtime) {
+        if (current != null && current.runtime == runtime && current.revision == runtime.treeRevision()) {
+            return current;
+        }
+        return new BoundsCache(runtime);
+    }
+
+    private long islandStructuralSignature(String mode,
+                                           boolean blurEnabled,
+                                           boolean hasArtwork,
+                                           boolean pvpActive,
+                                           boolean expandedLayout,
+                                           boolean showShuffle,
+                                           boolean showRepeat,
+                                           ClickGuiRenderer.ClickGuiIslandState clickGuiState) {
         long h = 0xcbf29ce484222325L;
-        h = CachedUiScriptRuntime.mix(h, stringProp(props, "mode", ""));
-        h = CachedUiScriptRuntime.mix(h, boolProp(props, "blur", false));
-        h = CachedUiScriptRuntime.mix(h, !stringProp(props, "artworkTexture", "").isEmpty());
-        h = CachedUiScriptRuntime.mix(h, "music".equals(stringProp(props, "mode", "")));
-        h = CachedUiScriptRuntime.mix(h, boolProp(props, "pvpActive", false));
-        h = CachedUiScriptRuntime.mix(h, numberProp(props, "expand", 0.0f) > 0.5f);
-        h = CachedUiScriptRuntime.mix(h, boolProp(props, "showShuffle", false));
-        h = CachedUiScriptRuntime.mix(h, boolProp(props, "showRepeat", false));
-        Object clickGuiTabs = props.get("clickGuiTabs");
-        if (clickGuiTabs instanceof Iterable<?> tabs) {
-            for (Object item : tabs) {
-                if (!(item instanceof Map<?, ?> tab)) continue;
-                Object label = tab.get("label");
-                h = CachedUiScriptRuntime.mix(h, label == null ? "" : String.valueOf(label));
+        h = CachedUiScriptRuntime.mix(h, mode);
+        h = CachedUiScriptRuntime.mix(h, blurEnabled);
+        h = CachedUiScriptRuntime.mix(h, hasArtwork);
+        h = CachedUiScriptRuntime.mix(h, "music".equals(mode));
+        h = CachedUiScriptRuntime.mix(h, pvpActive);
+        h = CachedUiScriptRuntime.mix(h, expandedLayout);
+        h = CachedUiScriptRuntime.mix(h, showShuffle);
+        h = CachedUiScriptRuntime.mix(h, showRepeat);
+        if (clickGuiState != null) {
+            for (ClickGuiRenderer.ClickGuiIslandTab tab : clickGuiState.tabs()) {
+                h = CachedUiScriptRuntime.mix(h, tab.label() == null ? "" : tab.label());
             }
         }
         return h;
     }
 
-    private Map<String, ? extends Map<String, ?>> islandRuntimePatches(UiScriptProps props) {
-        UiScriptPatchSet patches = UiScriptPatchSet.create(160);
-        float compactAlpha = numberProp(props, "compactAlpha", 0.0f);
-        float expandedAlpha = numberProp(props, "expandedAlpha", 0.0f);
-        float rootAlpha = numberProp(props, "alpha", 0.0f);
-        float width = numberProp(props, "width", 0.0f);
-        float mainWidth = numberProp(props, "mainWidth", width);
-        float progress = clamp01(numberProp(props, "progress", 0.0f));
-        String mode = stringProp(props, "mode", "");
-        boolean musicMode = "music".equals(mode);
-        boolean clickGuiMode = "clickgui".equals(mode);
-        boolean pvpMode = "pvp".equals(mode);
-        boolean timeMode = "time".equals(mode);
-        String primary = stringProp(props, "textPrimary", "#FFFFFFFF");
-        String secondary = stringProp(props, "textSecondary", "#99FFFFFF");
-        String phosphor = stringProp(props, "phosphor", "#FFFFFFFF");
-        String phosphorDim = stringProp(props, "phosphorDim", "#66FFFFFF");
-        String matrixOff = stringProp(props, "matrixOff", "#22FFFFFF");
+    private final class DynamicPatchCache implements CachedUiScriptRuntime.DynamicPatchFactory {
+        String mode = "time";
+        float width, height, mainWidth, mainX, alpha, compactAlpha, expandedAlpha, bezelCut;
+        boolean blurEnabled, pvpActive, playing, showShuffle, showRepeat, shuffleActive, repeatActive;
+        float blurStrength, progress, titleWidthCompact, titleWidthExpanded, artistWidthExpanded, titleScrollTime;
+        String artworkTexture = "", repeatAsset = "repeat-off";
+        String clockText = "00:00", pvpText = "", title = "", artist = "", elapsedText = "0:00", totalText = "0:00";
+        int modePhosphor, modePhosphorDim, modeMatrixOff;
+        ClickGuiRenderer.ClickGuiIslandState clickGuiState;
 
-        float surfaceBlurAlpha = (boolProp(props, "blur", false)
-                ? numberProp(props, "blurAlpha", 0.45f)
-                : 0.0f) * rootAlpha;
-        patchShape(patches, "shell:surface",
-                "chamfer", props.get("bezelCut"),
-                "fill", scaleHexAlpha(stringProp(props, "displayBg", "#FF050608"), rootAlpha),
-                "startColor", scaleHexAlpha(stringProp(props, "displayBgStart", "#FF050608"), rootAlpha),
-                "endColor", scaleHexAlpha(stringProp(props, "displayBgEnd", "#FF050608"), rootAlpha),
-                "angle", numberProp(props, "displayBgAngle", 90.0f),
-                "materialAccent", phosphor,
-                "materialResponse", clamp01(numberProp(props, "displaySignal", 0.0f)),
-                "blurAlpha", surfaceBlurAlpha,
-                "blurBrightness", 1.0f);
-        float shellInteraction = numberProp(props, "bodyHover", 0.0f) * 0.025f
-                + numberProp(props, "bodyPress", 0.0f) * 0.045f;
-        patchShape(patches, "shell:interaction", "fill", scaleHexAlpha(phosphor, shellInteraction * rootAlpha));
-
-        if (timeMode) {
-            patchPhosphorText(patches, "time", stringProp(props, "time", ""),
-                    scaleHexAlpha(phosphor, rootAlpha), scaleHexAlpha(phosphor, rootAlpha), 2.0f, 0.24f);
+        void update(String mode, float width, float height, float mainWidth, float mainX,
+                    float alpha, float compactAlpha, float expandedAlpha, float bezelCut,
+                    boolean blurEnabled, float blurStrength, boolean pvpActive, String artworkTexture,
+                    boolean playing, float progress, boolean showShuffle, boolean showRepeat,
+                    boolean shuffleActive, boolean repeatActive, String repeatAsset,
+                    String clockText, String pvpText, String title, String artist,
+                    String elapsedText, String totalText,
+                    float titleWidthCompact, float titleWidthExpanded, float artistWidthExpanded,
+                    float titleScrollTime, int modePhosphor, int modePhosphorDim, int modeMatrixOff,
+                    ClickGuiRenderer.ClickGuiIslandState clickGuiState) {
+            this.mode = mode;
+            this.width = width;
+            this.height = height;
+            this.mainWidth = mainWidth;
+            this.mainX = mainX;
+            this.alpha = alpha;
+            this.compactAlpha = compactAlpha;
+            this.expandedAlpha = expandedAlpha;
+            this.bezelCut = bezelCut;
+            this.blurEnabled = blurEnabled;
+            this.blurStrength = blurStrength;
+            this.pvpActive = pvpActive;
+            this.artworkTexture = artworkTexture;
+            this.playing = playing;
+            this.progress = progress;
+            this.showShuffle = showShuffle;
+            this.showRepeat = showRepeat;
+            this.shuffleActive = shuffleActive;
+            this.repeatActive = repeatActive;
+            this.repeatAsset = repeatAsset;
+            this.clockText = clockText;
+            this.pvpText = pvpText;
+            this.title = title;
+            this.artist = artist;
+            this.elapsedText = elapsedText;
+            this.totalText = totalText;
+            this.titleWidthCompact = titleWidthCompact;
+            this.titleWidthExpanded = titleWidthExpanded;
+            this.artistWidthExpanded = artistWidthExpanded;
+            this.titleScrollTime = titleScrollTime;
+            this.modePhosphor = modePhosphor;
+            this.modePhosphorDim = modePhosphorDim;
+            this.modeMatrixOff = modeMatrixOff;
+            this.clickGuiState = clickGuiState;
         }
 
-        if (pvpMode) {
-            patchPhosphorText(patches, "pvp:timer", stringProp(props, "pvpTelemetry", "PVP 00"),
-                    scaleHexAlpha(phosphor, rootAlpha), scaleHexAlpha(phosphor, rootAlpha), 2.0f, 0.30f);
-        }
+        @Override
+        public void write(UiDynamicPatchBuffer patches) {
+            if (patches == null) return;
+            float surfaceBlurAlpha = (blurEnabled ? blurStrength : 0.0f) * alpha;
+            String phosphorHex = alphaColors.get(modePhosphor, 1.0f);
+            patches.putFloat("shell:surface", "chamfer", bezelCut);
+            patches.put("shell:surface", "fill", alphaHex(uiDisplayBg, alpha));
+            patches.put("shell:surface", "startColor", alphaHex(uiDisplayBgStart, alpha));
+            patches.put("shell:surface", "endColor", alphaHex(uiDisplayBgEnd, alpha));
+            patches.putFloat("shell:surface", "angle", uiDisplayBgAngle);
+            patches.put("shell:surface", "materialAccent", phosphorHex);
+            patches.putFloat("shell:surface", "materialResponse", clamp01(ledSignalEnvelope));
+            patches.putFloat("shell:surface", "blurAlpha", surfaceBlurAlpha);
+            patches.putFloat("shell:surface", "blurBrightness", 1.0f);
+            float shellInteraction = bodyHover * 0.025f + bodyPress * 0.045f;
+            patches.put("shell:interaction", "fill", alphaHex(modePhosphor, shellInteraction * alpha));
 
-        if (clickGuiMode) {
-            patchShape(patches, "clickgui:active",
-                    "startColor", scaleHexAlpha(phosphorDim, rootAlpha * 0.82f),
-                    "endColor", scaleHexAlpha(phosphor, rootAlpha * 0.30f),
-                    "stroke", scaleHexAlpha(phosphor, rootAlpha * 0.22f));
-            Object tabsValue = props.get("clickGuiTabs");
-            if (tabsValue instanceof Iterable<?> tabs) {
-                int index = 0;
-                for (Object item : tabs) {
-                    if (!(item instanceof Map<?, ?> tab)) continue;
-                    String label = String.valueOf(tab.get("label"));
-                    boolean active = Boolean.TRUE.equals(tab.get("active"));
-                    boolean hovered = Boolean.TRUE.equals(tab.get("hovered"));
-                    float textAlpha = active ? 1.0f : (hovered ? 0.88f : 0.62f);
-                    patchText(patches, "clickgui:tab:" + index, label,
-                            scaleHexAlpha(active || hovered ? primary : secondary, rootAlpha * textAlpha));
-                    if (index > 0) {
-                        patchShape(patches, "clickgui:separator:" + index, "fill",
-                                scaleHexAlpha(matrixOff, rootAlpha * 0.34f));
+            if ("time".equals(mode)) {
+                patchPhosphorDynamic(patches, "time", clockText, alphaHex(modePhosphor, alpha), 2.0f, 0.24f);
+                return;
+            }
+            if ("pvp".equals(mode)) {
+                patchPhosphorDynamic(patches, "pvp:timer", pvpText, alphaHex(modePhosphor, alpha), 2.0f, 0.30f);
+                return;
+            }
+            if ("clickgui".equals(mode)) {
+                patches.put("clickgui:active", "startColor", alphaHex(modePhosphorDim, alpha * 0.82f));
+                patches.put("clickgui:active", "endColor", alphaHex(modePhosphor, alpha * 0.30f));
+                patches.put("clickgui:active", "stroke", alphaHex(modePhosphor, alpha * 0.22f));
+                if (clickGuiState != null) {
+                    List<ClickGuiRenderer.ClickGuiIslandTab> tabs = clickGuiState.tabs();
+                    for (int i = 0, n = tabs.size(); i < n; i++) {
+                        ClickGuiRenderer.ClickGuiIslandTab tab = tabs.get(i);
+                        float textAlpha = tab.active() ? 1.0f : (tab.hovered() ? 0.88f : 0.62f);
+                        String tk = tabKey(i);
+                        patches.put(tk, "text", tab.label());
+                        patches.put(tk, "color", alphaHex(tab.active() || tab.hovered() ? uiTextPrimary : uiTextSecondary, alpha * textAlpha));
+                        if (i > 0) {
+                            patches.put(sepKey(i), "fill", alphaHex(modeMatrixOff, alpha * 0.34f));
+                        }
                     }
-                    index++;
                 }
+                return;
             }
-        }
 
-        if (musicMode) {
-            float compactVisible = rootAlpha * compactAlpha;
-            patchPhosphorText(patches, "music:clock:compact", stringProp(props, "time", "00:00"),
-                    scaleHexAlpha(phosphor, compactVisible), scaleHexAlpha(phosphor, compactVisible), 1.7f, 0.20f);
-            patchText(patches, "music:title:compact", stringProp(props, "title", ""), scaleHexAlpha(primary, compactVisible));
-            float compactTitleW = Math.max(0.0f, mainWidth - 82.0f - (boolProp(props, "pvpActive", false) ? 50.0f : 24.0f) - 7.0f);
-            patchClippedText(patches, "music:title:compact", numberProp(props, "titleWidthCompact", 0.0f), compactTitleW,
-                    numberProp(props, "titleScrollTime", 0.0f), 1.0f, 18.0f, 15.0f);
-            patchShape(patches, "music:divider", "fill", scaleHexAlpha(phosphorDim, 0.46f * compactVisible));
-            if (boolProp(props, "pvpActive", false)) {
-                patchPhosphorText(patches, "music:pvp:compact", stringProp(props, "pvpTelemetry", "PVP 00"),
-                        scaleHexAlpha(phosphor, compactVisible), scaleHexAlpha(phosphor, compactVisible), 1.8f, 0.28f);
+            // Music mode
+            float compactVisible = alpha * compactAlpha;
+            String compactPhosphor = alphaHex(modePhosphor, compactVisible);
+            patchPhosphorDynamic(patches, "music:clock:compact", clockText, compactPhosphor, 1.7f, 0.20f);
+            patches.put("music:title:compact", "text", title);
+            patches.put("music:title:compact", "color", alphaHex(uiTextPrimary, compactVisible));
+            float compactTitleW = Math.max(0.0f, mainWidth - 82.0f - (pvpActive ? 50.0f : 24.0f) - 7.0f);
+            patchClippedDynamic(patches, "music:title:compact", titleWidthCompact, compactTitleW, titleScrollTime, 1.0f, 18.0f, 15.0f);
+            patches.put("music:divider", "fill", alphaHex(modePhosphorDim, 0.46f * compactVisible));
+            if (pvpActive) {
+                patchPhosphorDynamic(patches, "music:pvp:compact", pvpText, compactPhosphor, 1.8f, 0.28f);
             } else {
-                patchShape(patches, "wave:0", "fill", scaleHexAlpha(phosphor, 0.64f * compactVisible));
-                patchShape(patches, "wave:1", "fill", scaleHexAlpha(phosphor, 0.74f * compactVisible));
-                patchShape(patches, "wave:2", "fill", scaleHexAlpha(phosphor, 0.84f * compactVisible));
+                patches.put(WAVE_KEYS[0], "fill", alphaHex(modePhosphor, 0.64f * compactVisible));
+                patches.put(WAVE_KEYS[1], "fill", alphaHex(modePhosphor, 0.74f * compactVisible));
+                patches.put(WAVE_KEYS[2], "fill", alphaHex(modePhosphor, 0.84f * compactVisible));
             }
-            String artworkTexture = stringProp(props, "artworkTexture", "");
             boolean hasArtwork = !artworkTexture.isEmpty();
             if (hasArtwork) {
-                patchImage(patches, "artwork:compact", artworkTexture, scaleHexAlpha("#FFFFFFFF", compactVisible));
+                patches.put("artwork:compact", "asset", artworkTexture);
+                patches.put("artwork:compact", "tint", alphaHex(0xFFFFFFFF, compactVisible));
             } else {
-                patchShape(patches, "artwork:compact:fallback",
-                        "fill", scaleHexAlpha(phosphorDim, 0.72f * compactVisible));
+                patches.put("artwork:compact:fallback", "fill", alphaHex(modePhosphorDim, 0.72f * compactVisible));
             }
-        }
 
-        if (musicMode) {
-            float expandedVisible = rootAlpha * expandedAlpha;
-            patchPhosphorText(patches, "music:label:expanded", "NOW PLAYING",
-                    scaleHexAlpha(phosphorDim, expandedVisible), scaleHexAlpha(phosphor, expandedVisible), 1.5f, 0.14f);
-            patchPhosphorText(patches, "music:elapsed:header", stringProp(props, "elapsed", "0:00"),
-                    scaleHexAlpha(phosphor, expandedVisible), scaleHexAlpha(phosphor, expandedVisible), 1.7f, 0.20f);
-            patchText(patches, "music:title:expanded", stringProp(props, "title", ""), scaleHexAlpha(primary, expandedVisible));
-            patchClippedText(patches, "music:title:expanded", numberProp(props, "titleWidthExpanded", 0.0f), Math.max(0.0f, mainWidth - 63.0f), numberProp(props, "titleScrollTime", 0.0f), 1.0f, 18.0f, 16.0f);
-            patchText(patches, "music:artist:expanded", stringProp(props, "artist", ""), scaleHexAlpha(secondary, expandedVisible));
-            patchClippedText(patches, "music:artist:expanded", numberProp(props, "artistWidthExpanded", 0.0f), Math.max(0.0f, mainWidth - 63.0f), numberProp(props, "titleScrollTime", 0.0f), 1.4f, 14.0f, 16.0f);
-            float progressFocus = Math.max(numberProp(props, "progressHover", 0.0f), numberProp(props, "progressPress", 0.0f));
+            float expandedVisible = alpha * expandedAlpha;
+            String expandedPhosphor = alphaHex(modePhosphor, expandedVisible);
+            patchPhosphorDynamic(patches, "music:label:expanded", "NOW PLAYING", alphaHex(modePhosphorDim, expandedVisible), 1.5f, 0.14f);
+            patchPhosphorDynamic(patches, "music:elapsed:header", elapsedText, expandedPhosphor, 1.7f, 0.20f);
+            patches.put("music:title:expanded", "text", title);
+            patches.put("music:title:expanded", "color", alphaHex(uiTextPrimary, expandedVisible));
+            float expandedTextW = Math.max(0.0f, mainWidth - 63.0f);
+            patchClippedDynamic(patches, "music:title:expanded", titleWidthExpanded, expandedTextW, titleScrollTime, 1.0f, 18.0f, 16.0f);
+            patches.put("music:artist:expanded", "text", artist);
+            patches.put("music:artist:expanded", "color", alphaHex(uiTextSecondary, expandedVisible));
+            patchClippedDynamic(patches, "music:artist:expanded", artistWidthExpanded, expandedTextW, titleScrollTime, 1.4f, 14.0f, 16.0f);
+            float progressFocus = Math.max(progressHover, progressPress);
             int currentDot = Math.max(0, Math.min(31, Math.round(progress * 31.0f)));
+            String primaryDot = alphaHex(uiTextPrimary, expandedVisible);
+            String playedDot = expandedPhosphor;
+            String offDot = alphaHex(modeMatrixOff, expandedVisible);
             for (int i = 0; i < 32; i++) {
-                String dotColor = i == currentDot ? primary : (i <= currentDot ? phosphor : matrixOff);
-                patchShape(patches, "music:progress:dot:" + i, "fill", scaleHexAlpha(dotColor, expandedVisible));
+                patchShapeColor(patches, PROGRESS_DOT_KEYS[i], i == currentDot ? primaryDot : (i <= currentDot ? playedDot : offDot));
             }
-            patchShape(patches, "music:progress:focus", "fill",
-                    scaleHexAlpha(phosphor, (0.10f + progressFocus * 0.12f) * expandedVisible));
-            patchPhosphorText(patches, "music:elapsed:expanded", stringProp(props, "elapsed", "0:00"),
-                    scaleHexAlpha(phosphor, expandedVisible), scaleHexAlpha(phosphor, expandedVisible), 1.5f, 0.14f);
-            patchPhosphorText(patches, "music:total:expanded", stringProp(props, "total", "0:00"),
-                    scaleHexAlpha(phosphor, expandedVisible), scaleHexAlpha(phosphor, expandedVisible), 1.5f, 0.14f);
-            patchShape(patches, "artwork:expanded:frame",
-                    "fill", scaleHexAlpha(phosphorDim, 0.16f * expandedVisible));
-            String artworkTexture = stringProp(props, "artworkTexture", "");
-            boolean hasArtwork = !artworkTexture.isEmpty();
+            patchShapeColor(patches, "music:progress:focus", alphaHex(modePhosphor, (0.10f + progressFocus * 0.12f) * expandedVisible));
+            patchPhosphorDynamic(patches, "music:elapsed:expanded", elapsedText, expandedPhosphor, 1.5f, 0.14f);
+            patchPhosphorDynamic(patches, "music:total:expanded", totalText, expandedPhosphor, 1.5f, 0.14f);
+            patches.put("artwork:expanded:frame", "fill", alphaHex(modePhosphorDim, 0.16f * expandedVisible));
             if (hasArtwork) {
-                patchImage(patches, "artwork:expanded", artworkTexture, scaleHexAlpha("#FFFFFFFF", expandedVisible));
+                patches.put("artwork:expanded", "asset", artworkTexture);
+                patches.put("artwork:expanded", "tint", alphaHex(0xFFFFFFFF, expandedVisible));
             } else {
-                patchShape(patches, "artwork:expanded:fallback",
-                        "fill", scaleHexAlpha(phosphorDim, 0.72f * expandedVisible));
+                patches.put("artwork:expanded:fallback", "fill", alphaHex(modePhosphorDim, 0.72f * expandedVisible));
             }
-            boolean shuffleActive = boolProp(props, "shuffleActive", false);
-            boolean repeatActive = boolProp(props, "repeatActive", false);
-            if (boolProp(props, "showShuffle", false)) {
-                patchControl(patches, "music:shuffle", stringProp(props, "iconShuffle", ""), stringProp(props, "shuffleColor", secondary), phosphor, expandedVisible, numberProp(props, "shuffleHover", 0.0f), numberProp(props, "shufflePress", 0.0f), shuffleActive);
+            if (showShuffle) {
+                patchControlDynamic(patches, "music:shuffle", "music:shuffle:hover", "music:shuffle:active",
+                        ICON_SHUFFLE_STR, shuffleActive ? modePhosphor : uiTextSecondary, modePhosphor,
+                        expandedVisible, shuffleHover, shufflePress, shuffleActive);
             }
-            patchControl(patches, "music:prev", stringProp(props, "iconPrev", ""), primary, phosphor, expandedVisible, numberProp(props, "prevHover", 0.0f), numberProp(props, "prevPress", 0.0f), false);
-            patchControl(patches, "music:play", stringProp(props, "iconPlay", ""), phosphor, phosphor, expandedVisible, numberProp(props, "playHover", 0.0f), numberProp(props, "playPress", 0.0f), true);
-            patchControl(patches, "music:next", stringProp(props, "iconNext", ""), primary, phosphor, expandedVisible, numberProp(props, "nextHover", 0.0f), numberProp(props, "nextPress", 0.0f), false);
-            if (boolProp(props, "showRepeat", false)) {
-                patchSvgControl(patches, "music:repeat", stringProp(props, "repeatAsset", "repeat-off"), stringProp(props, "repeatColor", secondary), phosphor, expandedVisible, numberProp(props, "repeatHover", 0.0f), numberProp(props, "repeatPress", 0.0f), repeatActive);
+            patchControlDynamic(patches, "music:prev", "music:prev:hover", "music:prev:active",
+                    ICON_PREV_STR, uiTextPrimary, modePhosphor, expandedVisible, prevHover, prevPress, false);
+            patchControlDynamic(patches, "music:play", "music:play:hover", "music:play:active",
+                    playing ? ICON_PAUSE_STR : ICON_PLAY_STR, modePhosphor, modePhosphor,
+                    expandedVisible, playHover, playPress, true);
+            patchControlDynamic(patches, "music:next", "music:next:hover", "music:next:active",
+                    ICON_NEXT_STR, uiTextPrimary, modePhosphor, expandedVisible, nextHover, nextPress, false);
+            if (showRepeat) {
+                patchSvgControlDynamic(patches, "music:repeat", "music:repeat:hover", "music:repeat:active",
+                        repeatAsset, repeatActive ? modePhosphor : uiTextSecondary, modePhosphor,
+                        expandedVisible, repeatHover, repeatPress, repeatActive);
             }
         }
-
-        return patches.asMap();
     }
 
-    private Map<String, UiBounds> islandBoundsPatches(UiScriptProps props) {
-        UiBoundsPatchSet patches = UiBoundsPatchSet.create(160);
+    private void patchIslandBounds(BoundsCache cache,
+                                   float width,
+                                   float height,
+                                   float mainX,
+                                   float mainWidth,
+                                   String mode,
+                                   boolean hasArtwork,
+                                   boolean pvpActive,
+                                   boolean playing,
+                                   float progress,
+                                   boolean showShuffle,
+                                   boolean showRepeat,
+                                   ClickGuiRenderer.ClickGuiIslandState clickGuiState) {
+        if (cache == null || cache.root == null) return;
         float rootX = x;
         float rootY = y;
-        float width = numberProp(props, "width", 0.0f);
-        float height = numberProp(props, "height", 0.0f);
-        float mainX = numberProp(props, "mainX", 0.0f);
-        float mainWidth = numberProp(props, "mainWidth", width);
-        String mode = stringProp(props, "mode", "");
-        boolean musicMode = "music".equals(mode);
-        boolean clickGuiMode = "clickgui".equals(mode);
+        cache.set("dynamic-island", rootX, rootY, width, height);
+        cache.set("content", rootX, rootY, width, height);
+        cache.set("shell:surface", rootX + mainX, rootY, mainWidth, height);
+        cache.set("shell:interaction", rootX + mainX, rootY, mainWidth, height);
 
-        putBounds(patches, "dynamic-island", rootX, rootY, width, height);
-        putBounds(patches, "content", rootX, rootY, width, height);
-        putBounds(patches, "shell:surface", rootX + mainX, rootY, mainWidth, height);
-        putBounds(patches, "shell:interaction", rootX + mainX, rootY, mainWidth, height);
-
-        if (clickGuiMode) {
-            float activeX = numberProp(props, "clickGuiActiveX", 0.0f);
-            float activeWidth = Math.max(1.0f, numberProp(props, "clickGuiActiveWidth", 1.0f));
+        if ("clickgui".equals(mode)) {
+            float activeX = clickGuiState != null ? clickGuiState.activeX() - clickGuiState.tabBarX() : 0.0f;
+            float activeWidth = Math.max(1.0f, clickGuiState != null ? clickGuiState.activeW() : 1.0f);
             float activePad = 4.0f;
-            putBounds(patches, "clickgui:active",
+            cache.set("clickgui:active",
                     rootX + mainX + activeX + activePad, rootY + activePad,
                     Math.max(1.0f, activeWidth - activePad * 2.0f), Math.max(1.0f, height - activePad * 2.0f));
-            Object tabsValue = props.get("clickGuiTabs");
-            if (tabsValue instanceof Iterable<?> tabs) {
-                int index = 0;
-                for (Object item : tabs) {
-                    if (!(item instanceof Map<?, ?> tab)) continue;
-                    float relativeX = mapNumber(tab, "x", 0.0f);
-                    float tabWidth = mapNumber(tab, "width", 1.0f);
-                    putBounds(patches, "clickgui:tab:" + index,
-                            rootX + mainX + relativeX, rootY + (height - 17.0f) * 0.5f - 1.0f,
-                            Math.max(1.0f, tabWidth), 17.0f);
-                    if (index > 0) {
-                        float sepH = Math.max(1.0f, height - 13.6f);
-                        putBounds(patches, "clickgui:separator:" + index,
-                                rootX + mainX + relativeX, rootY + (height - sepH) * 0.5f,
-                                0.75f, sepH);
+            if (clickGuiState != null) {
+                List<ClickGuiRenderer.ClickGuiIslandTab> tabs = clickGuiState.tabs();
+                float sepH = Math.max(1.0f, height - 13.6f);
+                for (int i = 0, n = tabs.size(); i < n; i++) {
+                    ClickGuiRenderer.ClickGuiIslandTab tab = tabs.get(i);
+                    float relativeX = tab.relativeX();
+                    cache.set(tabKey(i), rootX + mainX + relativeX, rootY + (height - 17.0f) * 0.5f - 1.0f,
+                            Math.max(1.0f, tab.width()), 17.0f);
+                    if (i > 0) {
+                        cache.set(sepKey(i), rootX + mainX + relativeX, rootY + (height - sepH) * 0.5f, 0.75f, sepH);
                     }
-                    index++;
                 }
+            }
+            return;
+        }
+        if ("pvp".equals(mode)) {
+            cache.set("pvp:timer", rootX + mainX + 7.0f, rootY + 7.5f, Math.max(1.0f, mainWidth - 14.0f), 20.0f);
+            return;
+        }
+        if (!"music".equals(mode)) {
+            cache.set("time", rootX + mainX + 7.0f, rootY + 7.5f, Math.max(1.0f, mainWidth - 14.0f), 20.0f);
+            return;
+        }
+
+        // Music compact
+        cache.set("music:clock:compact", rootX + mainX + 9.0f, rootY + 10.3f, 40.0f, 14.0f);
+        cache.set("music:divider", rootX + mainX + 52.0f, rootY + 8.0f, 0.75f, 19.0f);
+        cache.set(hasArtwork ? "artwork:compact" : "artwork:compact:fallback",
+                rootX + mainX + 58.0f, rootY + 8.5f, 18.0f, 18.0f);
+        float statusW = pvpActive ? 50.0f : 24.0f;
+        float compactTitleW = Math.max(0.0f, mainWidth - 82.0f - statusW - 7.0f);
+        cache.set("music:title:compact:clip", rootX + mainX + 82.0f, rootY + 8.7f, compactTitleW, 18.0f);
+        cache.set("music:title:compact", rootX + mainX + 82.0f, rootY + 8.7f, compactTitleW, 18.0f);
+        if (pvpActive) {
+            cache.set("music:pvp:compact", rootX + mainX + mainWidth - 55.0f, rootY + 10.5f, 48.0f, 14.0f);
+        } else {
+            float waveX = mainX + mainWidth - 19.0f;
+            float centerY = 17.5f;
+            float t = Util.getMillis() / 1000.0f;
+            for (int i = 0; i < 3; i++) {
+                float barH = playing
+                        ? (float) (3.0f + Math.abs(Math.sin(t * 5.2f + i * 0.85f)) * 7.0f)
+                        : 3.0f + i;
+                cache.set(WAVE_KEYS[i], rootX + waveX + i * 4.0f, rootY + centerY - barH * 0.5f, 1.7f, barH);
             }
         }
 
-        if (musicMode) {
-            putMusicCompactBounds(patches, rootX, rootY, props, mainX, mainWidth);
-            putMusicExpandedBounds(patches, rootX, rootY, props, mainWidth);
-        } else if ("pvp".equals(mode)) {
-            putBounds(patches, "pvp:timer", rootX + mainX + 7.0f, rootY + 7.5f,
-                    Math.max(1.0f, mainWidth - 14.0f), 20.0f);
-        } else if (!clickGuiMode) {
-            putBounds(patches, "time", rootX + mainX + 7.0f, rootY + 7.5f,
-                    Math.max(1.0f, mainWidth - 14.0f), 20.0f);
-        }
-
-        return patches.asMap();
-    }
-
-    private void putMusicCompactBounds(UiBoundsPatchSet patches,
-                                       float rootX,
-                                       float rootY,
-                                       UiScriptProps props,
-                                       float mainX,
-                                       float width) {
-        putBounds(patches, "music:clock:compact", rootX + mainX + 9.0f, rootY + 10.3f, 40.0f, 14.0f);
-        putBounds(patches, "music:divider", rootX + mainX + 52.0f, rootY + 8.0f, 0.75f, 19.0f);
-        boolean hasArtwork = !stringProp(props, "artworkTexture", "").isEmpty();
-        if (hasArtwork) {
-            putBounds(patches, "artwork:compact", rootX + mainX + 58.0f, rootY + 8.5f, 18.0f, 18.0f);
-        } else {
-            putBounds(patches, "artwork:compact:fallback", rootX + mainX + 58.0f, rootY + 8.5f, 18.0f, 18.0f);
-        }
-        float statusW = boolProp(props, "pvpActive", false) ? 50.0f : 24.0f;
-        float titleW = Math.max(0.0f, width - 82.0f - statusW - 7.0f);
-        putBounds(patches, "music:title:compact:clip", rootX + mainX + 82.0f, rootY + 8.7f, titleW, 18.0f);
-        putBounds(patches, "music:title:compact", rootX + mainX + 82.0f, rootY + 8.7f, titleW, 18.0f);
-
-        if (boolProp(props, "pvpActive", false)) {
-            putBounds(patches, "music:pvp:compact", rootX + mainX + width - 55.0f, rootY + 10.5f, 48.0f, 14.0f);
-            return;
-        }
-        float waveX = mainX + width - 19.0f;
-        float centerY = 17.5f;
-        float t = Util.getMillis() / 1000.0f;
-        boolean playing = boolProp(props, "playing", false);
-        for (int i = 0; i < 3; i++) {
-            float barH = playing
-                    ? (float) (3.0f + Math.abs(Math.sin(t * 5.2f + i * 0.85f)) * 7.0f)
-                    : 3.0f + i;
-            putBounds(patches, "wave:" + i, rootX + waveX + i * 4.0f, rootY + centerY - barH * 0.5f, 1.7f, barH);
-        }
-    }
-
-    private void putMusicExpandedBounds(UiBoundsPatchSet patches,
-                                        float rootX,
-                                        float rootY,
-                                        UiScriptProps props,
-                                        float width) {
-        float mainX = numberProp(props, "mainX", 0.0f);
-        float progressW = Math.max(1.0f, width - 26.0f);
-        putBounds(patches, "music:label:expanded", rootX + mainX + 13.0f, rootY + 7.0f, 90.0f, 12.0f);
-        putBounds(patches, "music:elapsed:header", rootX + mainX + width - 61.0f, rootY + 7.0f, 48.0f, 12.0f);
-        putBounds(patches, "artwork:expanded:frame", rootX + mainX + 12.0f, rootY + 23.0f, 30.0f, 30.0f);
-        boolean hasArtwork = !stringProp(props, "artworkTexture", "").isEmpty();
-        if (hasArtwork) {
-            putBounds(patches, "artwork:expanded", rootX + mainX + 14.0f, rootY + 25.0f, 26.0f, 26.0f);
-        } else {
-            putBounds(patches, "artwork:expanded:fallback", rootX + mainX + 14.0f, rootY + 25.0f, 26.0f, 26.0f);
-        }
-        float titleW = Math.max(0.0f, width - 63.0f);
-        putBounds(patches, "music:title:expanded:clip", rootX + mainX + 50.0f, rootY + 22.5f, titleW, 16.0f);
-        putBounds(patches, "music:title:expanded", rootX + mainX + 50.0f, rootY + 22.5f, titleW, 16.0f);
-        putBounds(patches, "music:artist:expanded:clip", rootX + mainX + 50.0f, rootY + 38.0f, titleW, 14.0f);
-        putBounds(patches, "music:artist:expanded", rootX + mainX + 50.0f, rootY + 38.0f, titleW, 14.0f);
-        float progressFocus = Math.max(numberProp(props, "progressHover", 0.0f), numberProp(props, "progressPress", 0.0f));
-        float progress = clamp01(numberProp(props, "progress", 0.0f));
+        // Music expanded
+        float progressWidth = Math.max(1.0f, mainWidth - 26.0f);
+        cache.set("music:label:expanded", rootX + mainX + 13.0f, rootY + 7.0f, 90.0f, 12.0f);
+        cache.set("music:elapsed:header", rootX + mainX + mainWidth - 61.0f, rootY + 7.0f, 48.0f, 12.0f);
+        cache.set("artwork:expanded:frame", rootX + mainX + 12.0f, rootY + 23.0f, 30.0f, 30.0f);
+        cache.set(hasArtwork ? "artwork:expanded" : "artwork:expanded:fallback",
+                rootX + mainX + 14.0f, rootY + 25.0f, 26.0f, 26.0f);
+        float titleW = Math.max(0.0f, mainWidth - 63.0f);
+        cache.set("music:title:expanded:clip", rootX + mainX + 50.0f, rootY + 22.5f, titleW, 16.0f);
+        cache.set("music:title:expanded", rootX + mainX + 50.0f, rootY + 22.5f, titleW, 16.0f);
+        cache.set("music:artist:expanded:clip", rootX + mainX + 50.0f, rootY + 38.0f, titleW, 14.0f);
+        cache.set("music:artist:expanded", rootX + mainX + 50.0f, rootY + 38.0f, titleW, 14.0f);
+        float progressFocus = Math.max(progressHover, progressPress);
         int currentDot = Math.max(0, Math.min(31, Math.round(progress * 31.0f)));
         for (int i = 0; i < 32; i++) {
             boolean current = i == currentDot;
             boolean played = i <= currentDot;
             float dotSize = current ? 3.2f + progressFocus * 0.8f : (played ? 2.05f : 1.45f);
-            float cx = rootX + mainX + 13.0f + progressW * i / 31.0f;
-            putBounds(patches, "music:progress:dot:" + i,
-                    cx - dotSize * 0.5f, rootY + 57.0f - dotSize * 0.5f, dotSize, dotSize);
+            float cx = rootX + mainX + 13.0f + progressWidth * i / 31.0f;
+            cache.set(PROGRESS_DOT_KEYS[i], cx - dotSize * 0.5f, rootY + 57.0f - dotSize * 0.5f, dotSize, dotSize);
         }
         float focusSize = 7.0f + progressFocus * 2.0f;
-        float focusX = rootX + mainX + 13.0f + progressW * progress;
-        putBounds(patches, "music:progress:focus", focusX - focusSize * 0.5f,
+        float focusX = rootX + mainX + 13.0f + progressWidth * progress;
+        cache.set("music:progress:focus", focusX - focusSize * 0.5f,
                 rootY + 57.0f - focusSize * 0.5f, focusSize, focusSize);
-        putBounds(patches, "music:elapsed:expanded", rootX + mainX + 13.0f, rootY + 63.0f, 44.0f, 12.0f);
-        putBounds(patches, "music:total:expanded", rootX + mainX + width - 57.0f, rootY + 63.0f, 44.0f, 12.0f);
+        cache.set("music:elapsed:expanded", rootX + mainX + 13.0f, rootY + 63.0f, 44.0f, 12.0f);
+        cache.set("music:total:expanded", rootX + mainX + mainWidth - 57.0f, rootY + 63.0f, 44.0f, 12.0f);
 
-        if (boolProp(props, "showShuffle", false)) {
-            putControlBounds(patches, "music:shuffle", shuffleX, shuffleY, controlSize, numberProp(props, "shufflePress", 0.0f));
+        if (showShuffle) {
+            putControlBounds(cache, "music:shuffle", shuffleX, shuffleY, controlSize, shufflePress);
         }
-        putControlBounds(patches, "music:prev", prevX, prevY, controlSize, numberProp(props, "prevPress", 0.0f));
-        putControlBounds(patches, "music:play", playX, playY, controlSize, numberProp(props, "playPress", 0.0f));
-        putControlBounds(patches, "music:next", nextX, nextY, controlSize, numberProp(props, "nextPress", 0.0f));
-        if (boolProp(props, "showRepeat", false)) {
-            putSvgControlBounds(patches, "music:repeat", repeatX, repeatY, controlSize, numberProp(props, "repeatPress", 0.0f));
+        putControlBounds(cache, "music:prev", prevX, prevY, controlSize, prevPress);
+        putControlBounds(cache, "music:play", playX, playY, controlSize, playPress);
+        putControlBounds(cache, "music:next", nextX, nextY, controlSize, nextPress);
+        if (showRepeat) {
+            putSvgControlBounds(cache, "music:repeat", repeatX, repeatY, controlSize, repeatPress);
+        }
+    }
+
+    private static final class BoundsCache {
+        final UiRuntime runtime;
+        final long revision;
+        final UiNode root;
+        private final java.util.HashMap<String, UiNode> byKey = new java.util.HashMap<>();
+
+        BoundsCache(UiRuntime runtime) {
+            this.runtime = runtime;
+            this.revision = runtime.treeRevision();
+            this.root = runtime.root();
+            index(this.root);
+        }
+
+        private void index(UiNode node) {
+            if (node == null) return;
+            byKey.putIfAbsent(node.key(), node);
+            for (UiNode child : node.children()) index(child);
+        }
+
+        void set(String key, float bx, float by, float bw, float bh) {
+            UiNode node = byKey.get(key);
+            if (node == null) return;
+            UiBounds cur = node.bounds();
+            float clampedW = Math.max(0.0f, bw);
+            float clampedH = Math.max(0.0f, bh);
+            if (Float.floatToIntBits(cur.x()) == Float.floatToIntBits(bx)
+                    && Float.floatToIntBits(cur.y()) == Float.floatToIntBits(by)
+                    && Float.floatToIntBits(cur.width()) == Float.floatToIntBits(clampedW)
+                    && Float.floatToIntBits(cur.height()) == Float.floatToIntBits(clampedH)) {
+                return;
+            }
+            node.setBounds(new UiBounds(bx, by, clampedW, clampedH));
         }
     }
 
@@ -1203,6 +1359,7 @@ public final class DynamicIsland extends AbstractHudElement {
 
     private void resetScriptRuntime() {
         scriptRuntime.reset();
+        boundsCache = null;
     }
 
     private IslandMode resolveMode(MediaSessionService.Snapshot snapshot) {
@@ -1213,7 +1370,8 @@ public final class DynamicIsland extends AbstractHudElement {
 
     private IslandMetrics measureMetrics(TextRenderer titleRenderer,
                                          TextRenderer valueRenderer) {
-        float pvpTimerW = reservedTimeWidth(valueRenderer, formatPvpTelemetry(predictedPvpSeconds()), 0.94f);
+        cachedPvp(predictedPvpSeconds());
+        float pvpTimerW = measureWidth(valueRenderer, cachedPvpTemplate, 0.94f);
         float pvpWidth = 20f + pvpTimerW;
 
         String title = currentSnapshot != null ? currentSnapshot.title() : "";
@@ -1547,9 +1705,17 @@ public final class DynamicIsland extends AbstractHudElement {
 
     private float measureHeight(TextRenderer renderer, float scale) {
         if (renderer == null) return 0f;
+        int scaleBits = Float.floatToIntBits(scale);
+        if (renderer == cachedHeightRenderer && scaleBits == cachedHeightScaleBits) {
+            return cachedHeightValue;
+        }
         renderer.begin(scale, true, false);
         try {
-            return (float) renderer.getHeight(false);
+            float h = (float) renderer.getHeight(false);
+            cachedHeightRenderer = renderer;
+            cachedHeightScaleBits = scaleBits;
+            cachedHeightValue = h;
+            return h;
         } finally {
             renderer.end();
         }

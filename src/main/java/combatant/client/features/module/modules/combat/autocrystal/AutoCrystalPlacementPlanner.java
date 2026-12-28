@@ -21,10 +21,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class AutoCrystalPlacementPlanner {
-    private static final double CRYSTAL_MAX_DISTANCE_SQ = 144.0;
 
     public PlaceScanResult findBestPlace(Context context, LivingEntity target, Vec3 center, int range) {
         AutoCrystalPlaceScanDebug debug = new AutoCrystalPlaceScanDebug();
+        if (context == null || target == null || center == null || range < 0) {
+            return new PlaceScanResult(null, 0, 0, 0, debug);
+        }
         List<AutoCrystalPlaceData> scannedCandidates = getPossibleBlocks(context, target, center, range, debug);
         List<AutoCrystalPlaceData> candidates = scannedCandidates.stream()
                 .filter(data -> context.isSafe(data.selfDamage()))
@@ -42,6 +44,9 @@ public final class AutoCrystalPlacementPlanner {
     }
 
     public BreakScanResult findBestCrystal(Context context, LivingEntity target) {
+        if (context == null || target == null) {
+            return new BreakScanResult(null, 0, 0);
+        }
         List<AutoCrystalCrystalData> scannedCandidates = getPossibleCrystals(context, target);
         List<AutoCrystalCrystalData> candidates = scannedCandidates.stream()
                 .filter(data -> context.isSafe(data.selfDamage()))
@@ -59,39 +64,31 @@ public final class AutoCrystalPlacementPlanner {
         return getPlaceData(context, pos, currentTarget, predictedTarget, new AutoCrystalPlaceScanDebug());
     }
 
-    public AutoCrystalCrystalData evaluateCrystal(Context context, LivingEntity currentTarget, EndCrystal crystal) {
+    private AutoCrystalCrystalData evaluateCrystal(Context context, LivingEntity currentTarget, EndCrystal crystal) {
+        if (context == null) return null;
         LocalPlayer player = context.player();
-        if (player == null || currentTarget == null || crystal == null || !crystal.isAlive() || crystal.isRemoved()) {
-            return null;
-        }
+        if (player == null || currentTarget == null || crystal == null || !crystal.isAlive() || crystal.isRemoved()
+                || player.level() == null || crystal.level() != player.level() || currentTarget.level() != player.level()
+                || player.level().getEntity(crystal.getId()) != crystal
+                || !crystal.isPickable() || !crystal.isAttackable() || crystal.isInvulnerable()
+                || !AutoCrystalInteractionUtil.usableCell(player.level(), crystal.blockPosition())
+                || context.isDeadCrystal(crystal.getId()) || context.isCrystalBlocked(crystal.getId())) return null;
+        Vec3 aim = AutoCrystalInteractionUtil.breakAim(
+                player, crystal, context.breakRange(), context.breakWallRange(), context.strictInteractions());
+        if (aim == null) return null;
 
         Vec3 crystalPos = crystal.position();
         float damage = ExplosionDamageUtil.getCrystalDamage(currentTarget, crystalPos, context.predictTicks(), context.ignoreTerrain());
         float selfDamage = ExplosionDamageUtil.getCrystalDamage(player, crystalPos, context.selfPredictTicks(), context.ignoreTerrain());
-        return new AutoCrystalCrystalData(crystal, damage, selfDamage);
+        if (!AutoCrystalDamageRules.validEstimate(damage, selfDamage)) return null;
+        return new AutoCrystalCrystalData(crystal, aim, damage, selfDamage);
     }
 
-    public boolean canAttackCrystal(Context context, LivingEntity currentTarget, EndCrystal crystal) {
-        LocalPlayer player = context.player();
-        if (player == null || crystal == null || !crystal.isAlive() || crystal.isRemoved() || currentTarget == null) {
-            return false;
-        }
-
-        double maxRangeSq = Math.max(context.breakRange(), context.breakWallRange());
-        maxRangeSq *= maxRangeSq;
-        if (AutoCrystalInteractionUtil.distanceSqToBox(player.getEyePosition(), crystal.getBoundingBox()) > maxRangeSq) {
-            return false;
-        }
-
+    public AutoCrystalCrystalData attackCandidate(Context context, LivingEntity currentTarget, EndCrystal crystal) {
         AutoCrystalCrystalData data = evaluateCrystal(context, currentTarget, crystal);
-        if (data == null) {
-            return false;
-        }
-        if (!(context.shouldOverrideMinDamage(currentTarget, data.damage()) || data.damage() > context.minDamage())) {
-            return false;
-        }
-        return (data.selfDamage() <= context.maxSelfDamage())
-                && context.isSafe(data.selfDamage());
+        if (data == null || !(context.shouldOverrideMinDamage(currentTarget, data.damage()) || data.damage() > context.minDamage())
+                || !context.isSafe(data.selfDamage())) return null;
+        return data;
     }
 
     private List<AutoCrystalPlaceData> getPossibleBlocks(
@@ -141,26 +138,8 @@ public final class AutoCrystalPlacementPlanner {
             return crystals;
         }
 
-        double maxRangeSq = Math.max(context.breakRange(), context.breakWallRange());
-        maxRangeSq *= maxRangeSq;
-
         for (Entity entity : context.entities()) {
-            if (!(entity instanceof EndCrystal crystal)) {
-                continue;
-            }
-
-            if (!crystal.isAlive() || crystal.isRemoved()) {
-                continue;
-            }
-
-            if (context.isDeadCrystal(crystal.getId()) || context.isCrystalBlocked(crystal.getId())) {
-                continue;
-            }
-
-            if (AutoCrystalInteractionUtil.distanceSqToBox(player.getEyePosition(), crystal.getBoundingBox()) > maxRangeSq) {
-                continue;
-            }
-
+            if (!(entity instanceof EndCrystal crystal)) continue;
             AutoCrystalCrystalData data = evaluateCrystal(context, currentTarget, crystal);
             if (data == null) {
                 continue;
@@ -182,13 +161,14 @@ public final class AutoCrystalPlacementPlanner {
             Vec3 predictedTarget,
             AutoCrystalPlaceScanDebug debug
     ) {
-        LocalPlayer player = context.player();
-        if (player == null || currentTarget == null || pos == null) {
+        LocalPlayer player = context != null ? context.player() : null;
+        if (player == null || currentTarget == null || pos == null
+                || player.level() == null || currentTarget.level() != player.level()) {
             return null;
         }
 
         Vec3 crystalVec = AutoCrystalInteractionUtil.crystalVec(pos);
-        if (predictedTarget == null || predictedTarget.distanceToSqr(crystalVec) > CRYSTAL_MAX_DISTANCE_SQ) {
+        if (!AutoCrystalDamageRules.inBlastRange(predictedTarget, crystalVec)) {
             debug.recordTargetDistance();
             return null;
         }
@@ -207,6 +187,7 @@ public final class AutoCrystalPlacementPlanner {
 
         float damage = ExplosionDamageUtil.getCrystalDamage(currentTarget, crystalVec, context.predictTicks(), context.ignoreTerrain());
         float selfDamage = ExplosionDamageUtil.getCrystalDamage(player, crystalVec, context.selfPredictTicks(), context.ignoreTerrain());
+        if (!AutoCrystalDamageRules.validEstimate(damage, selfDamage)) return null;
         if (debug.recordRawDamage(pos, damage, selfDamage)) {
             // The detailed exposure trace repeats the expensive ray sampling. It is useful
             // only for the highest raw-damage candidate shown in diagnostics, not for every
@@ -258,6 +239,10 @@ public final class AutoCrystalPlacementPlanner {
         float breakRange();
 
         float breakWallRange();
+
+        default boolean strictInteractions() {
+            return true;
+        }
 
         int predictTicks();
 

@@ -20,13 +20,17 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUseAnimation;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.level.entity.EntityTypeTest;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import combatant.client.util.item.FoodUtil;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 public enum StatusEffectInference {
     ;
@@ -39,6 +43,11 @@ public enum StatusEffectInference {
     private static final Map<Integer, UseState> USE_STATE = new HashMap<>();
     private static final Map<Integer, List<PendingEffect>> PENDING = new HashMap<>();
     private static final Map<Integer, PotionPending> POTIONS = new HashMap<>();
+    private static final EntityTypeTest<Entity, AbstractThrownPotion> POTION_TYPE =
+            EntityTypeTest.forClass(AbstractThrownPotion.class);
+    private static final Predicate<AbstractThrownPotion> POTION_FILTER = potion -> true;
+    private static final List<AbstractThrownPotion> POTION_SCRATCH = new ArrayList<>();
+    private static final HashSet<Integer> ALIVE_IDS = new HashSet<>();
     private static long lastTickMs;
 
     public static void tick(Minecraft mc) {
@@ -48,15 +57,17 @@ public enum StatusEffectInference {
         lastTickMs = now;
 
         List<? extends Player> players = mc.level.players();
-        java.util.HashSet<Integer> alive = new java.util.HashSet<>();
-        for (Player player : players) {
-            if (player == null) continue;
-            alive.add(player.getId());
-            if (mc.player != null && player.getId() == mc.player.getId()) continue;
-            updateUseState(player, now);
+        ALIVE_IDS.clear();
+        if (players != null) {
+            for (Player player : players) {
+                if (player == null) continue;
+                ALIVE_IDS.add(player.getId());
+                if (mc.player != null && player.getId() == mc.player.getId()) continue;
+                updateUseState(player, now);
+            }
         }
-        USE_STATE.keySet().removeIf(id -> !alive.contains(id));
-        PENDING.keySet().removeIf(id -> !alive.contains(id));
+        USE_STATE.keySet().removeIf(id -> !ALIVE_IDS.contains(id));
+        PENDING.keySet().removeIf(id -> !ALIVE_IDS.contains(id));
         prunePending(now);
         updatePotionEntities(mc, now);
     }
@@ -90,9 +101,12 @@ public enum StatusEffectInference {
         Vec3 pos = player.position();
         for (PotionPending pending : POTIONS.values()) {
             if (pending.effects.isEmpty()) continue;
+            // Potion entries refresh seenAt while their entity is observed; each effect's
+            // expiry equals seenAt + POTION_WINDOW_MS, so one freshness check covers them all.
+            if (pending.seenAt + POTION_WINDOW_MS < now) continue;
             if (pending.pos.distanceToSqr(pos) > POTION_MATCH_DIST * POTION_MATCH_DIST) continue;
             for (PendingEffect effect : pending.effects) {
-                if (effect.expiresAt >= now && isDefensiveHealthEffect(effect.effect)) {
+                if (isDefensiveHealthEffect(effect.effect)) {
                     return true;
                 }
             }
@@ -135,7 +149,8 @@ public enum StatusEffectInference {
         int id = player.getId();
         UseState state = USE_STATE.computeIfAbsent(id, k -> new UseState());
         boolean usingNow = player.isUsingItem();
-        if (state.using && !usingNow) {
+        boolean wasUsing = state.using;
+        if (wasUsing && !usingNow) {
             ItemStack stack = state.stack;
             ItemUseAnimation action = state.action;
             if (stack != null && !stack.isEmpty()) {
@@ -145,8 +160,13 @@ public enum StatusEffectInference {
         state.using = usingNow;
         if (usingNow) {
             ItemStack active = player.getUseItem();
-            state.stack = active == null ? ItemStack.EMPTY : active.copy();
-            state.action = active == null ? ItemUseAnimation.NONE : active.getUseAnimation();
+            if (active == null) active = ItemStack.EMPTY;
+            // Keep the stored stack copy only when the item actually changed; a continuous
+            // use otherwise re-copied the same stack every inference tick.
+            if (!wasUsing || !ItemStack.matches(state.stack, active)) {
+                state.stack = active.isEmpty() ? ItemStack.EMPTY : active.copy();
+                state.action = active.isEmpty() ? ItemUseAnimation.NONE : active.getUseAnimation();
+            }
         } else {
             state.stack = ItemStack.EMPTY;
             state.action = ItemUseAnimation.NONE;
@@ -252,31 +272,81 @@ public enum StatusEffectInference {
 
     private static void prunePending(long now) {
         if (PENDING.isEmpty()) return;
-        List<Integer> empty = new ArrayList<>();
-        for (var entry : PENDING.entrySet()) {
-            List<PendingEffect> list = entry.getValue();
+        var iterator = PENDING.entrySet().iterator();
+        while (iterator.hasNext()) {
+            List<PendingEffect> list = iterator.next().getValue();
             list.removeIf(e -> e.expiresAt < now);
-            if (list.isEmpty()) empty.add(entry.getKey());
+            if (list.isEmpty()) iterator.remove();
         }
-        for (int id : empty) PENDING.remove(id);
     }
 
     private static void updatePotionEntities(Minecraft mc, long now) {
         if (mc.level == null) return;
-        for (Entity entity : mc.level.entitiesForRendering()) {
-            if (!(entity instanceof AbstractThrownPotion potion)) continue;
-            ItemStack stack = potion.getItem();
-            if (stack == null || stack.isEmpty()) continue;
-            List<MobEffectInstance> effects = readPotionEffects(stack);
-            if (effects.isEmpty()) continue;
+        long expiresAt = now + POTION_WINDOW_MS;
 
-            List<PendingEffect> list = new ArrayList<>();
-            for (MobEffectInstance inst : effects) {
-                list.add(new PendingEffect(inst.getEffect(), inst.getAmplifier(), inst.getDuration(), false, now + POTION_WINDOW_MS));
+        // Keep entries already known to matter fresh even if the potion drifts away from players,
+        // matching the old whole-world scan for every entity a particle could ever match.
+        if (!POTIONS.isEmpty()) {
+            for (PotionPending pending : POTIONS.values()) {
+                if (mc.level.getEntity(pending.entityId) instanceof AbstractThrownPotion potion) {
+                    updatePotionEntry(potion, now, expiresAt);
+                }
             }
-            POTIONS.put(entity.getId(), new PotionPending(entity.position(), list, now));
+        }
+
+        // A particle only resolves against a potion when the particle is within PLAYER_MATCH_DIST
+        // of a player and the potion is within POTION_MATCH_DIST of the particle, so discovering
+        // potions in a small box per player is sufficient and avoids iterating unrelated entities.
+        List<? extends Player> players = mc.level.players();
+        if (players == null || players.isEmpty()) {
+            prunePotions(now);
+            return;
+        }
+        double margin = PLAYER_MATCH_DIST + POTION_MATCH_DIST;
+        for (Player player : players) {
+            if (player == null) continue;
+            Vec3 pos = player.position();
+            if (!Double.isFinite(pos.x) || !Double.isFinite(pos.y) || !Double.isFinite(pos.z)) continue;
+            AABB search = new AABB(
+                    pos.x - margin, pos.y - margin, pos.z - margin,
+                    pos.x + margin, pos.y + margin, pos.z + margin);
+            POTION_SCRATCH.clear();
+            mc.level.getEntities(POTION_TYPE, search, POTION_FILTER, POTION_SCRATCH);
+            for (AbstractThrownPotion potion : POTION_SCRATCH) {
+                if (!POTIONS.containsKey(potion.getId())) {
+                    updatePotionEntry(potion, now, expiresAt);
+                }
+            }
         }
         prunePotions(now);
+    }
+
+    private static void updatePotionEntry(AbstractThrownPotion potion, long now, long expiresAt) {
+        ItemStack stack = potion.getItem();
+        if (stack == null || stack.isEmpty()) return;
+        int entityId = potion.getId();
+        Vec3 position = potion.position();
+        PotionPending pending = POTIONS.get(entityId);
+        if (pending != null && ItemStack.matches(pending.stack, stack)) {
+            pending.pos = position;
+            pending.seenAt = now;
+            return;
+        }
+        List<MobEffectInstance> effects = readPotionEffects(stack);
+        if (effects.isEmpty()) return;
+
+        List<PendingEffect> list = new ArrayList<>(effects.size());
+        for (MobEffectInstance inst : effects) {
+            list.add(new PendingEffect(inst.getEffect(), inst.getAmplifier(), inst.getDuration(), false, expiresAt));
+        }
+        if (pending != null) {
+            pending.pos = position;
+            pending.stack = stack.copy();
+            pending.effects = list;
+            pending.seenAt = now;
+        } else {
+            POTIONS.put(entityId, new PotionPending(entityId, position, stack.copy(), list, now));
+        }
     }
 
     private static void prunePotions(long now) {
@@ -288,12 +358,13 @@ public enum StatusEffectInference {
         if (stack == null || stack.isEmpty()) return List.of();
         PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
         if (contents == null) return List.of();
-        List<MobEffectInstance> out = new ArrayList<>();
+        List<MobEffectInstance> out = null;
         for (MobEffectInstance inst : contents.getAllEffects()) {
             if (inst == null) continue;
-            out.add(new MobEffectInstance(inst));
+            if (out == null) out = new ArrayList<>();
+            out.add(inst);
         }
-        return out;
+        return out == null ? List.of() : out;
     }
 
     private static final class UseState {
@@ -309,7 +380,20 @@ public enum StatusEffectInference {
                                  long expiresAt) {
     }
 
-    private record PotionPending(Vec3 pos, List<PendingEffect> effects, long seenAt) {
+    private static final class PotionPending {
+        private final int entityId;
+        private Vec3 pos;
+        private ItemStack stack;
+        private List<PendingEffect> effects;
+        private long seenAt;
+
+        private PotionPending(int entityId, Vec3 pos, ItemStack stack, List<PendingEffect> effects, long seenAt) {
+            this.entityId = entityId;
+            this.pos = pos;
+            this.stack = stack;
+            this.effects = effects;
+            this.seenAt = seenAt;
+        }
     }
 
     public record ResolvedEffect(int amplifier, int duration, boolean showDuration) {

@@ -20,6 +20,7 @@ import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import combatant.client.features.module.Modules;
+import combatant.client.features.module.modules.visuals.LowFire;
 import combatant.client.features.module.modules.visuals.NoRender;
 
 /**
@@ -56,11 +57,13 @@ public abstract class ScreenEffectRendererMixin {
             }
         }
 
-        if (player.hasEffect(MobEffects.FIRE_RESISTANCE)) {
+        LowFire lowFire = Modules.get(LowFire.class);
+        float lowering = lowFire == null ? 0f : lowFire.lowering();
+        if (lowering <= 0f) {
+            original.call(matrices, vertexConsumers, sprite);
             return;
         }
-
-        original.call(matrices, vertexConsumers, sprite);
+        LowFire.submitLowered(matrices, lowering, () -> original.call(matrices, vertexConsumers, sprite));
     }
 
     @WrapOperation(

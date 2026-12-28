@@ -38,8 +38,14 @@ import net.minecraft.world.phys.HitResult;
 
 import combatant.client.util.combat.AttackUtil;
 import combatant.client.features.module.modules.combat.autocrystal.AutoCrystalInteractionUtil;
+import combatant.client.util.aiming.RotationManager;
+import combatant.client.util.aiming.data.Rotation;
+import combatant.client.util.block.interaction.BlockInteractionPipeline;
 import combatant.client.util.block.interaction.FaceVisibility;
+import combatant.client.util.combat.CombatBlockUseUtil;
+import combatant.client.util.player.inventory.InventoryActionKind;
 import combatant.client.util.player.inventory.InventorySwap;
+import combatant.client.util.player.inventory.PacketWindow;
 
 /**
  * Hit-crystal macro driven by the player's own aim: obsidian on the looked-at block, crystal on top of it, then the
@@ -175,6 +181,9 @@ public final class AutoHitCrystal extends Module {
         if (!InventorySwap.INSTANCE.selectHotbar(slot)) {
             return; // The Grim window does not allow the slot change yet; retry next tick.
         }
+        if (!CombatBlockUseUtil.admitBlockInteraction(mc)) {
+            return; // Another module already used this tick or the window is closed; retry next tick.
+        }
         if (!interact(player, InteractionHand.MAIN_HAND, hit)) {
             reset();
             return;
@@ -216,6 +225,9 @@ public final class AutoHitCrystal extends Module {
             }
             hand = InteractionHand.MAIN_HAND;
         }
+        if (!CombatBlockUseUtil.admitBlockInteraction(mc)) {
+            return; // Another module already used this tick or the window is closed; retry next tick.
+        }
         if (!interact(player, hand, hit)) {
             reset();
             return;
@@ -251,6 +263,11 @@ public final class AutoHitCrystal extends Module {
         if (!InventorySwap.INSTANCE.attackSlotReady()) {
             return;
         }
+        if (CombatBlockUseUtil.containerBusy(mc)
+                || !PacketWindow.INSTANCE.actionAllowed(InventoryActionKind.ATTACK_ENTITY)
+                || PacketWindow.INSTANCE.isPostMovement()) {
+            return; // A block interaction, open menu or post-move window owns this tick; retry next tick.
+        }
         mc.gameMode.attack(player, crystal);
         AttackUtil.swingMainHand(player);
         originalSlot = -1;
@@ -280,10 +297,15 @@ public final class AutoHitCrystal extends Module {
      * comes from the interpolated render eye, which can differ from both on the edge.
      */
     private boolean clickable(LocalPlayer player, BlockHitResult hit) {
+        if (hit == null || hit.getLocation() == null) return false;
         if (!FaceVisibility.isVisible(player, hit.getBlockPos(), hit.getDirection())) return false;
         double range = player.getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE) - REACH_MARGIN;
-        return AutoCrystalInteractionUtil.distanceSqToBox(FaceVisibility.serverEyePosition(player),
-                new AABB(hit.getBlockPos())) <= range * range;
+        if (range <= 0.0 || !BlockInteractionPipeline.cubeWithinReach(player, hit.getBlockPos(), range)) {
+            return false;
+        }
+        Rotation server = RotationManager.INSTANCE.getServerRotation();
+        return server != null && BlockInteractionPipeline.rayMeetsCube(
+                FaceVisibility.serverEyePosition(player), server, hit.getBlockPos(), range);
     }
 
     private boolean isBase(BlockPos pos) {

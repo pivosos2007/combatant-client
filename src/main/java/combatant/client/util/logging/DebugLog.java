@@ -80,6 +80,11 @@ public enum DebugLog {
         return mode == DebugMode.SERVERDEBUG;
     }
 
+    /** Returns whether the general INFO/DEBUG branch is admitted by the current mode. */
+    public static boolean isGeneralInfoEnabled() {
+        return branchEnabled(mode, Branch.GENERAL);
+    }
+
     /** Returns whether the render-thread branch is admitted by the current mode. */
     public static boolean isRenderThreadDebugEnabled() {
         return branchEnabled(mode, Branch.RENDER_THREAD);

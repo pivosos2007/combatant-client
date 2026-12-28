@@ -19,6 +19,7 @@ import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
 import combatant.client.events.impl.MovementInputEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -74,6 +75,13 @@ public final class TargetStrafe extends Module {
         lastDirectionTarget = null;
     }
 
+    @EventHandler(priority = Integer.MAX_VALUE)
+    private void onWorldChange(WorldChangeEvent event) {
+        navigator.reset();
+        lastDirectionTarget = null;
+        lastDirectionMode = null;
+    }
+
     @EventHandler
     private void onTick(GameTickEvent event) {
         if (!isEnabled()) return;
@@ -107,8 +115,10 @@ public final class TargetStrafe extends Module {
         player.setDeltaMovement(horizontal.x, player.getDeltaMovement().y, horizontal.z);
         float yaw = (float) Math.toDegrees(Math.atan2(horizontal.z, horizontal.x)) - 90.0f;
         float angleDiff = Mth.wrapDegrees(yaw - resolveControlYaw());
+        boolean sneaking = player.isShiftKeyDown() || player.isCrouching()
+                || player.isVisuallyCrawling();
         SprintController.INSTANCE.requestStartSprinting(mc, player,
-                velocity > 0.01 && hasForwardMovement(angleDiff));
+                velocity > 0.01 && hasForwardMovement(angleDiff) && !sneaking);
     }
 
     @EventHandler
@@ -151,8 +161,17 @@ public final class TargetStrafe extends Module {
         event.setLeft((keys & MovementKeys.LEFT) != 0);
         event.setRight((keys & MovementKeys.RIGHT) != 0);
         event.setJump(event.isJump() || jump || hop);
-        event.setSprint((keys & MovementKeys.FORWARD) != 0
-                && !SprintController.INSTANCE.isSprintBlocked());
+        boolean sneaking = event.isSneak() || player.isShiftKeyDown()
+                || player.isCrouching() || player.isVisuallyCrawling();
+        event.setSprint(shouldSprintForMovement(
+                keys,
+                sneaking,
+                SprintController.INSTANCE.isSprintBlocked()
+        ));
+    }
+
+    static boolean shouldSprintForMovement(int keys, boolean sneaking, boolean sprintBlocked) {
+        return (keys & MovementKeys.FORWARD) != 0 && !sneaking && !sprintBlocked;
     }
 
     private int chooseSafeKeys(LocalPlayer player, float yaw, int intended, Vec3 desired) {
@@ -211,7 +230,8 @@ public final class TargetStrafe extends Module {
     }
 
     private static float resolveControlYaw() {
-        var rotation = RotationManager.INSTANCE.getCurrentRotation();
+        // Movement keys are resolved by the same movement rotation used for velocity conversion.
+        var rotation = RotationManager.INSTANCE.getMovementRotation();
         if (rotation != null) return rotation.yaw();
         LocalPlayer player = Minecraft.getInstance().player;
         return player == null ? 0.0f : player.getYRot();

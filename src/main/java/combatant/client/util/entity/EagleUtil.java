@@ -14,6 +14,7 @@ import net.minecraft.world.phys.Vec3;
 import combatant.client.events.impl.MovementInputEvent;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.features.MovementCorrection;
+import combatant.client.util.player.MovementUtil;
 import combatant.client.render.helpers.TickDelta;
 
 public enum EagleUtil {
@@ -349,7 +350,7 @@ public enum EagleUtil {
             }
 
             Vec3 direction = horizontal.normalize();
-            double rad = Math.toRadians(player.getYRot());
+            double rad = Math.toRadians(MovementUtil.getMovementControlYaw(player, player.getYRot()));
             double sin = Math.sin(rad);
             double cos = Math.cos(rad);
             double localForward = direction.z * cos - direction.x * sin;

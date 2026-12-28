@@ -32,6 +32,8 @@ public record TextEffectSpec(String kind,
     }
 
     public TextEffectSpec withPhase(float value) {
+        // Disabled specs never read phase during rendering, so NONE/blank effects share this instance.
+        if (!enabled() || Float.floatToRawIntBits(phase) == Float.floatToRawIntBits(value)) return this;
         return new TextEffectSpec(kind, speed, value, intensity, perGlyph);
     }
 

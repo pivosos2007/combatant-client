@@ -20,6 +20,8 @@ package combatant.client.mixins;
  */
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import combatant.client.events.Events;
 import combatant.client.events.impl.*;
 import combatant.client.features.module.Modules;
@@ -35,6 +37,9 @@ import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.aiming.RotationUtil;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.combat.SprintController;
+import combatant.client.util.player.PlayerInputSync;
+import combatant.client.util.player.SentPlayerInputAccess;
+import combatant.client.util.player.simulation.PlayerSimulationCache;
 import combatant.client.util.screen.ClientScreen;
 import java.util.ArrayList;
 import java.util.List;
@@ -64,7 +69,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 @Mixin(LocalPlayer.class)
-public abstract class LocalPlayerMixin implements ILocalPlayer {
+public abstract class LocalPlayerMixin implements ILocalPlayer, SentPlayerInputAccess {
 
     @Inject(method = "getJumpRidingScale", at = @At("RETURN"), cancellable = true)
     private void combatant$mountJumpCharge(CallbackInfoReturnable<Float> cir) {
@@ -88,6 +93,8 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
 
     @Shadow
     public ClientInput input;
+    @Shadow
+    private Input lastSentInput;
     @Unique
     private float combatant$lastYaw;
     @Unique
@@ -100,8 +107,6 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
     private float combatant$rotationPrevBodyYaw;
     @Unique
     private boolean combatant$rotationBodyYawInitialized;
-    @Unique
-    private float freecam$lastHealth = Float.NaN;
     @Unique
     private boolean frozen = false;
     @Unique
@@ -119,11 +124,13 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
     @Unique
     private boolean combatant$postUpdateLock = false;
     @Unique
-    private Input lastInput;
-    @Unique
     private boolean combatant$autoSneakOnlyShift;
     @Unique
     private boolean pendingSpoof = false;
+    @Unique
+    private boolean combatant$inputDeliveredThisSend;
+    @Unique
+    private Input combatant$lastDeliveredInput;
 
     @Unique
     private static boolean combatant$sameInput(Input a, Input b) {
@@ -243,6 +250,8 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
             )
     )
     private boolean combatant$sprintMovementStart(boolean original) {
+        Freecam fc = Modules.get(Freecam.class);
+        if (fc != null && fc.freezePlayer()) return false;
         return combatant$postSprintControl(original, SprintControlEvent.Source.MOVEMENT_TICK);
     }
 
@@ -254,6 +263,8 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
             )
     )
     private boolean combatant$sprintMovementInput(boolean original) {
+        Freecam fc = Modules.get(Freecam.class);
+        if (fc != null && fc.freezePlayer()) return false;
         return combatant$postSprintControl(original, SprintControlEvent.Source.MOVEMENT_TICK);
     }
 
@@ -298,31 +309,6 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
     @Shadow
     protected abstract void sendPosition();
 
-    @Inject(method = "applyInput", at = @At("HEAD"), cancellable = true)
-    private void freecam$blockWASD(CallbackInfo ci) {
-        Freecam fc = Modules.get(Freecam.class);
-        if (fc != null && fc.isEnabled() && fc.isCameraInput()) {
-            ci.cancel();
-        }
-    }
-
-    @Inject(
-            method = "aiStep",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/player/ClientInput;tick()V",
-                    shift = At.Shift.AFTER
-            )
-    )
-    private void freecam$afterInputTick(CallbackInfo ci) {
-        Freecam fc = Modules.get(Freecam.class);
-        if (fc == null || !fc.isEnabled() || !fc.isCameraInput()) return;
-
-        ((InputAccessor) this.input).setMovementVector(Vec2.ZERO);
-
-        this.input.keyPresses = Freecam.sanitizeCameraInput();
-    }
-
     @Inject(
             method = "aiStep",
             at = @At(
@@ -334,19 +320,39 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
     private void combatant$afterInputTickSprint(CallbackInfo ci) {
         combatant$autoSneakOnlyShift = false;
         if (this.input == null) return;
+        Freecam fc = Modules.get(Freecam.class);
+        if (fc != null && fc.freezePlayer()) {
+            // Let vanilla apply the empty input to clear last tick's movement
+            // and jump state without cancelling gravity or server velocity.
+            NoStun ns = Modules.get(NoStun.class);
+            if (ns != null) ns.clearHurtInput();
+            this.input.keyPresses = Freecam.sanitizeCameraInput();
+            ((InputAccessor) this.input).setMovementVector(Vec2.ZERO);
+            return;
+        }
+
+        LocalPlayer self = (LocalPlayer) (Object) this;
+        NoStun ns = Modules.get(NoStun.class);
+        if (ns != null) {
+            Input restored = ns.hurtStunInput(self, this.input.keyPresses);
+            if (restored != null && !combatant$sameInput(restored, this.input.keyPresses)) {
+                combatant$applyPlayerInput(restored);
+            }
+        }
 
         Input original = this.input.keyPresses;
         if (original == null) return;
 
         Input input = original;
+        Input capturedInput = null;
 
         if (Events.BUS.hasListeners(MovementInputEvent.class)) {
             MovementInputEvent event = new MovementInputEvent(input);
             Events.BUS.post(event);
 
-            Input eventInput = event.toPlayerInput();
-            if (!combatant$sameInput(input, eventInput)) {
-                input = eventInput;
+            capturedInput = event.toPlayerInput();
+            if (!combatant$sameInput(input, capturedInput)) {
+                input = capturedInput;
             }
         }
 
@@ -391,6 +397,16 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
         if (!combatant$sameInput(original, input)) {
             combatant$applyPlayerInput(input);
         }
+        if (capturedInput != null && !combatant$sameInput(capturedInput, input)) {
+            PlayerSimulationCache.refreshLocalMovementPrediction(new MovementInputEvent(input));
+        }
+    }
+
+    @WrapOperation(method = "aiStep", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/player/ClientInput;makeJump()V"))
+    private void freecam$ignorePendingAutoJump(ClientInput input, Operation<Void> original) {
+        Freecam fc = Modules.get(Freecam.class);
+        if (fc == null || !fc.freezePlayer()) original.call(input);
     }
 
     @ModifyExpressionValue(
@@ -453,6 +469,48 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
         accessor.setMovementVector(new Vec2(sideways, forward).normalized());
     }
 
+    @Override
+    public void combatant$noteDeliveredInput(Input input) {
+        if (input == null) return;
+        lastSentInput = input;
+        combatant$lastDeliveredInput = input;
+        combatant$inputDeliveredThisSend = true;
+    }
+
+    @Inject(method = "sendChanges", at = @At("HEAD"))
+    private void combatant$beginInputDeliveryAudit(CallbackInfo ci) {
+        combatant$inputDeliveredThisSend = false;
+    }
+
+    @Inject(
+            method = "sendChanges",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/player/LocalPlayer;sendPosition()V",
+                    ordinal = 0,
+                    shift = At.Shift.BEFORE
+            )
+    )
+    private void combatant$reconcileInputBeforePosition(CallbackInfo ci) {
+        combatant$reconcileDeliveredInput();
+    }
+
+    @Inject(method = "sendChanges", at = @At("RETURN"))
+    private void combatant$reconcileInputAfterChanges(CallbackInfo ci) {
+        combatant$reconcileDeliveredInput();
+    }
+
+    @Unique
+    private void combatant$reconcileDeliveredInput() {
+        if (!combatant$inputDeliveredThisSend) return;
+        Input reconciled = PlayerInputSync.reconcileRecordedInput(
+                true, lastSentInput, combatant$lastDeliveredInput);
+        if (reconciled != lastSentInput) {
+            lastSentInput = reconciled;
+        }
+        combatant$inputDeliveredThisSend = false;
+    }
+
     @Unique
     private Input combatant$transformDirection(Input input) {
         // Post-input hook remains inert to avoid double-transforming movement input.
@@ -472,7 +530,7 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
             return false;
         }
         Freecam fc = Modules.get(Freecam.class);
-        if (fc != null && fc.isEnabled() && fc.isCameraInput()) {
+        if (fc != null && fc.isCameraInput()) {
             LocalPlayer self = (LocalPlayer) (Object) this;
             if (self.getAbilities().flying) return false;
         }
@@ -490,7 +548,24 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
     )
     private boolean freecam$noFlyDown1(Input in) {
         Freecam fc = Modules.get(Freecam.class);
-        if (fc != null && fc.isEnabled() && fc.isCameraInput()) {
+        if (fc != null && fc.isCameraInput()) {
+            LocalPlayer self = (LocalPlayer) (Object) this;
+            if (self.getAbilities().flying) return false;
+        }
+        return in.shift();
+    }
+    @Redirect(
+            method = "aiStep",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/entity/player/Input;shift()Z",
+                    ordinal = 2
+            ),
+            require = 0
+    )
+    private boolean freecam$noFlyDown2(Input in) {
+        Freecam fc = Modules.get(Freecam.class);
+        if (fc != null && fc.isCameraInput()) {
             LocalPlayer self = (LocalPlayer) (Object) this;
             if (self.getAbilities().flying) return false;
         }
@@ -500,17 +575,10 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
     @Inject(method = "hurtTo", at = @At("HEAD"))
     private void freecam$onUpdateHealth(float newHealth, CallbackInfo ci) {
         Freecam fc = Modules.get(Freecam.class);
-
-        if (fc == null || !fc.isEnabled() || !fc.disableOnDamage()) {
-            freecam$lastHealth = newHealth;
-            return;
+        if (fc != null && fc.isEnabled() && fc.disableOnDamage()
+                && newHealth < ((LocalPlayer) (Object) this).getHealth()) {
+            fc.setEnabled(false);
         }
-
-        if (!Float.isNaN(freecam$lastHealth) && newHealth < freecam$lastHealth) {
-            fc.toggle();
-        }
-
-        freecam$lastHealth = newHealth;
     }
 
     @Unique
@@ -524,24 +592,11 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
         return combatant$moduleFreezeRequested();
     }
 
-    /**
-     * Vanilla sends movement packets only while the player is the camera. Freecam views through its own entity,
-     * and a player that stops reporting while still answering transactions is flagged (GrimAC BadPacketsR), so the
-     * player keeps reporting like vanilla while Freecam is on.
-     */
-    @Inject(method = "isControlledCamera", at = @At("HEAD"), cancellable = true)
-    private void combatant$freecamKeepsReporting(CallbackInfoReturnable<Boolean> cir) {
-        Freecam freecam = Modules.get(Freecam.class);
-        if (freecam != null && freecam.isEnabled() && freecam.camEntity != null
-                && Minecraft.getInstance().getCameraEntity() == freecam.camEntity) {
-            cir.setReturnValue(true);
-        }
-    }
-
     @Inject(method = "sendPosition", at = @At("HEAD"), cancellable = true)
     private void combatant$eventSync(CallbackInfo ci) {
-        if (!Events.BUS.hasListeners(EventSync.class)) return;
+        combatant$activeSyncEvent = null;
         combatant$eventPostAction = null;
+        if (!Events.BUS.hasListeners(EventSync.class)) return;
         LocalPlayer self = (LocalPlayer) (Object) this;
         EventSync event = new EventSync(self.getYRot(), self.getXRot());
         Events.BUS.post(event);
@@ -653,8 +708,11 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
         LocalPlayer self = (LocalPlayer) (Object) this;
         for (int i = 0; i < iterations; i++) {
             combatant$postUpdateLock = true;
-            self.tick();
-            combatant$postUpdateLock = false;
+            try {
+                self.tick();
+            } finally {
+                combatant$postUpdateLock = false;
+            }
             sendPosition();
         }
     }
@@ -662,6 +720,8 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
     @Inject(method = "sendPosition", at = @At("HEAD"), cancellable = true)
     private void cancelPackets(CallbackInfo ci) {
         if (combatant$moduleFreezeRequested()) {
+            combatant$activeSyncEvent = null;
+            combatant$eventPostAction = null;
             ci.cancel();
         }
     }
@@ -704,33 +764,6 @@ public abstract class LocalPlayerMixin implements ILocalPlayer {
         }
 
         ci.cancel();
-    }
-
-    @Inject(method = "aiStep", at = @At("HEAD"))
-    private void combatant$noStunTickMovement(CallbackInfo ci) {
-        NoStun ns = Modules.get(NoStun.class);
-        if (ns == null || !ns.isEnabled()) return;
-
-        Freecam fc = Modules.get(Freecam.class);
-        if (fc != null && fc.isEnabled() && fc.isCameraInput()) {
-            return;
-        }
-
-        LocalPlayer player = (LocalPlayer) (Object) this;
-        if (ns.isFunctionEnabled(NoStun.fnNoHurtStun())) {
-            if (player.hurtTime == 0) {
-                lastInput = player.input.keyPresses;
-            } else if (lastInput != null) {
-                net.minecraft.world.entity.player.Input restored = lastInput;
-                if (ns.isGrim() && player.isUsingItem() && restored.sprint()) {
-                    restored = new net.minecraft.world.entity.player.Input(
-                            restored.forward(), restored.backward(), restored.left(), restored.right(),
-                            restored.jump(), restored.shift(), false);
-                }
-                player.input.keyPresses = restored;
-            }
-        }
-
     }
 
     @Unique

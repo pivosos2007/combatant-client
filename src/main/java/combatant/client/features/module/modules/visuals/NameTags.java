@@ -775,6 +775,7 @@ public class NameTags extends Module implements WorldRenderContributions.Billboa
 
     private boolean shouldRender(Player player) {
         if (player == null || mc.player == null) return false;
+        if (PlayerHider.shouldHide(player)) return false;
         if (player == mc.player) {
             CameraType p = mc.options.getCameraType();
             if (p == null || p.isFirstPerson()) return false;

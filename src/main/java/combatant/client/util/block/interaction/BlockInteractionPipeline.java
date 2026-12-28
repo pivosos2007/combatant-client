@@ -16,6 +16,7 @@ import combatant.client.util.aiming.features.processors.RotationProcessor;
 import combatant.client.util.player.BreakSpeedUtil;
 import combatant.client.util.player.inventory.InventorySwap;
 import combatant.client.mixins.accessors.MinecraftAccessor;
+import combatant.client.mixins.accessors.MultiPlayerGameModeAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -171,6 +172,18 @@ public final class BlockInteractionPipeline {
 
         boolean changedTarget = !Objects.equals(miningOwner, owner) || !pos.equals(miningPos);
         if (changedTarget) {
+            // Vanilla continueDestroyBlock() waits out the five-tick destroyDelay after a finished
+            // block before starting a new one. Calling startDestroyBlock() directly skipped it, so
+            // the next START_DESTROY_BLOCK went out one tick after the previous STOP and Grim
+            // FastBreak accumulated its START delay buffer (which is built around a ~300 ms gap).
+            if (mc.gameMode instanceof MultiPlayerGameModeAccessor accessor) {
+                int cooldown = accessor.combatant$getBlockBreakingCooldown();
+                if (breakStartBlockedByCooldown(cooldown)) {
+                    accessor.combatant$setBlockBreakingCooldown(advanceBreakStartCooldown(cooldown));
+                    if (plan.swing()) AttackUtil.swingMainHand(player);
+                    return true;
+                }
+            }
             boolean started = mc.gameMode.startDestroyBlock(pos, face);
             if (started) {
                 miningOwner = owner;
@@ -185,6 +198,20 @@ public final class BlockInteractionPipeline {
         boolean continued = mc.gameMode.continueDestroyBlock(pos, miningFace != null ? miningFace : face);
         if (continued) AttackUtil.swingMainHand(player);
         return continued;
+    }
+
+    /** True while vanilla's post-break destroyDelay still holds back a new START_DESTROY_BLOCK. */
+    public static boolean breakStartBlockedByCooldown(int cooldown) {
+        return cooldown > 0;
+    }
+
+    /**
+     * Advances the vanilla post-break destroyDelay while a new target waits to start.
+     * Mirrors MultiPlayerGameMode.continueDestroyBlock(): a positive delay is decremented
+     * and the tick is consumed; zero allows the new block to start.
+     */
+    public static int advanceBreakStartCooldown(int cooldown) {
+        return cooldown > 0 ? cooldown - 1 : 0;
     }
 
     private static boolean hasToolTag(BlockState state) {
@@ -243,6 +270,16 @@ public final class BlockInteractionPipeline {
     }
 
     /**
+     * Ensures the hotbar slot for {@code hand} is leased before an interaction executes, avoiding
+     * late post-action {@code PacketWindow.slotChangeAllowed()} lockouts.
+     */
+    public boolean ensureHotbarLeased(Object owner, InteractionHand hand, int hotbarSlot, int slotResetTicks) {
+        if (owner == null || hand == null) return false;
+        if (hand != InteractionHand.MAIN_HAND || hotbarSlot < 0) return true;
+        return InventorySwap.INSTANCE.leaseHotbar(owner, hotbarSlot, Math.max(0, slotResetTicks));
+    }
+
+    /**
      * Final common path for block use/place actions. Rotation/target planning may happen before this
      * call, but slot leasing and the actual interaction are centralized here.
      */
@@ -257,10 +294,8 @@ public final class BlockInteractionPipeline {
             return InteractionResult.FAIL;
         }
 
-        if (hand == InteractionHand.MAIN_HAND && hotbarSlot >= 0) {
-            if (!InventorySwap.INSTANCE.leaseHotbar(owner, hotbarSlot, Math.max(0, slotResetTicks))) {
-                return InteractionResult.FAIL;
-            }
+        if (!ensureHotbarLeased(owner, hand, hotbarSlot, slotResetTicks)) {
+            return InteractionResult.FAIL;
         }
 
         InteractionResult result = mc.gameMode.useItemOn(player, hand, hitResult);

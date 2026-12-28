@@ -14,6 +14,8 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.config.values.RGBAColorValue;
+import combatant.client.events.EventHandler;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -28,6 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
@@ -81,18 +84,42 @@ public final class HoleESP extends Module implements combatant.client.features.m
 
     private List<Hole> holes = List.of();
     private int ticks;
+    private ClientLevel holesLevel;
+    private LocalPlayer holesPlayer;
+
+    @Override
+    public void onEnable() {
+        clearHoles();
+    }
 
     @Override
     public void onDisable() {
+        clearHoles();
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        clearHoles();
+    }
+
+    private void clearHoles() {
         holes = List.of();
         ticks = 0;
+        holesLevel = null;
+        holesPlayer = null;
     }
 
     @Override
     public void onTick() {
         if (!isEnabled() || mc.level == null || mc.player == null) {
-            holes = List.of();
+            clearHoles();
             return;
+        }
+        if (mc.level != holesLevel || mc.player != holesPlayer) {
+            // New level, dimension or respawned player: drop stale boxes and rescan without delay.
+            clearHoles();
+            holesLevel = mc.level;
+            holesPlayer = mc.player;
         }
 
         if (ticks++ % RESCAN_TICKS == 0) {
@@ -102,7 +129,8 @@ public final class HoleESP extends Module implements combatant.client.features.m
 
     @Override
     public void collectMapInfo(combatant.client.features.map.info.MapInfoSink sink) {
-        if (!isEnabled() || !mapInfo.get() || mc.level == null || mc.player == null) return;
+        if (!isEnabled() || !mapInfo.get() || mc.level == null || mc.player == null
+                || holesLevel != mc.level || holesPlayer != mc.player) return;
         for (Hole hole : holes) {
             BlockPos pos = hole.positions().getFirst();
             boolean bedrock = hole.bedrock();
@@ -115,7 +143,8 @@ public final class HoleESP extends Module implements combatant.client.features.m
 
     @Override
     public void renderWorld(Renderer3D renderer, Renderer3D depthRenderer, float tickDelta) {
-        if (!isEnabled() || renderer == null || mc.level == null || mc.player == null || holes.isEmpty()) {
+        if (!isEnabled() || renderer == null || mc.level == null || mc.player == null || holes.isEmpty()
+                || holesLevel != mc.level || holesPlayer != mc.player) {
             return;
         }
 
@@ -127,12 +156,16 @@ public final class HoleESP extends Module implements combatant.client.features.m
                 : null;
         if (glowStyle && glow == null) return;
 
+        LocalPlayer player = mc.player;
+        double playerX = player.getX();
+        double playerZ = player.getZ();
+        double maxSqr = Math.max(1.0, (double) rangeXZ.get() * rangeXZ.get());
         float previousLineWidth = RenderState.lineWidth;
         if (!glowStyle) RenderState.lineWidth = Math.max(0.01f, lineWidth.get());
         try {
             for (Hole hole : holes) {
                 if (culling.get() && !shouldRender(hole.box())) continue;
-                renderFade(renderer, glow, hole);
+                renderFade(renderer, glow, hole, playerX, playerZ, maxSqr);
             }
         } finally {
             if (!glowStyle) RenderState.lineWidth = previousLineWidth;
@@ -222,11 +255,16 @@ public final class HoleESP extends Module implements combatant.client.features.m
         return null;
     }
 
-    private void renderFade(Renderer3D renderer, GlowSurfaces.Batch glow, Hole hole) {
+    private void renderFade(Renderer3D renderer, GlowSurfaces.Batch glow, Hole hole,
+                            double playerX, double playerZ, double maxSqr) {
         AABB box = hole.box();
-        int fillBottom = colorForDistance(box, hole.argb(), BASE_FILL_ALPHA);
-        int fillTop = colorForDistance(box, hole.argb(), 0);
-        int line = colorForDistance(box, hole.argb(), (hole.argb() >>> 24) & 0xFF);
+        int argb = hole.argb();
+        int baseAlpha = (argb >>> 24) & 0xFF;
+        float factor = Fade.factor((box.minX + box.maxX) * 0.5, (box.minZ + box.maxZ) * 0.5,
+                playerX, playerZ, maxSqr);
+        int fillBottom = Fade.applyAlpha(argb, BASE_FILL_ALPHA, baseAlpha, factor);
+        int fillTop = Fade.applyAlpha(argb, 0, baseAlpha, factor);
+        int line = Fade.applyAlpha(argb, baseAlpha, baseAlpha, factor);
 
         if (glow == null) {
             addVerticalFadeBox(renderer, box, fillBottom, fillTop);
@@ -242,23 +280,27 @@ public final class HoleESP extends Module implements combatant.client.features.m
         glow.edge(box.minX, box.minY, box.maxZ, box.minX, box.minY, box.minZ, line, line, 1.35f, width);
     }
 
-    private int colorForDistance(AABB box, int argb, int alpha) {
-        Vec3 center = box.getCenter();
-        double dx = center.x - mc.player.getX();
-        double dz = center.z - mc.player.getZ();
-        double distSqr = dx * dx + dz * dz;
-        double maxSqr = Math.max(1.0, (double) rangeXZ.get() * rangeXZ.get());
-        float factor = (float) (distSqr / maxSqr);
-        factor = 1.0f - easeOutExpo(factor);
-        factor = Math.clamp(factor, 0.0f, 1.0f);
+    static final class Fade {
+        private Fade() {
+        }
 
-        int baseAlpha = (argb >>> 24) & 0xFF;
-        int outAlpha = Math.clamp((int) (factor * Math.min(alpha, baseAlpha)), 0, 255);
-        return (outAlpha << 24) | (argb & 0x00FFFFFF);
-    }
+        static float factor(double centerX, double centerZ, double playerX, double playerZ, double maxSqr) {
+            double dx = centerX - playerX;
+            double dz = centerZ - playerZ;
+            double distSqr = dx * dx + dz * dz;
+            float factor = (float) (distSqr / maxSqr);
+            factor = 1.0f - easeOutExpo(factor);
+            return Math.clamp(factor, 0.0f, 1.0f);
+        }
 
-    private static float easeOutExpo(float x) {
-        return x >= 1.0f ? 1.0f : (float) (1.0f - Math.pow(2.0, -10.0f * x));
+        static float easeOutExpo(float x) {
+            return x >= 1.0f ? 1.0f : (float) (1.0f - Math.pow(2.0, -10.0f * x));
+        }
+
+        static int applyAlpha(int argb, int alpha, int baseAlpha, float factor) {
+            int outAlpha = Math.clamp((int) (factor * Math.min(alpha, baseAlpha)), 0, 255);
+            return (outAlpha << 24) | (argb & 0x00FFFFFF);
+        }
     }
 
     private static boolean shouldRender(AABB box) {

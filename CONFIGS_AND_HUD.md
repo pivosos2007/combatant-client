@@ -49,7 +49,7 @@ Basic controls:
 - Click the profile name to rename it.
 - The diff button opens a comparison between the selected profile and your current setup.
 - The download/apply button loads that profile into the current setup.
-- The trash button deletes the profile.
+- The trash button deletes the profile and its backup. Click it twice in a row to confirm; the first click highlights the button in red and expires after about three seconds. Selecting another profile or switching tabs cancels the pending delete.
 
 `Save` on the main Configs screen creates a new profile. To overwrite an existing selected profile, open its diff panel and use the save action there.
 
@@ -71,7 +71,57 @@ Manual folder placement also works:
 - HUD profiles go into `config/combatant/profiles/hud/`.
 - Theme profiles go into `config/combatant/profiles/themes/`.
 
-Then open the Configs screen, select the matching tab, and apply the profile. If the file does not appear immediately, close and reopen the screen.
+Then open the Configs screen, select the matching tab, and apply the profile. Files placed under the profiles folder are picked up automatically within a couple of seconds, including while the Configs screen is already open.
+
+## Multiplayer profiles
+
+To keep a separate layout for a server such as Donut SMP, save a `Hud` profile and open its server and world assignments. Choose `This server` while connected, or enter the address you use in Minecraft. Save the assignment. The profile loads on the next connection. Assign a `Modules` profile separately if you also want server-specific module settings.
+
+Host names ignore case, a trailing dot and the default port 25565. Alternate host names and non-default ports need their own assignments. Each address can have one profile of each type. Changes to a loaded, assigned profile are saved automatically.
+
+- **Scoreboard** keeps lines in the body when the server hides every numeric score. Long text is shortened to fit the available width. Choose the vanilla font if the server uses a custom resource pack.
+- **InventoryMove** now respects server inventory closes by default in Grim mode. Older profiles may still have `Ignore server inventory close` enabled. Turn it off to let the server manage the inventory screen. Queued clicks are discarded when the server replaces a menu.
+- **AutoReconnect** waits on the disconnect screen for the configured delay and stops at the attempt limit. Leave the disconnect screen to cancel a pending retry.
+
+## Hotbar presets
+
+Use `Player → Automation → InventoryPresets` to select one of three hotbars and set optional save and apply keys. The layouts are part of your Modules profile. Enabling the module alone does not move items.
+
+1. Arrange your hotbar. Run `@loadout save 1` to replace preset 1.
+2. Run `@loadout show 1` to preview all nine slots. A dash means that slot has no required item. Items in those slots can still supply other slots.
+3. Enable InventoryPresets, close any container, and run `@loadout apply 1`. Stand still while it swaps stacks. The result reports any missing stacks.
+4. Press the apply key again or run `@loadout cancel` to stop. Manual inventory edits, opening a menu, switching worlds or the five-second timeout also stop the operation. Completed swaps stay in place.
+
+Omit the number to use the selected preset. Presets match item IDs and base potion types. Enchantments, custom names, durability and stack sizes do not distinguish items. The module only swaps whole stacks in your main inventory and hotbar. It leaves armor, offhand and external containers alone.
+
+## QuickDeposit
+
+Enable `Player → Automation → QuickDeposit` and assign its hold key. Turn off ChestStealer first. Open a chest or shulker box, then hold the key while standing still. QuickDeposit moves stackable items from your backpack only when the container already has a matching item with the same components. It can fill empty slots and leaves your hotbar untouched.
+
+Release the key to stop. Changing containers or editing a slot manually requires a new press. Only use the key in storage you intend to fill. Some multiplayer menus look like chests and can assign other actions to inventory clicks.
+
+## Crosshair feedback and crowded hubs
+
+Search for these modules in the ClickGUI. They start disabled.
+
+- **RangeFinder** displays the distance to the current first-person crosshair hit in metres. Choose blocks, entities or both, then set the precision and vertical offset.
+- **HitMarker** flashes four fading lines around the crosshair when the server attributes damage to you. Adjust the color, gap, length and duration.
+- **KillSound** plays a local cue for deaths following your damage. A later hit from another source clears your credit. Enable mob sounds separately.
+- **PlayerHider** hides nearby player models and name tags locally. The default radius is 16 blocks and friends remain visible. Hidden players still have collision and can be targeted.
+
+## Building and navigation
+
+Search for these optional modules in the ClickGUI. They start disabled and save their settings in the Modules profile.
+
+- **LightOverlay** marks sturdy floors with two air blocks above them. A red cross means zero block light. An amber dash means the light is above zero and at or below your threshold. Set the threshold to zero to see only crosses. The overlay ignores skylight and checks loaded areas every four ticks, up to two blocks above and below your feet. It does not predict mob spawns.
+- **PlaceAnimation** briefly outlines a block when local placement succeeds. Adjust the glow, outline and duration. The effect can appear before a multiplayer server confirms placement.
+- **Compass** shows the direction your camera faces. North is 0° and east is 90°. Adjust the distance from the top to clear other HUD elements, or turn off the numeric bearing.
+
+## Personal effects
+
+- **Wings** and **Halo** are local third-person cosmetics. Choose two colors and a scale for each. Set flap strength to zero to hold the wings still, or disable the halo's motion. Wings hide while wearing an elytra.
+- **LowFire** moves the first-person flames down. Increase the offset to lower them further. NoRender can still hide the flames entirely.
+- **KeySounds** plays a wood, bamboo or stone click for each gameplay key press. Adjust volume and pitch under Misc → Client. Held-key repeats, chat and menus stay silent.
 
 ## HUD element list
 

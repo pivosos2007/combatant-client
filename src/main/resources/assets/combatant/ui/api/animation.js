@@ -52,8 +52,8 @@ function timing(w, t) {
     if (iterations === 0n || (iterations === -1n ? duration === 0n : delay + duration * iterations > MAX_I64))
         throw new RangeError('Invalid playback interval');
     w.i64(delay); w.i64(duration); w.i64(iterations, -1n);
-    w.i32(code(t.direction ?? 'normal', ['normal', 'reverse', 'alternate', 'alternate-reverse']));
-    w.i32(code(t.fill ?? 'both', ['none', 'backwards', 'forwards', 'both']));
+    w.i32(code(t.direction ?? 'normal', DIRECTIONS));
+    w.i32(code(t.fill ?? 'both', FILLS));
 }
 function curves(w, definitions) {
     list(definitions, 65536);
@@ -62,9 +62,9 @@ function curves(w, definitions) {
         if (typeof curve === 'number') { w.i32(integer(curve, 1, 33)); w.i32(0); continue; }
         switch (curve.kind) {
             case 'back': w.i32(256); w.i32(2); w.i32(integer(curve.variant, 25, 27)); w.f32(curve.overshoot); break;
-            case 'elastic': w.i32(257); w.i32(3); w.i32(code(curve.direction, ['in', 'out', 'in-out'])); w.f32(curve.amplitude); w.f32(curve.period); break;
+            case 'elastic': w.i32(257); w.i32(3); w.i32(code(curve.direction, ELASTIC_DIRECTIONS)); w.f32(curve.amplitude); w.f32(curve.period); break;
             case 'bezier': w.i32(258); w.i32(4); w.f32(curve.x1); w.f32(curve.y1); w.f32(curve.x2); w.f32(curve.y2); break;
-            case 'steps': w.i32(259); w.i32(2); w.i32(integer(curve.count, 1, 2147483647)); w.i32(code(curve.position, ['jump-start', 'jump-end', 'jump-none', 'jump-both'])); break;
+            case 'steps': w.i32(259); w.i32(2); w.i32(integer(curve.count, 1, 2147483647)); w.i32(code(curve.position, STEP_POSITIONS)); break;
             case 'sampled': {
                 const samples = list(curve.samples, 65537, 2);
                 w.i32(260); w.i32(samples.length); for (const v of samples) w.f32(v); break;
@@ -77,12 +77,20 @@ function curves(w, definitions) {
     return (w.p - start) / 4;
 }
 const definitionKinds = ['tween', 'keyframes', 'spring', 'smoothing', 'decay', 'retarget-spring', 'retarget-smoothing', 'retarget-decay', 'timeline'];
+const DIRECTIONS = ['normal', 'reverse', 'alternate', 'alternate-reverse'];
+const FILLS = ['none', 'backwards', 'forwards', 'both'];
+const ELASTIC_DIRECTIONS = ['in', 'out', 'in-out'];
+const STEP_POSITIONS = ['jump-start', 'jump-end', 'jump-none', 'jump-both'];
+const KEYFRAME_MODES = ['step', 'linear', 'hermite'];
+const TIMELINE_NODE_KINDS = ['track', 'wait', 'marker', 'sequence', 'parallel', 'stagger'];
+const BINDING_MODES = ['replace', 'additive', 'weighted'];
+const PLAYBACK_COMMAND_KINDS = ['play', 'retarget', 'play-timeline'];
+const CONTROL_COMMAND_KINDS = ['collect', 'cancel-keep', 'cancel-restore', 'forget'];
+const RECEIPT_KINDS = ['ack', 'marker', 'completion'];
+const RESPONSE_STATUSES = ['none', 'ok', 'invalid-packet', 'capacity', 'rejected'];
 function writeDefinition(w, d, easingCount, budget) {
-    const easingIndex = x => w.i32(integer(x, 0, easingCount - 1));
-    const spring = () => { w.f64(d.angularFrequency); w.f64(d.dampingRatio); };
-    const settle = () => { w.f64(d.positionTolerance); w.f64(d.velocityTolerance); };
     switch (d.kind) {
-        case 'tween': timing(w, d.timing); w.f32(d.from); w.f32(d.to); easingIndex(d.easing); break;
+        case 'tween': timing(w, d.timing); w.f32(d.from); w.f32(d.to); w.i32(integer(d.easing, 0, easingCount - 1)); break;
         case 'keyframes': {
             timing(w, d.timing); const keys = list(d.keys, budget.keys, 1); budget.keys -= keys.length;
             w.i32(keys.length); w.i32(0); let previous = -1n;
@@ -92,17 +100,17 @@ function writeDefinition(w, d, easingCount, budget) {
                     throw new RangeError('Invalid keyframe time');
                 previous = time; w.i64(time); w.f32(k.value); w.f32(k.incoming ?? 0); w.f32(k.outgoing ?? 0);
                 if (i === keys.length - 1) { w.i32(0); w.i32(-1); }
-                else { w.i32(code(k.mode, ['step', 'linear', 'hermite'])); easingIndex(k.easing); }
+                else { w.i32(code(k.mode, KEYFRAME_MODES)); w.i32(integer(k.easing, 0, easingCount - 1)); }
                 w.i32(0);
             }
             break;
         }
-        case 'spring': spring(); w.f64(d.position); w.f64(d.target); w.f64(d.velocity); settle(); break;
-        case 'smoothing': w.f64(d.rate); w.f64(d.position); w.f64(d.target); settle(); break;
-        case 'decay': w.f64(d.rate); w.f64(d.position); w.f64(d.velocity); settle(); break;
-        case 'retarget-spring': spring(); w.f64(d.target); settle(); break;
-        case 'retarget-smoothing': w.f64(d.rate); w.f64(d.target); settle(); break;
-        case 'retarget-decay': w.f64(d.rate); settle(); break;
+        case 'spring': w.f64(d.angularFrequency); w.f64(d.dampingRatio); w.f64(d.position); w.f64(d.target); w.f64(d.velocity); w.f64(d.positionTolerance); w.f64(d.velocityTolerance); break;
+        case 'smoothing': w.f64(d.rate); w.f64(d.position); w.f64(d.target); w.f64(d.positionTolerance); w.f64(d.velocityTolerance); break;
+        case 'decay': w.f64(d.rate); w.f64(d.position); w.f64(d.velocity); w.f64(d.positionTolerance); w.f64(d.velocityTolerance); break;
+        case 'retarget-spring': w.f64(d.angularFrequency); w.f64(d.dampingRatio); w.f64(d.target); w.f64(d.positionTolerance); w.f64(d.velocityTolerance); break;
+        case 'retarget-smoothing': w.f64(d.rate); w.f64(d.target); w.f64(d.positionTolerance); w.f64(d.velocityTolerance); break;
+        case 'retarget-decay': w.f64(d.rate); w.f64(d.positionTolerance); w.f64(d.velocityTolerance); break;
         case 'timeline': {
             timing(w, d.timing); const count = w.p; w.i32(0);
             const targets = integer(d.targetCount, 0, budget.targets); budget.targets -= targets;
@@ -116,7 +124,7 @@ function writeDefinition(w, d, easingCount, budget) {
                     case 'marker': w.i32(3); w.i32(integer(n.id, 0, 2147483647)); w.i64(0n); break;
                     case 'sequence': case 'parallel': case 'stagger': {
                         const children = list(n.children, budget.nodes - nodes);
-                        w.i32(code(n.kind, ['track', 'wait', 'marker', 'sequence', 'parallel', 'stagger']));
+                        w.i32(code(n.kind, TIMELINE_NODE_KINDS));
                         w.i32(children.length); w.i64(n.kind === 'stagger' ? n.intervalNanos : 0n);
                         for (const child of children) node(child, depth + 1); break;
                     }
@@ -129,7 +137,7 @@ function writeDefinition(w, d, easingCount, budget) {
             if (bindings.length > leaves) throw new RangeError('Too many timeline bindings');
             for (const b of bindings) {
                 w.i32(integer(b.leaf, 0, leaves - 1)); w.i32(integer(b.target, 0, targets - 1));
-                w.i32(b.priority ?? 0); w.i32(code(b.mode ?? 'replace', ['replace', 'additive', 'weighted'])); w.f32(b.weight ?? 1);
+                w.i32(b.priority ?? 0); w.i32(code(b.mode ?? 'replace', BINDING_MODES)); w.f32(b.weight ?? 1);
             }
             break;
         }
@@ -150,12 +158,13 @@ function writeDefinitions(w, session, revision, easings, defs) {
 function writeCommands(w, session, commands, playback, first) {
     list(commands, 4096, 1); long(first + BigInt(commands.length) - 1n, 1n);
     w.i32(ANIM); w.u16(1); w.u16(playback ? 3 : 1); w.i32(commands.length); w.i32(0); w.i64(session, 1n);
+    const kinds = playback ? PLAYBACK_COMMAND_KINDS : CONTROL_COMMAND_KINDS;
     for (let i = 0; i < commands.length; i++) {
         const c = commands[i], a = c.address;
         if (a.session !== session) throw new RangeError('Stale animation address');
         w.i64(first + BigInt(i), 1n); w.i64(a.token, 1n); w.i64(a.revision, 1n);
         if (playback) { w.i64(c.definition, 1n); w.i64(c.tableRevision, 1n); }
-        w.i32(code(c.kind, playback ? ['play', 'retarget', 'play-timeline'] : ['collect', 'cancel-keep', 'cancel-restore', 'forget'])); w.i32(0);
+        w.i32(code(c.kind, kinds)); w.i32(0);
     }
 }
 function receipts(v, bytes, session, pending) {
@@ -164,13 +173,14 @@ function receipts(v, bytes, session, pending) {
     const count = integer(v.getInt32(72,true), 0, 65536);
     if (bytes !== 24 + count * 56) throw new Error('Invalid animation receipt length');
     const result = [];
+    const pendingCount = BigInt(pending.count);
     let acknowledgements = 0, collecting = false, completed = false;
     for (let i = 0, p = 88; i < count; i++, p += 56) {
         const request = v.getBigInt64(p,true), token = long(v.getBigInt64(p+8,true),1n), revision = long(v.getBigInt64(p+16,true),1n);
         const kind = integer(v.getInt32(p+24,true),1,3), status = v.getInt32(p+28,true);
         const a = v.getInt32(p+32,true), b = v.getInt32(p+36,true), c = v.getBigInt64(p+40,true), d = v.getBigInt64(p+48,true);
         const index = request - pending.first;
-        if (index < 0n || index >= BigInt(pending.count)) throw new Error('Unsolicited animation receipt');
+        if (index < 0n || index >= pendingCount) throw new Error('Unsolicited animation receipt');
         const [expectedToken, expectedRevision, opcode] = pending.addresses[Number(index)];
         if (token !== expectedToken || revision !== expectedRevision) throw new Error('Animation receipt address mismatch');
         if (kind === 1) {
@@ -200,7 +210,7 @@ function receipts(v, bytes, session, pending) {
                 completed = true;
             }
         }
-        result.push({request, address:{session,token,revision}, kind: ['ack','marker','completion'][kind-1], code:status,a,b,c,d});
+        result.push({request, address:{session,token,revision}, kind: RECEIPT_KINDS[kind-1], code:status,a,b,c,d});
     }
     if (acknowledgements !== pending.count) throw new Error('Missing animation ACK');
     return result;
@@ -247,7 +257,7 @@ export function createAnimationExchange(handler) {
             if ((status !== 1 || pending.kind === 1) && bytes !== 0) throw new Error('Unexpected animation response payload');
             lastTicket = ticket;
             if (installed) definitionRevision = revision;
-            reply = {ticket, status:['none','ok','invalid-packet','capacity','rejected'][status], definitionRevision, records}; pending = null;
+            reply = {ticket, status:RESPONSE_STATUSES[status], definitionRevision, records}; pending = null;
         }
         let sent = false; active = true;
         function send(kind, encode, count = 0, requestedRevision = 0n) {
@@ -256,10 +266,11 @@ export function createAnimationExchange(handler) {
                 throw new RangeError('Animation batch exceeds mailbox command/ACK capacity');
             const first = nextRequest, w = new Writer(v,input);
             encode(w, first);
-            const addresses = [];
-            for (let i = 0, p = 88; i < count; i++, p += kind === 2 ? 48 : 32)
-                addresses.push([v.getBigInt64(p+8,true), v.getBigInt64(p+16,true),
-                    v.getInt32(p+(kind === 2 ? 40 : 24),true)]);
+            const addresses = new Array(count);
+            const stride = kind === 2 ? 48 : 32, opcodeOffset = kind === 2 ? 40 : 24;
+            for (let i = 0, p = 88; i < count; i++, p += stride)
+                addresses[i] = [v.getBigInt64(p+8,true), v.getBigInt64(p+16,true),
+                    v.getInt32(p+opcodeOffset,true)];
             v.setInt32(48,kind,true); v.setInt32(52,w.p-64,true);
             sent = true; pending = {kind,first,count,addresses,definitionRevision:requestedRevision}; nextRequest += BigInt(count);
             return first;

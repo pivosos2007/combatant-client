@@ -8,6 +8,8 @@
 package combatant.client.features.module.modules.misc;
 
 import combatant.client.config.SettingId;
+import combatant.client.events.EventHandler;
+import combatant.client.events.impl.WorldChangeEvent;
 import com.mojang.authlib.GameProfile;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.Minecraft;
@@ -197,10 +199,22 @@ public class FakePlayer extends Module {
         despawnFake();
     }
 
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        // The fake player belongs to the old level only; disable instead of keeping a stale entity.
+        despawnFake();
+        if (isEnabled()) setEnabled(false);
+    }
+
     @Override
     public void onTick() {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
         if (fakePlayer == null) return;
+        if (fakePlayer.level() != mc.level) {
+            despawnFake();
+            setEnabled(false);
+            return;
+        }
 
         if (autoTotem.get() && totemsLeft() && fakePlayer.getOffhandItem().getItem() != Items.TOTEM_OF_UNDYING) {
             fakePlayer.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));

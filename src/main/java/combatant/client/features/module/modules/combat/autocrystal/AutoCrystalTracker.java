@@ -46,7 +46,8 @@ public final class AutoCrystalTracker {
      * @param mc current client, required on its owning thread
      */
     public void tick(Minecraft mc) {
-        if (mc.player == null || mc.level == null) {
+        if (mc == null || mc.player == null || mc.level == null
+                || mc.player.level() != mc.level || mc.gameMode == null || mc.getConnection() == null) {
             clear();
             return;
         }
@@ -98,7 +99,8 @@ public final class AutoCrystalTracker {
      * @param crystal attempted entity; null, replaced or removed instances are ignored
      */
     public void onCrystalAttack(Minecraft mc, EndCrystal crystal) {
-        if (mc.player == null || !isCurrent(mc.level, crystal)) return;
+        if (mc == null || mc.player == null || mc.level == null
+                || mc.player.level() != mc.level || !isCurrent(mc.level, crystal)) return;
         long now = System.nanoTime();
         int ping = Math.max(0, NetworkStatsUtil.getPing(mc));
         deadLifetimeNanos = deadLifetimeNanos(ping);
@@ -120,7 +122,8 @@ public final class AutoCrystalTracker {
      * @param pos support block position; an immutable copy is retained; null is ignored
      */
     public void addAwaitingPosition(Minecraft mc, ClientLevel level, BlockPos pos) {
-        if (mc.player == null || level == null || level != mc.level || pos == null) return;
+        if (mc == null || mc.player == null || level == null
+                || level != mc.level || mc.player.level() != level || pos == null) return;
         long now = System.nanoTime();
         long idleNanos = attemptIdleNanos(Math.max(0, NetworkStatsUtil.getPing(mc)));
         boolean blocked = isPositionBlockedByCrystal(level, pos);
@@ -137,9 +140,11 @@ public final class AutoCrystalTracker {
      * @return whether the unexpired attempt reaches the current latency-based threshold
      */
     public boolean isAwaitingPositionBlocked(Minecraft mc, BlockPos pos) {
+        if (mc == null || mc.player == null || pos == null) return false;
         AutoCrystalAttempt attempt = awaitingPositions.get(pos);
+        if (attempt == null) return false;
         int ping = Math.max(0, NetworkStatsUtil.getPing(mc));
-        return attempt != null && !attempt.shouldRemove(mc.player, System.nanoTime(), attemptIdleNanos(ping))
+        return !attempt.shouldRemove(mc.player, System.nanoTime(), attemptIdleNanos(ping))
                 && attempt.canSetBlocked(ping);
     }
 
@@ -150,6 +155,7 @@ public final class AutoCrystalTracker {
      * @return whether the current instance has an unexpired attempt reaching the threshold
      */
     public boolean isCrystalBlocked(Minecraft mc, int id) {
+        if (mc == null || mc.player == null || mc.level == null) return false;
         CrystalObservation<AutoCrystalAttempt> entry = attackedCrystals.get(id);
         if (entry == null || !isCurrent(mc.level, entry.crystal())) return false;
         int ping = Math.max(0, NetworkStatsUtil.getPing(mc));
@@ -198,15 +204,14 @@ public final class AutoCrystalTracker {
     }
 
     /**
-     * Queries live crystals intersecting the cell above the support, expanded vertically
-     * by one block in both directions. This is the existing retry-count occupancy heuristic.
+     * Queries live crystals intersecting the two-block placement volume above the support.
      * @param level level to query; null returns false
      * @param base support position; null returns false
      * @return whether a live, non-removed crystal intersects that volume
      */
     public boolean isPositionBlockedByCrystal(ClientLevel level, BlockPos base) {
         if (level == null || base == null) return false;
-        AABB box = new AABB(base.above()).inflate(0.0, 1.0, 0.0);
+        AABB box = AutoCrystalInteractionUtil.predictedCrystalBox(base);
         for (EndCrystal crystal : level.getEntitiesOfClass(EndCrystal.class, box)) {
             if (crystal.isAlive() && !crystal.isRemoved()) return true;
         }

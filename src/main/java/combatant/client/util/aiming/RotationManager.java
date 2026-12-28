@@ -17,11 +17,16 @@ import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.PositionMoveRotation;
+import net.minecraft.world.entity.Relative;
 import net.minecraft.world.phys.Vec3;
+import java.util.Set;
 import combatant.client.events.EventHandler;
 import combatant.client.events.Events;
 import combatant.client.events.impl.EventSync;
@@ -73,7 +78,8 @@ public final class RotationManager {
     }
 
     public static LocalPlayer player() {
-        return Minecraft.getInstance().player;
+        Minecraft client = Minecraft.getInstance();
+        return client == null ? null : client.player;
     }
 
     public static Rotation getPlayerLastRotation() {
@@ -355,9 +361,9 @@ public final class RotationManager {
                 previousRotationTarget = null;
                 previousRotationProvider = null;
                 previousRotation = null;
+                smoothReturnActive = false;
+                smoothReturnTicks = 0;
             }
-            smoothReturnActive = false;
-            smoothReturnTicks = 0;
             return;
         }
         smoothReturnActive = ownsVisualState && currentRotation != null;
@@ -415,12 +421,45 @@ public final class RotationManager {
         }
     }
 
+    /**
+     * Tracks the rotation the server holds after position or rotation corrections. Relative
+     * corrections are resolved with the same vanilla math; a passenger position packet is
+     * ignored just like the vanilla handler skips applying it while riding.
+     */
     @EventHandler(priority = -100)
     public void onPacketReceive(PacketEvent.Receive e) {
-        if (!(e.getPacket() instanceof net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket packet))
-            return;
-        Rotation rot = new Rotation(packet.change().yRot(), packet.change().xRot(), true);
-        actualServerRotation = rot;
+        if (e == null || e.getPacket() == null) return;
+        Object packet = e.getPacket();
+        LocalPlayer player = player();
+        if (packet instanceof ClientboundPlayerPositionPacket position) {
+            if (player != null && player.isPassenger()) return;
+            Rotation resolved = absoluteServerRotation(serverPose(player), position.change(), position.relatives());
+            if (resolved != null) actualServerRotation = resolved;
+        } else if (packet instanceof ClientboundPlayerRotationPacket rotation) {
+            PositionMoveRotation pose = serverPose(player);
+            PositionMoveRotation change = pose.withRotation(rotation.yRot(), rotation.xRot());
+            Rotation resolved = absoluteServerRotation(pose, change,
+                    Relative.rotation(rotation.relativeY(), rotation.relativeX()));
+            if (resolved != null) actualServerRotation = resolved;
+        }
+    }
+
+    /** Player pose when available, otherwise the last server rotation for diagnostics and tests. */
+    private PositionMoveRotation serverPose(LocalPlayer player) {
+        if (player != null) return PositionMoveRotation.of(player);
+        Rotation server = actualServerRotation != null ? actualServerRotation : Rotation.ZERO;
+        return new PositionMoveRotation(Vec3.ZERO, Vec3.ZERO, server.yaw(), server.pitch());
+    }
+
+    private static Rotation absoluteServerRotation(PositionMoveRotation base, PositionMoveRotation change,
+                                                   Set<Relative> relatives) {
+        if (base == null || change == null) return null;
+        PositionMoveRotation absolute = PositionMoveRotation.calculateAbsolute(
+                base, change, relatives != null ? relatives : Set.of());
+        float yaw = absolute.yRot();
+        float pitch = absolute.xRot();
+        if (!Float.isFinite(yaw) || !Float.isFinite(pitch)) return null;
+        return new Rotation(yaw, Math.clamp(pitch, -90.0f, 90.0f), true);
     }
 
     void syncLifecyclePlayer(Object playerIdentity, float playerYaw, float playerPitch) {

@@ -253,12 +253,8 @@ public final class MsdfFont implements GlyphFont {
                 double y0 = baseline + g.top * scalePx;
                 double y1 = baseline + g.bottom * scalePx;
 
-                int i1 = mesh.vec2(x0, y0).raw2(g.u0, g.v0).color(color.r, color.g, color.b, color.a).next();
-                int i2 = mesh.vec2(x0, y1).raw2(g.u0, g.v1).color(color.r, color.g, color.b, color.a).next();
-                int i3 = mesh.vec2(x1, y1).raw2(g.u1, g.v1).color(color.r, color.g, color.b, color.a).next();
-                int i4 = mesh.vec2(x1, y0).raw2(g.u1, g.v0).color(color.r, color.g, color.b, color.a).next();
-
-                mesh.quad(i1, i2, i3, i4);
+                mesh.putTexturedQuad(x0, y0, x1, y1, g.u0, g.v0, g.u1, g.v1,
+                        color.r, color.g, color.b, color.a);
             }
 
             x += g.advance * pixelScale * scale;
@@ -315,7 +311,7 @@ public final class MsdfFont implements GlyphFont {
         double factor = pixelScale * scale;
         double baseline = y + atlas.ascender * factor;
         for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
-            Glyph g = atlas.glyphIds.get(run.glyphId(glyphIndex));
+            Glyph g = atlas.glyphById(run.glyphId(glyphIndex));
             if (g == null || !g.visible) continue;
             double gx = x + run.x(glyphIndex) * factor;
             double gy = baseline + run.y(glyphIndex) * factor;
@@ -335,7 +331,7 @@ public final class MsdfFont implements GlyphFont {
         int[] pair = gradient == null ? null : new int[2];
         int[] quad = quadGradient == null ? null : new int[4];
         for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
-            Glyph g = atlas.glyphIds.get(run.glyphId(glyphIndex));
+            Glyph g = atlas.glyphById(run.glyphId(glyphIndex));
             if (g != null && g.visible) {
                 double gx = x + run.x(glyphIndex) * factor;
                 double gy = baseline + run.y(glyphIndex) * factor;
@@ -343,21 +339,19 @@ public final class MsdfFont implements GlyphFont {
                 double x1 = gx + g.right * factor;
                 double y0 = gy + g.top * factor;
                 double y1 = gy + g.bottom * factor;
-                int tl, bl, br, tr;
                 if (quad != null) {
                     quadGradient.colors(run.codePointIndex(glyphIndex), run.codePoint(glyphIndex), x0, y0, x1, y1, quad);
-                    tl = quad[0]; bl = quad[1]; br = quad[2]; tr = quad[3];
+                    mesh.putTexturedQuadArgb(x0, y0, x1, y1, g.u0, g.v0, g.u1, g.v1,
+                            quad[0], quad[1], quad[2], quad[3]);
                 } else if (pair != null) {
                     gradient.colors(run.codePointIndex(glyphIndex), run.codePoint(glyphIndex), gx, pair);
-                    tl = bl = pair[0]; br = tr = pair[1];
+                    int left = pair[0], right = pair[1];
+                    mesh.putTexturedQuadArgb(x0, y0, x1, y1, g.u0, g.v0, g.u1, g.v1,
+                            left, left, right, right);
                 } else {
-                    tl = bl = br = tr = ((color.a & 255) << 24) | ((color.r & 255) << 16) | ((color.g & 255) << 8) | (color.b & 255);
+                    mesh.putTexturedQuad(x0, y0, x1, y1, g.u0, g.v0, g.u1, g.v1,
+                            color.r, color.g, color.b, color.a);
                 }
-                int i1 = mesh.vec2(x0, y0).raw2(g.u0, g.v0).color(red(tl), green(tl), blue(tl), alpha(tl)).next();
-                int i2 = mesh.vec2(x0, y1).raw2(g.u0, g.v1).color(red(bl), green(bl), blue(bl), alpha(bl)).next();
-                int i3 = mesh.vec2(x1, y1).raw2(g.u1, g.v1).color(red(br), green(br), blue(br), alpha(br)).next();
-                int i4 = mesh.vec2(x1, y0).raw2(g.u1, g.v0).color(red(tr), green(tr), blue(tr), alpha(tr)).next();
-                mesh.quad(i1, i2, i3, i4);
             }
         }
         return x + run.advance() * factor;
@@ -549,6 +543,33 @@ public final class MsdfFont implements GlyphFont {
     private record WidthEntry(String text, int length, double width) {
     }
 
+    static final class VerifiedRunCache {
+        private final VerifiedRun[] entries = new VerifiedRun[256];
+
+        Boolean get(String text, int generation) {
+            if (!TextCacheScope.sharedCachesAllowed()) return null;
+            VerifiedRun cached = entries[slot(text)];
+            if (cached == null || cached.generation != generation || !cached.text.equals(text)) return null;
+            return cached.complete;
+        }
+
+        void put(String text, int generation, boolean complete) {
+            if (!TextCacheScope.sharedCachesAllowed()) return;
+            entries[slot(text)] = new VerifiedRun(text, generation, complete);
+        }
+
+        void clear() {
+            java.util.Arrays.fill(entries, null);
+        }
+
+        private int slot(String text) {
+            int hash = text.hashCode();
+            return (hash ^ (hash >>> 16)) & (entries.length - 1);
+        }
+
+        private record VerifiedRun(String text, int generation, boolean complete) {}
+    }
+
     private static final class MsdfAtlas {
         private final Texture texture;
         private final GlyphAtlasPage page;
@@ -559,6 +580,7 @@ public final class MsdfFont implements GlyphFont {
         private final float ascender;
         private final Int2ObjectOpenHashMap<Glyph> glyphs;
         private final Int2ObjectOpenHashMap<Glyph> glyphIds;
+        private final Object glyphIdsLock = new Object();
         private final OpenTypeShaper shaper;
         private final Long2FloatOpenHashMap kerningPairs;
         private final Glyph fallback;
@@ -570,8 +592,10 @@ public final class MsdfFont implements GlyphFont {
         private final GlyphAtlasAllocator extraGlyphs;
         private final int dynamicStartY;
         private final it.unimi.dsi.fastutil.ints.IntOpenHashSet unpackableIds = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+        private final VerifiedRunCache verifiedRuns = new VerifiedRunCache();
+        private int glyphSetGeneration;
         private int refs;
-        private boolean released;
+        private volatile boolean released;
         private boolean staleWarned;
 
         private MsdfAtlas(GlyphAtlasPage page,
@@ -618,11 +642,29 @@ public final class MsdfFont implements GlyphFont {
             return previous < 0 || current < 0 ? 0f : kerningPairs.get(pairKey(previous, current));
         }
 
+        private Glyph glyphById(int id) {
+            synchronized (glyphIdsLock) {
+                return glyphIds.get(id);
+            }
+        }
+
+        private boolean hasGlyphId(int id) {
+            synchronized (glyphIdsLock) {
+                return glyphIds.containsKey(id);
+            }
+        }
+
+        private int glyphIdsSize() {
+            synchronized (glyphIdsLock) {
+                return glyphIds.size();
+            }
+        }
+
         private Glyph glyphForCodePoint(int cp) {
             Glyph glyph = glyphs.get(cp);
             if (glyph != null || shaper == null) return glyph;
             int id = shaper.glyphId(cp);
-            return id < 0 ? null : glyphIds.get(id);
+            return id < 0 ? null : glyphById(id);
         }
 
         /** Materialize unencoded GSUB/GPOS outputs as single-channel distance fields. */
@@ -639,32 +681,46 @@ public final class MsdfFont implements GlyphFont {
                     return null;
                 }
                 if (!RenderSystem.isOnRenderThread()) {
-                    for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
-                        if (run.glyphId(glyphIndex) <= 0 || !glyphIds.containsKey(run.glyphId(glyphIndex))) return null;
+                    synchronized (glyphIdsLock) {
+                        for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
+                            if (run.glyphId(glyphIndex) <= 0 || !glyphIds.containsKey(run.glyphId(glyphIndex))) return null;
+                        }
                     }
                     accepted = true;
                     return run;
                 }
-                int previousGlyphs = glyphIds.size();
+                Boolean cached = verifiedRuns.get(text, glyphSetGeneration);
+                if (cached != null) {
+                    accepted = cached;
+                    return accepted ? run : null;
+                }
+                int previousGlyphs = glyphIdsSize();
                 boolean complete = true;
+                boolean dirtyChecked = false;
                 for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
                     int id = run.glyphId(glyphIndex);
                     if (id <= 0 || unpackableIds.contains(id)) {
                         complete = false;
                         continue;
                     }
-                    if (!glyphIds.containsKey(id) && !packGlyphById(id)) {
-                        complete = false;
+                    if (!hasGlyphId(id)) {
+                        dirtyChecked = true;
+                        if (!packGlyphById(id)) {
+                            complete = false;
+                        }
                     }
                 }
                 // Empty glyphs enter the cache without allocating atlas pixels.
-                GlyphAtlasAllocator.Region region = extraGlyphs != null ? extraGlyphs.takeDirty() : null;
-                if (region != null) {
-                    texture.uploadAtlasRegion(uploadPixels, 4, width, dynamicStartY,
-                            region.x(), region.y(), region.width(), region.height());
-                    page.recordUpload(glyphIds.size() - previousGlyphs,
-                            region.width() * region.height() * 4);
+                if (dirtyChecked && extraGlyphs != null) {
+                    GlyphAtlasAllocator.Region region = extraGlyphs.takeDirty();
+                    if (region != null) {
+                        texture.uploadAtlasRegion(uploadPixels, 4, width, dynamicStartY,
+                                region.x(), region.y(), region.width(), region.height());
+                        page.recordUpload(glyphIdsSize() - previousGlyphs,
+                                region.width() * region.height() * 4);
+                    }
                 }
+                verifiedRuns.put(text, glyphSetGeneration, complete);
                 accepted = complete;
                 return complete ? run : null;
             } finally {
@@ -701,12 +757,16 @@ public final class MsdfFont implements GlyphFont {
                 try {
                     if (sdf == null || w <= 0 || h <= 0) {
                         // Space / zero-area glyph: valid advance without geometry.
-                        glyphIds.put(id, new Glyph(0, 0, 0, 0, 0, 0, 0, 0, 0, false));
+                        synchronized (glyphIdsLock) {
+                            glyphIds.put(id, new Glyph(0, 0, 0, 0, 0, 0, 0, 0, 0, false));
+                        }
+                        glyphSetGeneration++;
                         return true;
                     }
                     GlyphAtlasAllocator.Rect rect = extraGlyphs.place(w, h);
                     if (rect == null) {
                         unpackableIds.add(id);
+                        glyphSetGeneration++;
                         return false;
                     }
                     int x = rect.x(), y = rect.y();
@@ -726,9 +786,12 @@ public final class MsdfFont implements GlyphFont {
                     float y1 = (float) (yOut.get(0) + h) / sdfAtlasSize;
                     // Shaper's positions already supply the advance. The SDF bitmap
                     // includes the padding in its plane bounds.
-                    glyphIds.put(id, new Glyph(0, x0, y1, x1, y0,
-                            (float) x / width, (float) y / height,
-                            (float) (x + w) / width, (float) (y + h) / height, true));
+                    synchronized (glyphIdsLock) {
+                        glyphIds.put(id, new Glyph(0, x0, y1, x1, y0,
+                                (float) x / width, (float) y / height,
+                                (float) (x + w) / width, (float) (y + h) / height, true));
+                    }
+                    glyphSetGeneration++;
                     return true;
                 } finally {
                     if (sdf != null) STBTruetype.stbtt_FreeSDF(sdf);
@@ -1161,6 +1224,7 @@ public final class MsdfFont implements GlyphFont {
             refs--;
             if (refs <= 0 && !released) {
                 released = true;
+                verifiedRuns.clear();
                 page.retire();
                 if (uploadPixels != null) MemoryUtil.memFree(uploadPixels);
                 // nativeFont comes from STBTTFontinfo.create(): a GC-owned buffer. Calling free() on it hands a

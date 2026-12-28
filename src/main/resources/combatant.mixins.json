@@ -56,6 +56,7 @@
     "BiomeMixin",
     "BlockEntityRenderDispatcherTemporalMixin",
     "BlockEntityRenderStateTemporalMixin",
+    "BlockItemMixin",
     "BossHealthOverlayMixin",
     "ButtonWidgetTextMixin",
     "CameraMixin",

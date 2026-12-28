@@ -22,6 +22,8 @@ public enum ModuleExtensionManager {
     ;
 
     private static final Map<String, List<RegisteredExtension>> EXTENSIONS = new LinkedHashMap<>();
+    /** Immutable snapshots per normalized module id so hook dispatch never copies live extension lists. */
+    private static volatile Map<String, List<RegisteredExtension>> snapshots = Map.of();
 
     public static boolean register(String addonId, String moduleId, CombatantModuleExtension extension) {
         if (extension == null || moduleId == null || moduleId.isBlank()) return false;
@@ -46,6 +48,7 @@ public enum ModuleExtensionManager {
         }
         RegisteredExtension registered = new RegisteredExtension(addonId, extension, context);
         EXTENSIONS.computeIfAbsent(normalized, ignored -> new ArrayList<>()).add(registered);
+        rebuildSnapshots();
         ModuleManager.refreshPhaseSubscriptions();
         return true;
     }
@@ -68,7 +71,10 @@ public enum ModuleExtensionManager {
             }
             if (list.isEmpty()) iterator.remove();
         }
-        if (removed > 0) ModuleManager.refreshPhaseSubscriptions();
+        if (removed > 0) {
+            rebuildSnapshots();
+            ModuleManager.refreshPhaseSubscriptions();
+        }
         return removed;
     }
 
@@ -80,6 +86,7 @@ public enum ModuleExtensionManager {
         for (int i = list.size() - 1; i >= 0; i--) {
             release(list.get(i));
         }
+        rebuildSnapshots();
         ModuleManager.refreshPhaseSubscriptions();
         return list.size();
     }
@@ -87,8 +94,7 @@ public enum ModuleExtensionManager {
     /** Whether any registered extension currently targets this module. */
     public static boolean hasExtensions(Module module) {
         if (module == null) return false;
-        List<RegisteredExtension> list = EXTENSIONS.get(normalize(module.name()));
-        return list != null && !list.isEmpty();
+        return snapshots.containsKey(normalize(module.name()));
     }
 
     private static void release(RegisteredExtension registered) {
@@ -186,8 +192,17 @@ public enum ModuleExtensionManager {
 
     private static List<RegisteredExtension> extensions(Module module) {
         if (module == null) return List.of();
-        List<RegisteredExtension> list = EXTENSIONS.get(normalize(module.name()));
-        return list == null ? List.of() : List.copyOf(list);
+        List<RegisteredExtension> list = snapshots.get(normalize(module.name()));
+        return list == null ? List.of() : list;
+    }
+
+    private static void rebuildSnapshots() {
+        Map<String, List<RegisteredExtension>> next = new LinkedHashMap<>();
+        for (Map.Entry<String, List<RegisteredExtension>> entry : EXTENSIONS.entrySet()) {
+            List<RegisteredExtension> list = entry.getValue();
+            if (!list.isEmpty()) next.put(entry.getKey(), List.copyOf(list));
+        }
+        snapshots = Map.copyOf(next);
     }
 
     private static String normalize(String id) {

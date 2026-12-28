@@ -14,7 +14,6 @@ import combatant.client.config.values.ActionBind;
 import combatant.client.config.SettingId;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
-import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
@@ -32,6 +31,7 @@ import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EventSync;
 import combatant.client.events.impl.MovementInputEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.gui.hud.actions.HudAction;
 import combatant.client.features.gui.hud.actions.HudActionRegistry;
 import combatant.client.features.module.Module;
@@ -72,7 +72,7 @@ public class ElytraHelper extends Module {
     @SettingId(SETTING_RECAST_AUTO_JUMP) private final BooleanValue recastAutoJump =
             new BooleanValue("recast_auto_jump", true);
     @SettingId(SETTING_RECAST_ALLOW_BROKEN) private final BooleanValue recastAllowBroken =
-            new BooleanValue("recast_allow_broken", true);
+            new BooleanValue("recast_allow_broken", true).visibleWhen(() -> false);
     @SettingId(SETTING_RECAST_DELAY) private final NumberValue<Integer> recastDelay =
             new NumberValue<Integer>("recast_delay", 0, 0, 5);
     private ItemStack previousChest = ItemStack.EMPTY;
@@ -86,13 +86,10 @@ public class ElytraHelper extends Module {
     private static final int FIREWORK_HUD_GLIDE_GRACE_TICKS = 24;
     private static final int AUTO_EQUIP_RETRY_TICKS = 8;
     private static final int TAKEOFF_JUMP_RETRY_TICKS = 5;
-    private static final int TAKEOFF_PACKET_RETRY_TICKS = 5;
     private static final int TAKEOFF_TIMEOUT_TICKS = 60;
     private int autoTakeoffStartedTick = Integer.MIN_VALUE;
     private int lastAutoEquipTick = Integer.MIN_VALUE;
     private int lastTakeoffJumpTick = Integer.MIN_VALUE;
-    private int firstGlideAttemptTick = Integer.MIN_VALUE;
-    private int lastGlidePacketTick = Integer.MIN_VALUE;
     private LocalPlayer fireworkHudPlayer;
     private int lastFireworkGlideTick = Integer.MIN_VALUE;
 
@@ -128,8 +125,7 @@ public class ElytraHelper extends Module {
                 && player.tickCount >= lastFireworkGlideTick
                 && player.tickCount - lastFireworkGlideTick <= FIREWORK_HUD_GLIDE_GRACE_TICKS;
         boolean hasRockets = HudActionRegistry.hasItem(player, Items.FIREWORK_ROCKET);
-        boolean canTakeoff = player != null && autoTakeoff.get() && !player.isPassenger()
-                && (player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) || findElytra(player) >= 0);
+        boolean canTakeoff = player != null && autoTakeoff.get() && canEquipForTakeoff(player);
         boolean eligible = hasRockets && (flying || recentGlide || pendingAutoTakeoff
                 || pendingFirework || canTakeoff);
         boolean cooldown = CooldownsState.MANAGER.isInPvp()
@@ -148,7 +144,10 @@ public class ElytraHelper extends Module {
     @Override
     public void onTick() {
         if (!isEnabled()) return;
-        if (client.player == null || client.gameMode == null) return;
+        if (client.player == null || client.gameMode == null) {
+            resetFlight();
+            return;
+        }
 
         LocalPlayer player = client.player;
 
@@ -188,12 +187,20 @@ public class ElytraHelper extends Module {
         InventorySwap.INSTANCE.cancelQueuedInventoryActions(this);
         if (client == null) return;
         InventorySwap.INSTANCE.releaseHotbar(this);
-        queuedJump = false;
-        pendingAutoTakeoff = false;
+        resetFlight();
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        swapLock = false;
+        previousChest = ItemStack.EMPTY;
+        resetFlight();
+    }
+
+    private void resetFlight() {
+        clearAutoTakeoff();
         pendingFirework = false;
         queuedFireworkUse = false;
-        glideDelayTicks = 0;
-        resetTakeoffTimers();
         fireworkHudPlayer = null;
         lastFireworkGlideTick = Integer.MIN_VALUE;
         ElytraRecastUtil.INSTANCE.reset(this);
@@ -204,12 +211,10 @@ public class ElytraHelper extends Module {
                 this,
                 player,
                 recastMode.get(),
-                recastAllowBroken.get(),
                 !recastAutoJump.get(),
                 recastAutoWalk.get(),
                 recastDelay.get()
         );
-        ElytraRecastUtil.INSTANCE.tick(this, player);
     }
 
     //           FIREWORK + AUTO TAKEOFF
@@ -234,11 +239,7 @@ public class ElytraHelper extends Module {
         }
 
         // AUTO TAKEOFF
-        if (!autoTakeoff.get() || player.isPassenger()) return;
-        // The firework action is also an auto-takeoff request. Equip available
-        // elytra first; a ground jump with a chestplate cannot start gliding.
-        if (!player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)
-                && findElytra(player) < 0) return;
+        if (!autoTakeoff.get() || !canEquipForTakeoff(player)) return;
         if (pendingAutoTakeoff) {
             pendingFirework = true;
             return;
@@ -277,6 +278,12 @@ public class ElytraHelper extends Module {
         queuedJump = true;
     }
 
+    private boolean canEquipForTakeoff(LocalPlayer player) {
+        if (player.isPassenger() || player.getAbilities().mayfly || !player.isAlive()) return false;
+        ItemStack chest = player.getItemBySlot(EquipmentSlot.CHEST);
+        return chest.is(Items.ELYTRA) ? ElytraRecastUtil.isElytraUsable(chest) : findElytra(player) >= 0;
+    }
+
     private boolean canJumpNow(LocalPlayer player) {
         return player != null
                 && !player.isPassenger()
@@ -295,8 +302,6 @@ public class ElytraHelper extends Module {
         autoTakeoffStartedTick = Integer.MIN_VALUE;
         lastAutoEquipTick = Integer.MIN_VALUE;
         lastTakeoffJumpTick = Integer.MIN_VALUE;
-        firstGlideAttemptTick = Integer.MIN_VALUE;
-        lastGlidePacketTick = Integer.MIN_VALUE;
     }
 
     private static boolean elapsed(int now, int previous, int ticks) {
@@ -312,7 +317,7 @@ public class ElytraHelper extends Module {
             clearAutoTakeoff();
             return;
         }
-        if (!autoTakeoff.get() || player.isPassenger()
+        if (!autoTakeoff.get() || !canEquipForTakeoff(player)
                 || (autoTakeoffStartedTick != Integer.MIN_VALUE
                 && player.tickCount - autoTakeoffStartedTick >= TAKEOFF_TIMEOUT_TICKS)) {
             clearAutoTakeoff();
@@ -321,11 +326,6 @@ public class ElytraHelper extends Module {
             return;
         }
         if (!player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)) {
-            if (findElytra(player) < 0) {
-                clearAutoTakeoff();
-                pendingFirework = false;
-                return;
-            }
             // Only swap in the player inventory screen: slot 6 is NOT the chest
             // slot in another open container. Wait for inventory acknowledgement.
             if (player.containerMenu == player.inventoryMenu
@@ -346,7 +346,6 @@ public class ElytraHelper extends Module {
             // Preserve a released-jump tick between retries. Constantly forcing
             // jump=true only makes the player bounce without a usable input edge.
             ElytraRecastUtil.INSTANCE.reset(this);
-            firstGlideAttemptTick = Integer.MIN_VALUE;
             if (elapsed(player.tickCount, lastTakeoffJumpTick, TAKEOFF_JUMP_RETRY_TICKS)) {
                 queueJump();
                 glideDelayTicks = 1;
@@ -362,24 +361,7 @@ public class ElytraHelper extends Module {
             return;
         }
 
-        // Legal start: release jump for a tick, then press it so vanilla itself sends START_FALL_FLYING
-        // (Grim ElytraB/C/F: fresh jump edge, no repeated starts, not on ground).
-        ElytraRecastUtil.INSTANCE.request(this, player, recastMode.get(), false, false, false, 0);
-        ElytraRecastUtil.INSTANCE.tick(this, player);
-
-        // The normal input path handles the first attempt. If another input
-        // consumer suppresses its jump edge, send the vanilla start command as
-        // a bounded fallback while still falling with usable elytra equipped.
-        if (firstGlideAttemptTick == Integer.MIN_VALUE) {
-            firstGlideAttemptTick = player.tickCount;
-        } else if (player.tickCount - firstGlideAttemptTick >= 3
-                && elapsed(player.tickCount, lastGlidePacketTick, TAKEOFF_PACKET_RETRY_TICKS)
-                && ElytraRecastUtil.INSTANCE.canStartGliding(player, false)
-                && client.getConnection() != null) {
-            client.getConnection().send(new ServerboundPlayerCommandPacket(
-                    player, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
-            lastGlidePacketTick = player.tickCount;
-        }
+        ElytraRecastUtil.INSTANCE.request(this, player, recastMode.get(), false, false, 0);
     }
 
     @EventHandler(priority = -1000)
@@ -413,12 +395,9 @@ public class ElytraHelper extends Module {
         MultiPlayerGameMode manager = client.gameMode;
         if (player == null || manager == null) return;
 
-        if (ElytraRecastUtil.INSTANCE.handleSync(this, event)) {
-            return;
-        }
-
         if (!queuedFireworkUse) return;
         queuedFireworkUse = false;
+        if (event.isCancelled() || !canQueueManualFirework(player, false)) return;
         FireworkUseController.INSTANCE.use(
                 event.getYaw(),
                 event.getPitch(),
@@ -440,26 +419,33 @@ public class ElytraHelper extends Module {
         if (!isElytra(equipped)) {
             int elytraSlot = findElytra(player);
             if (elytraSlot == -1) return;
-            if (!equipped.isEmpty()) previousChest = equipped.copy();
-            swapInventoryWithChest(player, elytraSlot);
+            ItemStack expectedPrevious = equipped.isEmpty() ? ItemStack.EMPTY : equipped.copy();
+            swapInventoryWithChest(player, elytraSlot, true, expectedPrevious);
             return;
         }
 
         int chestSlot = findPreviousOrAnyChest(player);
         if (chestSlot == -1) return;
-        swapInventoryWithChest(player, chestSlot);
-        previousChest = ItemStack.EMPTY;
+        swapInventoryWithChest(player, chestSlot, false, ItemStack.EMPTY);
     }
 
-    private void swapInventoryWithChest(LocalPlayer player, int invSlot) {
-        if (player == null || player.inventoryMenu == null) return;
+    private void swapInventoryWithChest(LocalPlayer player, int invSlot, boolean equippingElytra, ItemStack expectedPrevious) {
+        if (player == null || player.inventoryMenu == null || invSlot < 0 || invSlot >= 36) return;
         int chestScreenSlot = 6;
         InventorySwap.INSTANCE.command(this, combatant.client.util.player.inventory.InventoryActionKind.INVENTORY_CLICK, () -> {
             LocalPlayer current = client.player;
             if (current == null || current.containerMenu != current.inventoryMenu) return;
+            ItemStack candidate = current.getInventory().getItem(invSlot);
+            boolean validCandidate = equippingElytra
+                    ? ElytraRecastUtil.isElytraUsable(candidate)
+                    : !isElytra(candidate) && (isChestplate(candidate)
+                            || (!previousChest.isEmpty() && ItemStack.isSameItem(candidate, previousChest)));
+            if (!validCandidate) return;
             int invScreenSlot = InventorySwap.mapInventoryToScreenSlot(invSlot);
             if (invScreenSlot < 0) return;
-            InventorySwap.INSTANCE.swapScreenSlotsNow(invScreenSlot, chestScreenSlot);
+            if (InventorySwap.INSTANCE.swapScreenSlotsNow(invScreenSlot, chestScreenSlot)) {
+                previousChest = equippingElytra ? expectedPrevious : ItemStack.EMPTY;
+            }
         });
     }
 
@@ -480,7 +466,7 @@ public class ElytraHelper extends Module {
 
     private int findElytra(LocalPlayer player) {
         for (int i = 0; i < 36; i++) {
-            if (player.getInventory().getItem(i).is(Items.ELYTRA)) return i;
+            if (ElytraRecastUtil.isElytraUsable(player.getInventory().getItem(i))) return i;
         }
         return -1;
     }

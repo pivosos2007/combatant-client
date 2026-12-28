@@ -79,6 +79,7 @@ public class CooldownManager {
 
     public void clear() {
         ItemUseCooldowns.clearSelf();
+        inPvp = false;
         lastPvpExitMs = 0L;
     }
 

@@ -7,14 +7,59 @@
 
 package combatant.client.features.module.modules.combat;
 
+import combatant.client.anticheat.AntiCheatSuite;
+import combatant.client.anticheat.AuditReport;
+import combatant.client.anticheat.VirtualPlayerState;
+import combatant.client.anticheat.profiles.GrimAcProfile;
+import combatant.client.config.values.ActionBind;
+import combatant.client.config.values.BooleanValue;
+import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.EnumValue;
+import combatant.client.events.impl.EventSync;
+import combatant.client.events.impl.PacketEvent;
+import combatant.client.runtime.ClientRuntime;
+import combatant.client.runtime.ClientRuntimeTestSupport;
+import combatant.client.util.aiming.RotationManager;
+import combatant.client.util.aiming.RotationTarget;
+import combatant.client.util.aiming.data.Rotation;
+import combatant.client.util.aiming.features.MovementCorrection;
+import net.minecraft.SharedConstants;
+import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class KillAuraRotationTimingTest {
+
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    @BeforeEach
+    void setUp() {
+        ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
+        ClientRuntime.markActive("KillAuraRotationTimingTest");
+        RotationManager.INSTANCE.clear();
+    }
+
+    @AfterEach
+    void tearDown() {
+        RotationManager.INSTANCE.clear();
+        ClientRuntimeTestSupport.resetFully();
+    }
 
     @Test
     void rotationTimingEnumContainsSnap() {
@@ -27,17 +72,103 @@ class KillAuraRotationTimingTest {
     @SuppressWarnings("unchecked")
     void snapTimingCanBeConfigured() throws Exception {
         KillAura aura = new KillAura();
-        Field timingField = KillAura.class.getDeclaredField("rotationTiming");
-        timingField.setAccessible(true);
-        EnumValue<KillAura.RotationTiming> timing = (EnumValue<KillAura.RotationTiming>) timingField.get(aura);
+        try {
+            Field timingField = KillAura.class.getDeclaredField("rotationTiming");
+            timingField.setAccessible(true);
+            EnumValue<KillAura.RotationTiming> timing = (EnumValue<KillAura.RotationTiming>) timingField.get(aura);
 
-        assertEquals(KillAura.RotationTiming.NORMAL, timing.get());
-        timing.set(KillAura.RotationTiming.SNAP);
-        assertEquals(KillAura.RotationTiming.SNAP, timing.get());
+            assertEquals(KillAura.RotationTiming.NORMAL, timing.get());
+            timing.set(KillAura.RotationTiming.SNAP);
+            assertEquals(KillAura.RotationTiming.SNAP, timing.get());
 
-        // When disabled or without player, willAttackInTicks returns false safely
-        assertFalse(aura.willAttackInTicks(0));
-        assertFalse(aura.willAttackInTicks(null, 0));
-        assertFalse(aura.willAttackInTicks(null, 5));
+            // When disabled or without player, willAttackInTicks returns false safely
+            assertFalse(aura.willAttackInTicks(0));
+            assertFalse(aura.willAttackInTicks(null, 0));
+            assertFalse(aura.willAttackInTicks(null, 5));
+        } finally {
+            detachModule(aura);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void snapTimingAndCriticalsHandoffPassGrimAcCompliance() throws Exception {
+        KillAura aura = new KillAura();
+        Criticals criticals = new Criticals();
+        try {
+            EnumValue<KillAura.RotationTiming> timing = findConfigValue(aura, "killauraRotationTiming", EnumValue.class);
+            EnumValue<Criticals.SelectionMode> auraCriticals = findConfigValue(aura, "killauraCriticals", EnumValue.class);
+            EnumValue<Criticals.Mode> critMode = findConfigValue(criticals, "mode", EnumValue.class);
+
+            timing.set(KillAura.RotationTiming.SNAP);
+            auraCriticals.set(Criticals.SelectionMode.SMART);
+            critMode.set(Criticals.Mode.JUMP);
+            aura.setEnabled(true);
+            criticals.setEnabled(true);
+
+            assertTrue(aura.usesSmartCriticalTiming());
+            assertTrue(criticals.usesNaturalKillAuraCrit());
+
+            // Verify SNAP rotation lock stays active across crit-wait ticks and emits GrimAC-safe PosRot + Attack
+            AuditReport report = AntiCheatSuite.of(new GrimAcProfile()).run(session -> {
+                RotationManager manager = RotationManager.INSTANCE;
+                for (int tick = 0; tick < 8; tick++) {
+                    boolean jump = (tick == 1);
+                    var step = session.stepVanillaMovement(0.0f, 0.0f, jump, false, false, 0.0f, 0.0f);
+
+                    if (tick >= 2 && tick <= 5) {
+                        manager.setRotationTarget(
+                                new RotationTarget(new Rotation(12.0f, 8.0f), null, List.of(),
+                                        aura.rotationLifetimeTicks(), 2.0f, true, MovementCorrection.SILENT, null),
+                                10, aura);
+                        try {
+                            updateRotationManager(new Rotation(0.0f, 0.0f, true));
+                        } catch (Exception e) {
+                            throw new RuntimeException(e);
+                        }
+                        assertTrue(manager.ownsActiveRotation(aura));
+                    }
+
+                    if (tick == 5) {
+                        Vec3 pos = step.position();
+                        session.state().putTarget(VirtualPlayerState.DEFAULT_TARGET_ID,
+                                new AABB(pos.x - 0.3, pos.y, pos.z + 2.0, pos.x + 0.3, pos.y + 1.8, pos.z + 2.6));
+                        session.sendAttack(VirtualPlayerState.DEFAULT_TARGET_ID, true);
+                        manager.release(aura, true);
+                    }
+                    session.advanceTick();
+                }
+            });
+            assertTrue(report.passed(), () -> "KillAura SNAP + Criticals violated GrimAC:\n" + report.summary());
+        } finally {
+            aura.setEnabled(false);
+            criticals.setEnabled(false);
+            detachModule(aura);
+            detachModule(criticals);
+        }
+    }
+
+    private static void updateRotationManager(Rotation playerRotation) throws Exception {
+        Method update = RotationManager.class.getDeclaredMethod("update", Rotation.class);
+        update.setAccessible(true);
+        update.invoke(RotationManager.INSTANCE, playerRotation);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends ConfigValue<?>> T findConfigValue(combatant.client.features.module.Module module,
+                                                                String name, Class<T> type) {
+        for (ConfigValue<?> value : module.getConfigValues()) {
+            if (name.equals(value.getName())) {
+                return (T) value;
+            }
+        }
+        throw new AssertionError("Missing config value: " + name);
+    }
+
+    private static void detachModule(combatant.client.features.module.Module module) {
+        module.toggleBind().detach();
+        for (ActionBind bind : module.getActionBinds()) {
+            bind.detach();
+        }
     }
 }

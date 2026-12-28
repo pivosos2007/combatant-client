@@ -216,23 +216,10 @@ public class MouseHandlerMixin implements IMouseHandlerAccess {
         Freecam fc = Modules.get(Freecam.class);
         FreeLook freeLook = Modules.get(FreeLook.class);
 
-        if (fc != null && fc.isEnabled() && fc.isCameraInput()) {
-            Minecraft mc = Minecraft.getInstance();
-            if (mc == null || mc.options == null) {
-                original.call(player, dx, dy);
-                return;
-            }
-
-            double sens = mc.options.sensitivity().get();
-            double f = sens * 0.6 + 0.2;
-            double scale = f * f * f * 8.0;
-
-            float yawDelta = (float) (dx * scale * 0.15F);
-            float pitchDelta = (float) (dy * scale * 0.15F);
-
-            fc.camYaw += yawDelta;
-            fc.camPitch += pitchDelta;
-            fc.camPitch = Math.clamp(fc.camPitch, -90.0F, 90.0F);
+        if (fc != null && fc.isCameraInput()) {
+            // MouseHandler already applied sensitivity and inversion before turn().
+            fc.camYaw += (float) (dx * 0.15);
+            fc.camPitch = Math.clamp(fc.camPitch + (float) (dy * 0.15), -90.0F, 90.0F);
             return;
         }
 

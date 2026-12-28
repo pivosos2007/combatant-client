@@ -23,24 +23,21 @@ import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.helpers.PlacementPreviewRenderer;
 import combatant.client.util.aiming.features.MovementCorrection;
+import combatant.client.automation.ActionPriority;
 import combatant.client.automation.placement.PlacementConstraints;
 import combatant.client.automation.placement.PlacementRotationMode;
 import combatant.client.automation.placement.PlacementSlot;
 import combatant.client.util.block.placer.BlockPlacer;
-import combatant.client.util.target.TargetingUtil;
 import combatant.client.util.target.TargetManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.List;
 
 @ModuleInfo(
@@ -62,6 +59,7 @@ public final class AutoWeb extends Module implements WorldRenderContributions.Co
     @SettingId("place_at_head") private final BooleanValue placeAtHead = new BooleanValue("autoWebPlaceAtHead", true);
     @SettingId("auto_disable") private final BooleanValue autoDisable = new BooleanValue("autoWebAutoDisable", false);
     @SettingId("rotation") private final EnumValue<PlacementRotationMode> rotation = new EnumValue<>("autoWebRotation", PlacementRotationMode.NORMAL, PlacementRotationMode.values());
+    @CommonSetting("strict_interactions") @SettingId("strict_interactions") private final BooleanValue strictInteractions = new BooleanValue("autoWebStrictInteractions", true);
     @SettingId("delay") private final NumberValue<Integer> delay = new NumberValue<Integer>("autoWebDelay", 0, 0, 10);
     @SettingId("render") private final BooleanValue render = new BooleanValue("autoWebRender", true);
     @SettingId("fill_color") private final RGBAColorValue fillColor = new RGBAColorValue("autoWebFillColor", "#FFFFFF44");
@@ -69,32 +67,30 @@ public final class AutoWeb extends Module implements WorldRenderContributions.Co
     @CommonSetting("line_width") @SettingId("line_width") private final NumberValue<Float> lineWidth = new NumberValue<Float>("autoWebLineWidth", 2.0F, 1.0F, 6.0F);
 
     private final BlockPlacer blockPlacer = new BlockPlacer(
-            this, 10,
+            this, ActionPriority.COMBAT + 2,
             this::findPlacementSlot,
             this::placementConstraints,
             delay::get,
             delay::get,
             () -> 1,
-            () -> true,
+            () -> false,
             () -> false
     );
     public enum State { IDLE, NO_WEBS, SEEKING, PLANNING, PLACING, CONFIRMING, COMPLETE }
     private State state = State.IDLE;
     private Player currentTarget;
-    private boolean attemptedPlacement;
-    private boolean placementConfirmed;
-    private final List<BlockPos> requestedPositions = new ArrayList<>();
     private final List<BlockPos> currentTargets = new ArrayList<>();
     private final PlacementPreviewRenderer placementPreview = new PlacementPreviewRenderer();
 
     @Override
     public void onEnable() {
+        if (mc.player == null || mc.level == null) {
+            setEnabled(false);
+            return;
+        }
         placementPreview.reset();
         state = State.IDLE;
-        attemptedPlacement = false;
-        placementConfirmed = false;
-        requestedPositions.clear();
-        blockPlacer.enable();
+        blockPlacer.enable(this::stillWanted);
         updateTargets();
         if (render.get()) placementPreview.tick(mc.level, currentTargets, previewBlockState(), lineColor.getArgb());
     }
@@ -104,8 +100,6 @@ public final class AutoWeb extends Module implements WorldRenderContributions.Co
         blockPlacer.disable();
         placementPreview.reset();
         currentTargets.clear();
-        requestedPositions.clear();
-        placementConfirmed = false;
         currentTarget = null;
         state = State.IDLE;
         TargetManager.clear(this);
@@ -119,70 +113,49 @@ public final class AutoWeb extends Module implements WorldRenderContributions.Co
             return;
         }
         updateTargets();
-        if (state == State.PLANNING || state == State.PLACING || state == State.CONFIRMING) {
-            blockPlacer.tick();
-        }
+        blockPlacer.tick();
         if (render.get()) placementPreview.tick(mc.level, currentTargets, previewBlockState(), lineColor.getArgb());
-        if (autoDisable.get() && attemptedPlacement && state == State.COMPLETE) setEnabled(false);
+        if (autoDisable.get() && state == State.COMPLETE) setEnabled(false);
     }
 
     private void updateTargets() {
         if (mc.level == null || mc.player == null) {
-            suspend(State.IDLE);
-            return;
-        }
-        if (findPlacementSlot(BlockPos.ZERO) == null) {
-            suspend(State.NO_WEBS);
-            return;
-        }
-        Player target = findTarget();
-        if (target == null) {
-            suspend(State.SEEKING);
-            return;
-        }
-        if (target != currentTarget) {
-            attemptedPlacement = false;
-            placementConfirmed = false;
-            requestedPositions.clear();
-        }
-        if (attemptedPlacement && !placementConfirmed) {
-            placementConfirmed = requestedPositions.stream()
-                    .anyMatch(pos -> mc.level.getBlockState(pos).is(Blocks.COBWEB));
-        }
-        currentTarget = target;
-        Vec3 velocity = target.getDeltaMovement();
-        double ticks = predictTicks.get();
-        BlockPos feet = BlockPos.containing(
-                target.getX() + velocity.x * ticks,
-                target.getY() + velocity.y * ticks,
-                target.getZ() + velocity.z * ticks);
-        List<BlockPos> needed = new ArrayList<>(2);
-        if (mc.level.getBlockState(feet).canBeReplaced() && !mc.level.getBlockState(feet).is(Blocks.COBWEB)) {
-            needed.add(feet);
-        }
-        BlockPos head = feet.above();
-        if (placeAtHead.get() && mc.level.getBlockState(head).canBeReplaced()
-                && !mc.level.getBlockState(head).is(Blocks.COBWEB)) {
-            needed.add(head);
-        }
-        currentTargets.clear();
-        currentTargets.addAll(needed);
-        if (needed.isEmpty()) {
-            blockPlacer.clear();
-            state = placementConfirmed ? State.COMPLETE : State.SEEKING;
-        } else {
-            boolean reachable = needed.stream().anyMatch(pos ->
-                    mc.player.position().distanceToSqr(Vec3.atCenterOf(pos)) <= range.get() * range.get());
-            if (!reachable) {
-                blockPlacer.clear();
-                state = State.PLANNING;
-            } else {
-                blockPlacer.update(needed);
-                attemptedPlacement = true;
-                requestedPositions.clear();
-                requestedPositions.addAll(needed);
-                state = State.PLACING;
+            if (currentTarget != null || !currentTargets.isEmpty() || state != State.IDLE) {
+                suspend(State.IDLE);
             }
+            return;
+        }
+        Player target = CombatPlacement.target(mc, enemyRange.get(), targetFilters);
+        if (target == null) {
+            if (currentTarget != null || !currentTargets.isEmpty() || state != State.SEEKING) {
+                suspend(State.SEEKING);
+            }
+            return;
+        }
+        if (target != currentTarget) blockPlacer.clear();
+        currentTarget = target;
+        BlockPos feet = CombatPlacement.predictedFeet(target, predictTicks.get());
+        BlockPos activePos = blockPlacer.getCurrentPlacementPos();
+        currentTargets.clear();
+        if (mc.level.getBlockState(feet).canBeReplaced()) currentTargets.add(feet);
+        if (placeAtHead.get() && mc.level.getBlockState(feet.above()).canBeReplaced()) currentTargets.add(feet.above());
+        if (activePos != null && !currentTargets.contains(activePos)
+                && mc.level.getBlockState(activePos).canBeReplaced()
+                && stillWanted(activePos)) {
+            currentTargets.add(0, activePos);
+        }
+
+        boolean hasWebs = findPlacementSlot(null) != null;
+        blockPlacer.update(hasWebs ? currentTargets : List.of());
+        BlockPos confirmed = blockPlacer.getLastConfirmedPos();
+        if (currentTargets.isEmpty() || !hasWebs) {
+            if (!blockPlacer.isDone()) state = State.CONFIRMING;
+            else if ((confirmed != null && (confirmed.equals(feet) || confirmed.equals(feet.above()))
+                    && mc.level.getBlockState(confirmed).is(Blocks.COBWEB))
+                    || mc.level.getBlockState(feet).is(Blocks.COBWEB)) state = State.COMPLETE;
+            else state = hasWebs ? State.SEEKING : State.NO_WEBS;
+        } else {
+            state = blockPlacer.getCurrentPlacementPos() == null ? State.PLANNING : State.PLACING;
         }
         TargetManager.publish(this, target, TargetManager.Source.MODULE, 150,
                 state.name().toLowerCase(java.util.Locale.ROOT),
@@ -192,9 +165,6 @@ public final class AutoWeb extends Module implements WorldRenderContributions.Co
     private void suspend(State next) {
         state = next;
         currentTarget = null;
-        attemptedPlacement = false;
-        placementConfirmed = false;
-        requestedPositions.clear();
         currentTargets.clear();
         blockPlacer.clear();
         TargetManager.clear(this);
@@ -202,23 +172,31 @@ public final class AutoWeb extends Module implements WorldRenderContributions.Co
 
     public State currentState() { return state; }
 
-    private Player findTarget() {
-        TargetingUtil.TargetingSettings settings = new TargetingUtil.TargetingSettings(
-                enemyRange.get(), 180.0F, targetFilters, TargetingUtil.TargetPriority.DISTANCE);
-        List<LivingEntity> eligible = TargetingUtil.findTargets(mc, settings);
-        LivingEntity shared = TargetManager.getTarget(false);
-        if (shared instanceof Player player && eligible.contains(player)) return player;
-        return eligible.isEmpty() ? null : eligible.get(0) instanceof Player player ? player : null;
+    private boolean stillWanted(BlockPos pos) {
+        if (pos == null || !CombatPlacement.stillEligible(mc, currentTarget, enemyRange.get(), targetFilters)) return false;
+        BlockPos activePos = blockPlacer.getCurrentPlacementPos();
+        boolean validCell;
+        if (pos.equals(activePos)) {
+            validCell = CombatPlacement.isWebCellActiveForTarget(
+                    pos, currentTarget, predictTicks.get(), placeAtHead.get(), mc.player.getBoundingBox());
+        } else {
+            BlockPos feet = CombatPlacement.predictedFeet(currentTarget, predictTicks.get());
+            validCell = CombatPlacement.webCell(pos, feet, placeAtHead.get(), mc.player.getBoundingBox());
+        }
+        if (!validCell) return false;
+        // Cobwebs have no solid collision shape. Only the intended target may occupy the cell.
+        return mc.level.getEntities(currentTarget, new AABB(pos),
+                entity -> !entity.isRemoved() && !entity.isSpectator() && entity.isPickable()).isEmpty();
     }
 
     private PlacementSlot findPlacementSlot(BlockPos ignored) {
-        return PlacementSlot.find(mc.player, AutoWeb::isWeb);
+        return mc.player == null ? null : PlacementSlot.find(mc.player, AutoWeb::isWeb);
     }
 
     private PlacementConstraints placementConstraints() {
         return new PlacementConstraints(
                 range.get(), wallRange.get(), rotation.get(), MovementCorrection.SILENT,
-                true, 1, 0, 0, true, 0);
+                true, 1, 0, 0, true, 0, strictInteractions.get());
     }
 
     private static boolean isWeb(ItemStack stack) {

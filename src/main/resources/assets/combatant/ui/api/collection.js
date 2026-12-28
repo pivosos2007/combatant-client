@@ -15,6 +15,15 @@ const NAMESPACE = "@collection:";
 const MAX_BIGINT_EXCLUSIVE = 1n << 4096n;
 const MIN_BIGINT_INCLUSIVE = -MAX_BIGINT_EXCLUSIVE;
 
+function hasAnyOwnKey(value) {
+  for (const key in value) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) return true;
+  }
+  return false;
+}
+
+const DEFINITION_FIELD_SETS = new WeakMap();
+
 function segment(value, label) {
   if (typeof value !== "string" || !value.trim()) {
     throw new TypeError(label + " must be a nonblank string.");
@@ -156,8 +165,15 @@ function definitionFields(value, fields, label) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError(label + " must be an object.");
   }
-  for (const key of Object.keys(value)) {
-    if (!fields.includes(key)) throw new TypeError("Unknown " + label + " field: " + key);
+  let allowed = DEFINITION_FIELD_SETS.get(fields);
+  if (allowed === undefined) {
+    allowed = new Set(fields);
+    DEFINITION_FIELD_SETS.set(fields, allowed);
+  }
+  for (const key in value) {
+    if (Object.prototype.hasOwnProperty.call(value, key) && !allowed.has(key)) {
+      throw new TypeError("Unknown " + label + " field: " + key);
+    }
   }
 }
 
@@ -223,8 +239,8 @@ function compileTableColumns(columns, columnGap) {
     const cells = new Array(tracks.length);
     for (let i = 0; i < tracks.length; i++) {
       const track = tracks[i];
-      const { cell, header: renderHeader } = track;
-      const content = header ? renderHeader?.(context) : cell(item, key, context);
+      const renderHeader = track.header;
+      const content = header ? (renderHeader === undefined ? undefined : renderHeader(context)) : track.cell(item, key, context);
       cells[i] = ui.column({ key: track.key, style: plan.styles[i], interactive: false,
         pointerEvents: "none", children: content });
     }
@@ -257,7 +273,7 @@ function defineTable(id, keyOf, columns, options = EMPTY_TABLE_OPTIONS) {
     justifyContent: "start", gap: rowGap });
   const rows = defineKeyed(type, keyOf, (item, key, context) => renderRow(item, key, context, false));
   return ui.component(type, {}, (props, scope) => {
-    if (scope.children.length || Object.keys(scope.slots).length) {
+    if (scope.children.length || hasAnyOwnKey(scope.slots)) {
       throw new TypeError("Table content is defined by its columns, not children or slots.");
     }
     const header = hasHeader ? renderRow(undefined, undefined, props.context, true) : null;
@@ -283,7 +299,8 @@ function defineTree(id, keyOf, definition) {
   const type = NAMESPACE + "tree:" + segment(id, "Tree ID");
   definitionFields(definition, TREE_FIELDS, "tree definition");
   const { hasChildren, childrenOf, render } = definition;
-  if ([keyOf, hasChildren, childrenOf, render].some(fn => typeof fn !== "function")) {
+  if (typeof keyOf !== "function" || typeof hasChildren !== "function" ||
+      typeof childrenOf !== "function" || typeof render !== "function") {
     throw new TypeError("Tree requires key, hasChildren, childrenOf and render functions.");
   }
   const view = ui.component(type + ":item", {}, props =>
@@ -304,7 +321,7 @@ function defineTree(id, keyOf, definition) {
   }
 
   return ui.component(type, {}, (props, scope) => {
-    if (scope.children.length || Object.keys(scope.slots).length) {
+    if (scope.children.length || hasAnyOwnKey(scope.slots)) {
       throw new TypeError("Tree content comes from its data and render functions, not children or slots.");
     }
     const expanded = readKeySet(props.expanded, "expanded tree keys");
@@ -345,14 +362,16 @@ function defineVirtual(id, axis, keyOf, render) {
 // Application-owned row content remains behind its existing component guards.
 const VIRTUAL_NODE_FIELDS = new Set(['type', 'key', 'class', 'style', 'props', 'events', 'meta', 'children']);
 function requireVirtualRoot(node, interactive, pointerEvents) {
-  for (const key of Object.keys(node)) {
-    if (!VIRTUAL_NODE_FIELDS.has(key)) throw new TypeError('Virtual roots must use normalized fields.');
+  for (const key in node) {
+    if (Object.prototype.hasOwnProperty.call(node, key) && !VIRTUAL_NODE_FIELDS.has(key)) {
+      throw new TypeError('Virtual roots must use normalized fields.');
+    }
   }
   const { disabled, stateValues } = node.props;
   if (node.props.interactive !== interactive || node.props.pointerEvents !== pointerEvents ||
       (disabled != null && disabled !== false) ||
       (stateValues != null && (typeof stateValues !== 'object' || Array.isArray(stateValues) ||
-        (Object.hasOwn(stateValues, 'disabled') && stateValues.disabled !== false))) || Object.keys(node.events).length) {
+        (Object.hasOwn(stateValues, 'disabled') && stateValues.disabled !== false))) || hasAnyOwnKey(node.events)) {
     throw new TypeError('Virtual modifiers must preserve viewport and row input policy.');
   }
 }
@@ -360,7 +379,8 @@ const VIRTUAL_LOCKED_STYLE_FIELDS = ["display", "flexDirection", "overflow", "cl
 function guardVirtualStyle(node, expected) {
   const locked = expected.locked;
   // Only the five fixed fields are checked on the compiled style fast path.
-  for (const name of VIRTUAL_LOCKED_STYLE_FIELDS) {
+  for (let i = 0; i < VIRTUAL_LOCKED_STYLE_FIELDS.length; i++) {
+    const name = VIRTUAL_LOCKED_STYLE_FIELDS[i];
     if (node.style[name] !== locked[name]) throw new TypeError('Conflicting virtual viewport style: ' + name);
   }
 }
@@ -391,7 +411,7 @@ function compileVirtual(id, axis, keyOf, render, fields, projectContext) {
   return ui.component(prefix + "owner", {}, (props, scope) => {
     definitionFields(props, fields, "virtual collection props");
     if (!scope.localKey.trim()) throw new TypeError("Virtual collection requires a stable nonblank owner key.");
-    if (scope.children.length || Object.keys(scope.slots).length || props.modifiers != null) {
+    if (scope.children.length || hasAnyOwnKey(scope.slots) || props.modifiers != null) {
       throw new TypeError("Virtual collection content and structural style cannot be replaced by slots, children or modifiers.");
     }
     const { items, scrollbar, wheelStep, smoothScroll } = props;
@@ -423,11 +443,12 @@ function compileVirtual(id, axis, keyOf, render, fields, projectContext) {
       rows[offset + 1] = key;
       rows[offset + 2] = captureOwnedChildren(row.children);
     }
-    const owner = ui.scroll({ key: scope.key, class: props.class, style: ui.style(props.style, locked),
-      interactive: true, pointerEvents: "auto", children,
-      ...(scrollbar === undefined ? {} : { scrollbar }),
-      ...(wheelStep === undefined ? {} : { wheelStep }),
-      ...(smoothScroll === undefined ? {} : { smoothScroll }) });
+    const ownerProps = { key: scope.key, class: props.class, style: ui.style(props.style, locked),
+      interactive: true, pointerEvents: "auto", children };
+    if (scrollbar !== undefined) ownerProps.scrollbar = scrollbar;
+    if (wheelStep !== undefined) ownerProps.wheelStep = wheelStep;
+    if (smoothScroll !== undefined) ownerProps.smoothScroll = smoothScroll;
+    const owner = ui.scroll(ownerProps);
     // Reject alias collisions in release too; the native owner contract must hold.
     const expected = { locked, rows };
     guardVirtualStyle(owner, expected);

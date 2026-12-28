@@ -181,7 +181,8 @@ final class VisorChatSuggestionPresenter {
             return;
         }
 
-        if (BetterChat.get().passwordPrivacy() && ChatPasswordHeuristics.sensitiveRange(text) != null) {
+        BetterChat settings = BetterChat.get();
+        if (settings != null && settings.passwordPrivacy() && ChatPasswordHeuristics.sensitiveRange(text) != null) {
             suggestDraggingScrollbar = false;
             resetSuggestionTracking();
             return;
@@ -285,7 +286,6 @@ final class VisorChatSuggestionPresenter {
         float suggestOffsetY = (1f - suggestEase) * 7f;
         float visualY = y + suggestOffsetY;
 
-        BetterChat settings = BetterChat.get();
         float blurAlpha = settings == null ? suggestEase : settings.blurOpacity() * suggestEase;
         paint.drawBlurredPanel(x, visualY, w, h, suggestEase, blurAlpha, true);
 

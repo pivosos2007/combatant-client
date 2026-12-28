@@ -117,7 +117,7 @@ public class HitSounds extends Module {
     }
 
     @SoundCatalog(namespace = "combatant", root = "sounds/hitsounds", idPrefix = "hitsounds")
-    private enum SoundType implements EnumValue.IdProvider, SoundKey {
+    enum SoundType implements EnumValue.IdProvider, SoundKey {
         @SoundAsset("bell.wav")
         BELL("bell"),
         @SoundAsset("bonk.wav")

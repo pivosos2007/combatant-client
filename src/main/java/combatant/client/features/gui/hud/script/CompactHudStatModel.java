@@ -17,6 +17,11 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiDynamicPatchBuf
  * Mutable frame snapshot for compact stat widgets such as FPS, TPS, ping, and game time.
  */
 public final class CompactHudStatModel {
+    /** Reserve space between independently positioned text runs even at small HUD scales. */
+    public static float valueUnitGap(float scale) {
+        return Math.max(3f, 4f * scale);
+    }
+
     private static final char[] HEX = "0123456789ABCDEF".toCharArray();
 
     private final String id;

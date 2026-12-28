@@ -22,11 +22,14 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.LongSupplier;
 
 public final class ConfigProfileStorage {
     public static final String EXTENSION = ".cbcfg";
+    private static final long REFRESH_INTERVAL_MS = 1600L;
 
     private final Path rootOverride;
+    private final LongSupplier clock;
     private final ConfigProfileBinaryCodec codec = new ConfigProfileBinaryCodec();
     private final Map<ConfigProfileType, List<ConfigProfileMeta>> cached = new EnumMap<>(ConfigProfileType.class);
     private final Map<ConfigProfileType, Long> refreshedAt = new EnumMap<>(ConfigProfileType.class);
@@ -37,12 +40,18 @@ public final class ConfigProfileStorage {
     }
 
     ConfigProfileStorage(Path rootOverride) {
+        this(rootOverride, System::currentTimeMillis);
+    }
+
+    ConfigProfileStorage(Path rootOverride, LongSupplier clock) {
         this.rootOverride = rootOverride;
+        this.clock = clock != null ? clock : System::currentTimeMillis;
     }
 
     public synchronized void invalidate() {
         cached.clear();
         refreshedAt.clear();
+        lastLooseScanMs = 0L;
     }
 
     public static String sanitizeFileName(String name) {
@@ -99,13 +108,18 @@ public final class ConfigProfileStorage {
     }
 
     public synchronized List<ConfigProfileMeta> list(ConfigProfileType type) {
-        long now = System.currentTimeMillis();
-        if (lastLooseScanMs == 0L) {
-            normalizeLooseProfiles();
+        long now = clock.getAsLong();
+        if (lastLooseScanMs == 0L || now - lastLooseScanMs >= REFRESH_INTERVAL_MS) {
+            boolean movedLoose = normalizeLooseProfiles();
             lastLooseScanMs = now;
+            if (movedLoose) {
+                // A newly normalized profile must be visible on this very call, not after cache expiry.
+                cached.clear();
+                refreshedAt.clear();
+            }
         }
         List<ConfigProfileMeta> existing = cached.get(type);
-        if (existing != null && now - refreshedAt.getOrDefault(type, 0L) < 1600L) return existing;
+        if (existing != null && now - refreshedAt.getOrDefault(type, 0L) < REFRESH_INTERVAL_MS) return existing;
         List<ConfigProfileMeta> out = new ArrayList<>();
         Path dir = directory(type);
         if (!Files.isDirectory(dir)) {
@@ -114,13 +128,16 @@ public final class ConfigProfileStorage {
             return List.of();
         }
         try (var stream = Files.list(dir)) {
-            stream.filter(path -> Files.isRegularFile(path) && path.getFileName().toString().endsWith(EXTENSION))
+            stream.filter(Files::isRegularFile)
+                    .map(ConfigProfileStorage::primaryPath)
+                    .filter(path -> path.getFileName().toString().endsWith(EXTENSION))
+                    .distinct()
                     .forEach(path -> {
                         try {
-                            AtomicFileStore.ReadResult read = AtomicFileStore.readRecovering(path, this::validProfileBytes);
-                            if (!read.found()) return;
-                            ConfigProfileMeta meta = codec.readMeta(read.bytes());
-                            out.add(meta);
+                            // Listing validates only the container (header, payload bounds, CRC) so
+                            // metadata refreshes do not inflate and parse every stored profile payload.
+                            ConfigProfileMeta meta = readValidated(path, codec::readMeta);
+                            if (meta != null) out.add(meta);
                         } catch (Exception e) {
                             DebugLog.error("Failed to read profile meta %s", e, path.toAbsolutePath());
                         }
@@ -164,9 +181,10 @@ public final class ConfigProfileStorage {
 
     public ConfigProfileSnapshot read(ConfigProfileType type, String idOrName) throws IOException {
         Path path = file(type, idOrName);
-        AtomicFileStore.ReadResult result = AtomicFileStore.readRecovering(path, this::validProfileBytes);
-        if (!result.found()) throw new IOException("profile or valid backup not found: " + path);
-        return codec.read(result.bytes());
+        // Loading keeps full payload validation so malformed payloads still recover from .bak.
+        ConfigProfileSnapshot snapshot = readValidated(path, codec::read);
+        if (snapshot == null) throw new IOException("profile or valid backup not found: " + path);
+        return snapshot;
     }
 
     public ConfigProfileSnapshot read(ConfigProfileMeta meta) throws IOException {
@@ -191,6 +209,35 @@ public final class ConfigProfileStorage {
                 meta.updatedAt(), meta.version(), meta.combatantVersion());
     }
 
+    @FunctionalInterface
+    private interface Decoder<T> {
+        T decode(byte[] bytes) throws IOException;
+    }
+
+    /** Keep validation local to this read. Backup restoration can validate another file before returning. */
+    private static <T> T readValidated(Path path, Decoder<T> decoder) throws IOException {
+        class Reader implements AtomicFileStore.Validator {
+            byte[] validated;
+            T decoded;
+
+            @Override
+            public boolean isValid(byte[] bytes) {
+                try {
+                    decoded = decoder.decode(bytes);
+                    validated = bytes;
+                    return true;
+                } catch (IOException | RuntimeException invalid) {
+                    return false;
+                }
+            }
+        }
+        Reader reader = new Reader();
+        AtomicFileStore.ReadResult result = AtomicFileStore.readRecovering(path, reader);
+        if (!result.found()) return null;
+        return result.bytes() == reader.validated ? reader.decoded : decoder.decode(result.bytes());
+    }
+
+    /** Full decode validation used when rotating backups. */
     private boolean validProfileBytes(byte[] bytes) {
         try {
             codec.read(bytes);
@@ -226,21 +273,45 @@ public final class ConfigProfileStorage {
 
     public synchronized ConfigProfileSnapshot rename(ConfigProfileType type, String idOrName, String newName) throws IOException {
         if (newName == null || newName.isBlank()) throw new IllegalArgumentException("profile name is blank");
-        ConfigProfileSnapshot old = read(type, idOrName);
+        String oldId = sanitizeFileName(idOrName);
+        ConfigProfileSnapshot old = read(type, oldId);
         ConfigProfileMeta oldMeta = old.meta();
         ConfigProfileMeta newMeta = oldMeta.withName(newName.trim(), System.currentTimeMillis());
-        Path oldPath = file(type, oldMeta.getId());
+        Path oldPath = file(type, oldId);
         Path newPath = file(type, newMeta.getId());
-        if (!oldMeta.getId().equals(newMeta.getId()) && Files.exists(newPath)) {
+        if (!oldPath.equals(newPath) && profileFilesExist(newPath)) {
             throw new IOException("profile already exists: " + newMeta.name());
         }
         ConfigProfileSnapshot renamed = new ConfigProfileSnapshot(newMeta, old.entries());
         save(renamed);
         if (!oldPath.equals(newPath)) {
+            Path oldBackup = AtomicFileStore.backupOf(oldPath);
+            Path stagedOld = null;
+            boolean movedOld = false;
             try {
-                Files.deleteIfExists(AtomicFileStore.backupOf(oldPath));
-                Files.deleteIfExists(oldPath);
+                if (Files.exists(oldPath)) {
+                    stagedOld = Files.createTempFile(oldPath.getParent(), oldPath.getFileName().toString() + ".", ".rename-old.tmp");
+                    Files.move(oldPath, stagedOld, StandardCopyOption.REPLACE_EXISTING);
+                    movedOld = true;
+                }
+                Files.deleteIfExists(oldBackup);
+                if (stagedOld != null) {
+                    Files.deleteIfExists(stagedOld);
+                }
             } catch (IOException cleanupFailure) {
+                if (movedOld) {
+                    try {
+                        Files.move(stagedOld, oldPath, StandardCopyOption.REPLACE_EXISTING);
+                    } catch (IOException restoreFailure) {
+                        cleanupFailure.addSuppressed(restoreFailure);
+                    }
+                } else if (stagedOld != null) {
+                    try {
+                        Files.deleteIfExists(stagedOld);
+                    } catch (IOException tempCleanupFailure) {
+                        cleanupFailure.addSuppressed(tempCleanupFailure);
+                    }
+                }
                 try {
                     Files.deleteIfExists(newPath);
                 } catch (IOException rollbackFailure) {
@@ -274,7 +345,17 @@ public final class ConfigProfileStorage {
     }
 
     public boolean exists(ConfigProfileType type, String idOrName) {
-        return Files.exists(file(type, idOrName));
+        return profileFilesExist(file(type, idOrName));
+    }
+
+    private static boolean profileFilesExist(Path path) {
+        return Files.exists(path) || Files.isRegularFile(AtomicFileStore.backupOf(path));
+    }
+
+    private static Path primaryPath(Path path) {
+        String name = path.getFileName().toString();
+        if (!name.endsWith(EXTENSION + AtomicFileStore.BACKUP_SUFFIX)) return path;
+        return path.resolveSibling(name.substring(0, name.length() - AtomicFileStore.BACKUP_SUFFIX.length()));
     }
 
     public Path file(ConfigProfileType type, String idOrName) {
@@ -283,8 +364,8 @@ public final class ConfigProfileStorage {
         return directory(type).resolve(id);
     }
 
-    private void normalizeLooseProfiles() {
-        if (!Files.isDirectory(root())) return;
+    private boolean normalizeLooseProfiles() {
+        if (!Files.isDirectory(root())) return false;
         List<Path> candidates = new ArrayList<>();
         try (var stream = Files.walk(root())) {
             stream.filter(Files::isRegularFile)
@@ -292,23 +373,26 @@ public final class ConfigProfileStorage {
                     .forEach(candidates::add);
         } catch (IOException e) {
             DebugLog.error("Failed to scan loose config profiles %s", e, root().toAbsolutePath());
-            return;
+            return false;
         }
 
+        boolean movedAny = false;
         for (Path candidate : candidates) {
             try {
-                ConfigProfileMeta meta = codec.read(Files.readAllBytes(candidate)).meta();
+                // Header/CRC metadata is enough to locate the destination; payload decoding is deferred to load.
+                ConfigProfileMeta meta = codec.readMeta(Files.readAllBytes(candidate));
                 Path dest = file(meta.type(), meta.getId());
                 Path candidateAbs = candidate.toAbsolutePath().normalize();
                 Path destAbs = dest.toAbsolutePath().normalize();
                 if (candidateAbs.equals(destAbs)) continue;
-                if (Files.exists(dest)) {
+                if (profileFilesExist(dest)) {
                     DebugLog.warn("Skipping loose config profile %s; target already exists at %s", candidateAbs, destAbs);
                     continue;
                 }
                 Files.createDirectories(dest.getParent());
                 try {
                     Files.move(candidate, dest);
+                    movedAny = true;
                     DebugLog.config("Moved config profile %s -> %s", candidateAbs, destAbs);
                 } catch (FileAlreadyExistsException exists) {
                     DebugLog.warn("Skipping loose config profile %s; target already exists at %s", candidateAbs, destAbs);
@@ -317,6 +401,7 @@ public final class ConfigProfileStorage {
                 DebugLog.error("Failed to normalize config profile %s", e, candidate.toAbsolutePath());
             }
         }
+        return movedAny;
     }
 
     public record ImportResult(ConfigProfileMeta meta, Path path) {

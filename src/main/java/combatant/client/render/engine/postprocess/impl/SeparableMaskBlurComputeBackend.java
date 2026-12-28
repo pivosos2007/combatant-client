@@ -30,6 +30,12 @@ public final class SeparableMaskBlurComputeBackend implements AutoCloseable {
             new ShaderResourceSlot(3, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_ONLY)
     ));
 
+    private static final RhiResourceBarrier PRE_BLUR_BARRIER = new RhiResourceBarrier(
+            RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.READ_WRITE,
+            RhiResourceBarrier.Stage.COMPUTE, RhiResourceBarrier.Access.READ_WRITE,
+            List.of(), List.of());
+
+    private final Std430Writer paramsWriter = new Std430Writer(PARAMS_LAYOUT, 1);
     private final Scratch glow = new Scratch();
     private final Scratch outline = new Scratch();
     private CombatantRhi owner;
@@ -47,10 +53,7 @@ public final class SeparableMaskBlurComputeBackend implements AutoCloseable {
             ensureOwner(rhi);
             Scratch scratch = plan.outline() ? outline : glow;
             scratch.ensureImages(owner, plan.width(), plan.height());
-            owner.advancedShaders().barrier(new RhiResourceBarrier(
-                    RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.READ_WRITE,
-                    RhiResourceBarrier.Stage.COMPUTE, RhiResourceBarrier.Access.READ_WRITE,
-                    List.of(), List.of()));
+            owner.advancedShaders().barrier(PRE_BLUR_BARRIER);
 
             GpuTextureView current = source;
             for (int i = 0; i < plan.passes().size(); i++) {
@@ -79,10 +82,10 @@ public final class SeparableMaskBlurComputeBackend implements AutoCloseable {
     private void dispatch(GpuTextureView source, GpuSampler sampler, RhiStorageImage destination,
                           RhiStorageBuffer paramsBuffer, MaskBlurPlan plan, MaskBlurPlan.Pass pass) {
         MaskBlurPlan.Stage stage = pass.stage();
-        Std430Writer writer = new Std430Writer(PARAMS_LAYOUT, 1)
+        Std430Writer writer = paramsWriter
                 .putVec4(0, "texelRadius", 1.0f / plan.width(), 1.0f / plan.height(), pass.radius(), 0.0f)
                 .putVec4(0, "direction", stage.dx(), stage.dy(), stage.shaderId(), 0.0f);
-        paramsBuffer.upload(writer.buffer(), 0L);
+        paramsBuffer.upload(writer.readView(), 0L);
         owner.advancedShaders().dispatch(new ComputeDispatchCommand(
                 "Combatant Mask Blur " + stage.name(), pipeline(), groups(plan.width()), groups(plan.height()), 1,
                 List.of(new StorageBinding(3, paramsBuffer, 0L, writer.byteSize(), StorageAccess.READ_ONLY)),

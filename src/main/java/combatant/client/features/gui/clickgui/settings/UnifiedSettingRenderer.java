@@ -9,7 +9,12 @@ package combatant.client.features.gui.clickgui.settings;
 
 import combatant.client.config.values.PickerMode;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.function.ToDoubleFunction;
 import combatant.client.render.engine.text.Fonts;
 import combatant.client.config.values.BindMode;
 import combatant.client.config.values.ColorValue;
@@ -18,6 +23,7 @@ import combatant.client.config.values.PrecisionNumberValue;
 import combatant.client.config.values.Selection;
 import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.clickgui.sound.GuiSound;
+import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.runtime.animation.easing.Easing;
 import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.util.FastFps;
@@ -42,6 +48,37 @@ enum UnifiedSettingRenderer {
     private static final float BIND_MARQUEE_SPEED = 22f;
     private static final float BIND_MARQUEE_GAP = 14f;
     private static final float BIND_MARQUEE_PAUSE_SEC = 0.8f;
+    private static final char[] HEX_DIGITS = "0123456789ABCDEF".toCharArray();
+    private static final int HEX_CACHE_MASK = 63;
+    private static final int[] HEX_CACHE_KEYS = new int[HEX_CACHE_MASK + 1];
+    private static final boolean[] HEX_CACHE_ALPHA = new boolean[HEX_CACHE_MASK + 1];
+    private static final String[] HEX_CACHE_VALUES = new String[HEX_CACHE_MASK + 1];
+
+    /** Direct hex formatter matching String.format("#%08X"/"#%06X" or unprefixed) without Formatter overhead. */
+    static String formatHex(int argb, boolean includeAlpha, boolean withHash) {
+        int digits = includeAlpha ? 8 : 6;
+        int offset = withHash ? 1 : 0;
+        char[] out = new char[digits + offset];
+        if (withHash) out[0] = '#';
+        for (int i = 0; i < digits; i++) {
+            out[offset + digits - 1 - i] = HEX_DIGITS[(argb >>> (i * 4)) & 0xF];
+        }
+        return new String(out);
+    }
+
+    private static String cachedRowHex(int argb, boolean includeAlpha) {
+        int key = includeAlpha ? argb : (argb & 0x00FFFFFF);
+        int slot = ((key ^ (key >>> 16)) + (includeAlpha ? 17 : 0)) & HEX_CACHE_MASK;
+        String cached = HEX_CACHE_VALUES[slot];
+        if (cached != null && HEX_CACHE_KEYS[slot] == key && HEX_CACHE_ALPHA[slot] == includeAlpha) {
+            return cached;
+        }
+        String formatted = formatHex(key, includeAlpha, true);
+        HEX_CACHE_KEYS[slot] = key;
+        HEX_CACHE_ALPHA[slot] = includeAlpha;
+        HEX_CACHE_VALUES[slot] = formatted;
+        return formatted;
+    }
 
     private static float m(float settings, float modules) {
         return UnifiedSettingsSkin.metric(settings, modules);
@@ -61,6 +98,28 @@ enum UnifiedSettingRenderer {
 
     private static SettingOverlayHost overlayHost() {
         return SettingRenderContext.overlayHost();
+    }
+
+    /** Reads without boxing a 0f default and only writes when the animation value actually changes. */
+    private static float lerpAnim(Map<String, Float> anims, String key, float target, float amount) {
+        Float previous = anims.get(key);
+        float current = previous == null ? 0f : previous;
+        float next = ScalarInterpolation.lerpClampedNativePrecision(current, target, amount);
+        if (previous == null || Float.floatToRawIntBits(previous) != Float.floatToRawIntBits(next)) {
+            anims.put(key, next);
+        }
+        return next;
+    }
+
+    /** Reads without boxing a 0f default and only writes when the animation value actually changes. */
+    private static float stepAnim(Map<String, Float> anims, String key, float target, float dt, float rate) {
+        Float previous = anims.get(key);
+        float current = previous == null ? 0f : previous;
+        float next = ScalarInterpolation.stepByRateIeee(current, target, dt, rate);
+        if (previous == null || Float.floatToRawIntBits(previous) != Float.floatToRawIntBits(next)) {
+            anims.put(key, next);
+        }
+        return next;
     }
 
     private static final java.util.Map<Setting, LabelMarquee> LABEL_MARQUEES =
@@ -333,7 +392,7 @@ enum UnifiedSettingRenderer {
 
         float target = max == min ? 0f : (float) ((val - min) / (max - min));
         target = UnifiedSettingsSkin.clamp01(target);
-        ui.anim = ScalarInterpolation.lerpClampedNativePrecision(ui.anim, target, 0.40f);
+        ui.anim = ScalarInterpolation.stepByRateIeee(ui.anim, target, ScalarInterpolation.clampIeee(dt, 0f, 0.1f), 30.6f);
         boolean trackHover = UnifiedSettingsSkin.inside(mx, my, trackX, trackY - m(6f, 2f), trackW, trackH + m(12f, 4f));
         if ((trackHover && !ui.editing) || ui.dragging) {
             SystemCursor.set(SystemCursor.CursorType.RESIZE_HORIZONTAL);
@@ -691,10 +750,11 @@ enum UnifiedSettingRenderer {
         float valueTextY = y + UnifiedSettingsSkin.modernMetric(1.1f, 1f);
         float textPad = UnifiedSettingsSkin.modernMetric(5.5f, 5f);
         float drawX = valueX + valueW - textPad - drawW;
+        float caretOffset = 0f;
         if (ui.editing) {
+            int editCursor = ui.editBuffer == null ? 0 : Math.max(0, Math.min(ui.editCursor, ui.editBuffer.length()));
             float innerW = Math.max(1f, valueW - textPad * 2f);
-            int cursor = Math.max(0, Math.min(ui.editCursor, ui.editBuffer.length()));
-            float caretOffset = UnifiedSettingsSkin.textWidth(font, ui.editBuffer.substring(0, cursor), valueSize);
+            caretOffset = ui.editBuffer == null ? 0f : UnifiedSettingsSkin.textWidth(font, ui.editBuffer.substring(0, editCursor), valueSize);
             float fullTextW = UnifiedSettingsSkin.textWidth(font, ui.editBuffer, valueSize);
             float caretReserve = UnifiedSettingsSkin.modernMetric(2.75f, 2.5f);
             float maxScroll = Math.max(0f, fullTextW - innerW + caretReserve);
@@ -722,8 +782,7 @@ enum UnifiedSettingRenderer {
         LayoutRender2D.drawText(font, drawValue, drawX, valueTextY, valueSize,
                 UnifiedSettingsSkin.withAlpha(valueColor, ui.editing ? Math.max(0.02f, ui.editAnim) : 1f), false);
         if (ui.editing && ui.editAnim > 0.65f && ((int) (ui.cursorBlink * 2f) & 1) == 0) {
-            int cursor = Math.max(0, Math.min(ui.editCursor, ui.editBuffer.length()));
-            float cx = drawX + UnifiedSettingsSkin.textWidth(font, ui.editBuffer.substring(0, cursor), valueSize);
+            float cx = drawX + caretOffset;
             GuiTextCaret.draw(cx, valueTextY, font, valueSize, UnifiedSettingsSkin.modernTextBright());
         }
         if (valueClip) ScissorFunction.pop();
@@ -1000,13 +1059,13 @@ enum UnifiedSettingRenderer {
                 UnifiedSettingsSkin.TEXT_PRIMARY, mx, my, x, y, w);
         renderOptionContainer(x + m(5f, 5f), y + m(24f, 9.7f), ui.selectW, optionContainerHeightMode(ui), false);
 
+        String selectedId = setting.selectedId();
         for (ModeSetting.OptionLayout opt : ui.optionLayouts) {
             float ox = x + opt.x();
             float oy = y + opt.y();
-            boolean active = opt.getId().equals(setting.selectedId());
+            boolean active = opt.getId().equals(selectedId);
             boolean hover = UnifiedSettingsSkin.inside(mx, my, ox - m(2f, 2f), oy - m(1f, 1f), opt.w() + m(4f, 4f), m(16f, 8f));
-            float hoverAnim = ScalarInterpolation.lerpClampedNativePrecision(ui.hoverAnims.getOrDefault(opt.getId(), 0f), hover ? 1f : 0f, 0.20f);
-            ui.hoverAnims.put(opt.getId(), hoverAnim);
+            float hoverAnim = lerpAnim(ui.hoverAnims, opt.getId(), hover ? 1f : 0f, 0.20f);
             int color = active ? UnifiedSettingsSkin.ACCENT : UnifiedSettingsSkin.mix(UnifiedSettingsSkin.TEXT_MUTED, UnifiedSettingsSkin.TEXT_PRIMARY, hoverAnim * 0.50f);
             LayoutRender2D.drawText(font, opt.label(), ox, oy, size, color, false);
         }
@@ -1053,8 +1112,7 @@ enum UnifiedSettingRenderer {
         SettingOverlayHost host = overlayHost();
         boolean open = host != null && host.isActive(setting);
         float dt = FastFps.frameTiming().frameDeltaSeconds();
-        float hoverAnim = ScalarInterpolation.stepByRateIeee(ui.hoverAnims.getOrDefault("__control", 0f), hover ? 1f : 0f, dt, 13f);
-        ui.hoverAnims.put("__control", hoverAnim);
+        float hoverAnim = stepAnim(ui.hoverAnims, "__control", hover ? 1f : 0f, dt, 13f);
         ui.openAnim = ScalarInterpolation.stepByRateIeee(ui.openAnim, open ? 1f : 0f, dt, 15f);
         ui.baseX = x; ui.baseY = y; ui.baseW = w;
         ui.selectX = cx; ui.selectY = cy; ui.selectW = controlW; ui.selectH = controlH;
@@ -1085,10 +1143,7 @@ enum UnifiedSettingRenderer {
         float actionX = cx + controlW - actionW;
         float actionInset = UnifiedSettingsSkin.modernMetric(3.3f, 3f);
         boolean actionHover = UnifiedSettingsSkin.inside(mx, my, actionX, cy, actionW, controlH);
-        float actionHoverAnim = ScalarInterpolation.stepByRateIeee(
-                ui.hoverAnims.getOrDefault("__action", 0f),
-                actionHover ? 1f : 0f, dt, actionHover ? 18f : 15f);
-        ui.hoverAnims.put("__action", actionHoverAnim);
+        float actionHoverAnim = stepAnim(ui.hoverAnims, "__action", actionHover ? 1f : 0f, dt, actionHover ? 18f : 15f);
         float actionResponse = Math.max(actionHoverAnim, ui.openAnim);
         float actionFade = Easing.SMOOTHSTEP.applyClampedIeee(UnifiedSettingsSkin.clamp01(actionResponse));
         if (actionFade > 0.001f) {
@@ -1132,19 +1187,21 @@ enum UnifiedSettingRenderer {
     private static void layoutMode(ModeSetting setting) {
         ModeSetting.UiState ui = setting.ui();
         float width = ui.baseW > 0f ? ui.baseW : m(160f, 115f);
-        List<Selection.Option<?>> options = setting.visibleOptions();
-        List<String> ids = options.stream().map(Selection.Option::id).toList();
-        int count = ids.size();
         long fontGeneration = Fonts.generation();
-        if (Float.isFinite(ui.lastLayoutW) && Math.abs(ui.lastLayoutW - width) <= 0.5f
-                && ui.layoutFontGeneration == fontGeneration && ui.layoutOptionIds.equals(ids)
-                && ui.layoutLanguageGeneration == SettingI18n.languageGeneration()) return;
+        long languageGeneration = SettingI18n.languageGeneration();
+        List<? extends Selection.Option<?>> options = setting.selection().options();
+        if (modeLayoutCacheValid(ui, width, fontGeneration, languageGeneration, options)) return;
         ui.optionLayouts.clear();
+        List<String> ids = new ArrayList<>();
         TextRenderer font = UnifiedSettingsSkin.fontMedium();
         float size = m(17f, 6.5f);
         float maxW = Math.max(1f, width - m(10f, 10f));
         float offsetX = 0f, offsetY = 0f, maxRowW = 0f;
-        for (String id : ids) {
+        for (int i = 0; i < options.size(); i++) {
+            Selection.Option<?> option = options.get(i);
+            if (!option.visible()) continue;
+            String id = option.id();
+            ids.add(id);
             String label = setting.getOptionDisplayName(id);
             float tw = UnifiedSettingsSkin.textWidth(font, label, size) + m(2f, 2f);
             if (offsetX + tw >= maxW && offsetX > 0f) {
@@ -1159,10 +1216,27 @@ enum UnifiedSettingRenderer {
         ui.selectW = Math.max(0f, maxRowW + m(2f, 2f));
         ui.cachedHeight = m(45f, 22f) + offsetY;
         ui.lastLayoutW = width;
-        ui.layoutOptionCount = count;
+        ui.layoutOptionCount = ids.size();
         ui.layoutOptionIds = List.copyOf(ids);
         ui.layoutFontGeneration = fontGeneration;
-        ui.layoutLanguageGeneration = SettingI18n.languageGeneration();
+        ui.layoutLanguageGeneration = languageGeneration;
+    }
+
+    /** Compares cached visible option ids in place so cache hits do not allocate a visible list or id copy. */
+    static boolean modeLayoutCacheValid(ModeSetting.UiState ui, float width, long fontGeneration,
+                                        long languageGeneration, List<? extends Selection.Option<?>> options) {
+        if (!Float.isFinite(ui.lastLayoutW) || Math.abs(ui.lastLayoutW - width) > 0.5f
+                || ui.layoutFontGeneration != fontGeneration
+                || ui.layoutLanguageGeneration != languageGeneration) return false;
+        List<String> cached = ui.layoutOptionIds;
+        int index = 0;
+        for (int i = 0; i < options.size(); i++) {
+            Selection.Option<?> option = options.get(i);
+            if (!option.visible()) continue;
+            if (index >= cached.size() || !cached.get(index).equals(option.id())) return false;
+            index++;
+        }
+        return index == cached.size();
     }
 
     static void render(GroupSetting setting, float x, float y, float w, float mx, float my) {
@@ -1190,10 +1264,8 @@ enum UnifiedSettingRenderer {
             float oy = y + opt.y();
             boolean active = opt.option().selected();
             boolean hover = UnifiedSettingsSkin.inside(mx, my, ox - m(2f, 2f), oy - m(1f, 1f), opt.w() + m(4f, 4f), m(16f, 8f));
-            float hoverAnim = ScalarInterpolation.lerpClampedNativePrecision(ui.hoverAnims.getOrDefault(opt.getId(), 0f), hover ? 1f : 0f, 0.20f);
-            float activeAnim = ScalarInterpolation.lerpClampedNativePrecision(ui.selectAnims.getOrDefault(opt.getId(), active ? 1f : 0f), active ? 1f : 0f, 0.22f);
-            ui.hoverAnims.put(opt.getId(), hoverAnim);
-            ui.selectAnims.put(opt.getId(), activeAnim);
+            float hoverAnim = lerpAnim(ui.hoverAnims, opt.getId(), hover ? 1f : 0f, 0.20f);
+            float activeAnim = lerpAnim(ui.selectAnims, opt.getId(), active ? 1f : 0f, 0.22f);
             float indicator = m(6f, 4.5f);
             float indicatorX = ox;
             float indicatorY = oy + (m(16f, 8f) - indicator) * 0.5f - m(1f, 0.4f);
@@ -1246,8 +1318,7 @@ enum UnifiedSettingRenderer {
         SettingOverlayHost host = overlayHost();
         boolean open = host != null && host.isActive(setting);
         float dt = FastFps.frameTiming().frameDeltaSeconds();
-        float hoverAnim = ScalarInterpolation.stepByRateIeee(ui.hoverAnims.getOrDefault("__control", 0f), hover ? 1f : 0f, dt, 13f);
-        ui.hoverAnims.put("__control", hoverAnim);
+        float hoverAnim = stepAnim(ui.hoverAnims, "__control", hover ? 1f : 0f, dt, 13f);
         ui.openAnim = ScalarInterpolation.stepByRateIeee(ui.openAnim, open ? 1f : 0f, dt, 15f);
         ui.baseX = x;
         ui.baseY = y;
@@ -1287,10 +1358,7 @@ enum UnifiedSettingRenderer {
         float actionX = cx + controlW - actionW;
         float actionInset = UnifiedSettingsSkin.modernMetric(3.3f, 3f);
         boolean actionHover = UnifiedSettingsSkin.inside(mx, my, actionX, cy, actionW, controlH);
-        float actionHoverAnim = ScalarInterpolation.stepByRateIeee(
-                ui.hoverAnims.getOrDefault("__action", 0f),
-                actionHover ? 1f : 0f, dt, actionHover ? 18f : 15f);
-        ui.hoverAnims.put("__action", actionHoverAnim);
+        float actionHoverAnim = stepAnim(ui.hoverAnims, "__action", actionHover ? 1f : 0f, dt, actionHover ? 18f : 15f);
         float actionResponse = Math.max(actionHoverAnim, ui.openAnim);
         float actionFade = Easing.SMOOTHSTEP.applyClampedIeee(UnifiedSettingsSkin.clamp01(actionResponse));
         if (actionFade > 0.001f) {
@@ -1329,7 +1397,7 @@ enum UnifiedSettingRenderer {
         String summary = groupSummary(setting, font, size, textMax);
         float ty = cy + (controlH - UnifiedSettingsSkin.textHeight(font, size)) * 0.5f;
         LayoutRender2D.drawText(font, summary, textX, ty, size,
-                summary.equals("None") ? UnifiedSettingsSkin.TEXT_MUTED : UnifiedSettingsSkin.TEXT_PRIMARY, false);
+                selectedCount > 0 ? UnifiedSettingsSkin.TEXT_PRIMARY : UnifiedSettingsSkin.TEXT_MUTED, false);
 
         float arrow = UnifiedSettingsSkin.modernMetric(13.2f, 12f);
         float arrowX = actionX + (actionW - arrow) * 0.5f;
@@ -1347,16 +1415,102 @@ enum UnifiedSettingRenderer {
                 UnifiedSettingsSkin.withAlpha(arrowColor, arrowT));
     }
 
-    private static String groupSummary(GroupSetting setting, TextRenderer font, float size, float maxW) {
-        java.util.List<String> selected = new java.util.ArrayList<>();
-        for (var option : setting.visibleOptions()) {
+    private static final Map<GroupSetting, GroupSummaryCache> GROUP_SUMMARIES =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
+    private static final class GroupSummaryCache {
+        private boolean valid;
+        private long selectedBits;
+        private int visibleCount;
+        private long languageGeneration;
+        private long fontGeneration;
+        private TextRenderer font;
+        private int sizeBits;
+        private int maxWBits;
+        private String summary;
+
+        private boolean matches(long selectedBits, int visibleCount, long languageGeneration,
+                                long fontGeneration, TextRenderer font, int sizeBits, int maxWBits) {
+            return valid
+                    && this.selectedBits == selectedBits
+                    && this.visibleCount == visibleCount
+                    && this.languageGeneration == languageGeneration
+                    && this.fontGeneration == fontGeneration
+                    && this.font == font
+                    && this.sizeBits == sizeBits
+                    && this.maxWBits == maxWBits;
+        }
+
+        private void store(long selectedBits, int visibleCount, long languageGeneration,
+                           long fontGeneration, TextRenderer font, int sizeBits, int maxWBits,
+                           String summary) {
+            this.selectedBits = selectedBits;
+            this.visibleCount = visibleCount;
+            this.languageGeneration = languageGeneration;
+            this.fontGeneration = fontGeneration;
+            this.font = font;
+            this.sizeBits = sizeBits;
+            this.maxWBits = maxWBits;
+            this.summary = summary;
+            this.valid = true;
+        }
+    }
+
+    static String groupSummary(GroupSetting setting, TextRenderer font, float size, float maxW) {
+        List<combatant.client.config.values.OptionGroupValue.OptionHandle> visible = setting.visibleOptions();
+        int visibleCount = visible.size();
+        long languageGeneration = SettingI18n.languageGeneration();
+        long fontGeneration = Fonts.generation();
+        int sizeBits = Float.floatToIntBits(size);
+        int maxWBits = Float.floatToIntBits(maxW);
+        boolean cacheable = visibleCount <= Long.SIZE;
+        int selectedCount = 0;
+        long selectedBits = 0L;
+        if (cacheable) {
+            for (int i = 0; i < visibleCount; i++) {
+                if (visible.get(i).selected()) {
+                    selectedBits |= 1L << i;
+                    selectedCount++;
+                }
+            }
+            synchronized (GROUP_SUMMARIES) {
+                GroupSummaryCache cached = GROUP_SUMMARIES.get(setting);
+                if (cached != null && cached.matches(selectedBits, visibleCount, languageGeneration,
+                        fontGeneration, font, sizeBits, maxWBits)) {
+                    return cached.summary;
+                }
+            }
+        }
+        List<String> selected = new ArrayList<>(Math.max(1, selectedCount));
+        for (int i = 0; i < visibleCount; i++) {
+            var option = visible.get(i);
             if (option.selected()) selected.add(setting.getOptionDisplayName(option.id()));
         }
-        if (selected.isEmpty()) return "None";
+        String computed = formatGroupSummary(selected,
+                () -> ClickGuiI18n.tr("clickgui.settings.group.none", "None"),
+                maxW, candidate -> UnifiedSettingsSkin.textWidth(font, candidate, size));
+        if (cacheable) {
+            synchronized (GROUP_SUMMARIES) {
+                GroupSummaryCache cached = GROUP_SUMMARIES.get(setting);
+                if (cached == null) {
+                    cached = new GroupSummaryCache();
+                    GROUP_SUMMARIES.put(setting, cached);
+                }
+                cached.store(selectedBits, visibleCount, languageGeneration, fontGeneration,
+                        font, sizeBits, maxWBits, computed);
+            }
+        }
+        return computed;
+    }
+
+    /** Preserves the exact localized-none/comma-join/"+N" ladder; extracted for headless parity tests. */
+    static String formatGroupSummary(List<String> selected, java.util.function.Supplier<String> noneLabel,
+                                     float maxW, ToDoubleFunction<String> width) {
+        if (selected.isEmpty()) return noneLabel.get();
         for (int count = selected.size(); count >= 1; count--) {
             String base = String.join(", ", selected.subList(0, count));
             String candidate = count < selected.size() ? base + " +" + (selected.size() - count) : base;
-            if (UnifiedSettingsSkin.textWidth(font, candidate, size) <= maxW) return candidate;
+            if ((float) width.applyAsDouble(candidate) <= maxW) return candidate;
         }
         return "+" + selected.size();
     }
@@ -2831,8 +2985,7 @@ enum UnifiedSettingRenderer {
         TextRenderer font = UnifiedSettingsSkin.fontSemibold();
         float textSize = UnifiedSettingsSkin.modernMetric(11.55f, 10.5f);
         int argb = value.getArgb();
-        String hex = String.format(value.supportsAlpha() ? "#%08X" : "#%06X",
-                value.supportsAlpha() ? argb : (argb & 0x00FFFFFF));
+        String hex = cachedRowHex(argb, value.supportsAlpha());
         float textX = previewX + preview + UnifiedSettingsSkin.modernMetric(8.8f, 8f);
         float rightReserve = UnifiedSettingsSkin.modernMetric(30.8f, 28f);
         float textMaxW = Math.max(1f, barX + barW - rightReserve - textX);
@@ -3398,9 +3551,7 @@ enum UnifiedSettingRenderer {
 
     private static String displayHex(ColorValue value, boolean hasAlpha) {
         int argb = value.isRainbow() ? parseFallbackHex(value.rainbowFallbackHex(), value.getArgb()) : value.getArgb();
-        if (hasAlpha)
-            return String.format("%02X%02X%02X%02X", (argb >>> 24) & 0xFF, (argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF);
-        return String.format("%02X%02X%02X", (argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF);
+        return formatHex(argb, hasAlpha, false);
     }
 
     private static int parseFallbackHex(String hex, int fallback) {
@@ -3631,9 +3782,7 @@ enum UnifiedSettingRenderer {
     }
 
     private static combatant.client.config.model.MutationResult applyColor(ColorValue value, int argb) {
-        if (value.supportsAlpha())
-            return value.set(String.format("#%02X%02X%02X%02X", (argb >>> 24) & 0xFF, (argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF));
-        else return value.set(String.format("#%02X%02X%02X", (argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF));
+        return value.set(formatHex(argb, value.supportsAlpha(), true));
     }
 
     private static void pasteColor(ColorSetting setting, ColorValue value) {

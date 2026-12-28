@@ -192,8 +192,9 @@ public final class ConfigProfileService {
      *         or the file operations fail
      */
     public ConfigProfileSnapshot rename(ConfigProfileType type, String idOrName, String newName) throws IOException {
-        ConfigProfileSnapshot renamed = storage.rename(type, idOrName, newName);
-        ConfigServerBindings.INSTANCE.renamed(type, ConfigProfileStorage.sanitizeFileName(idOrName), renamed.meta().getId());
+        String oldId = ConfigProfileStorage.sanitizeFileName(idOrName);
+        ConfigProfileSnapshot renamed = storage.rename(type, oldId, newName);
+        ConfigServerBindings.INSTANCE.renamed(type, oldId, renamed.meta().getId());
         return renamed;
     }
 

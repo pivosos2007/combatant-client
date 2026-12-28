@@ -48,7 +48,7 @@ public final class OffhandRefillSession {
     private final OffhandSwapper swapper;
     private final OffhandThreats threats;
     private final OffhandItems items;
-    private final BooleanSupplier mainhandRestoring;
+    private final BooleanSupplier otherBusy;
 
     private Phase phase = Phase.IDLE;
     private int wait;
@@ -63,14 +63,14 @@ public final class OffhandRefillSession {
 
     public OffhandRefillSession(Object owner, OffhandSettings settings, BooleanSupplier enabled,
                                 OffhandSwapper swapper, OffhandThreats threats, OffhandItems items,
-                                BooleanSupplier mainhandRestoring) {
+                                BooleanSupplier otherBusy) {
         this.owner = owner;
         this.settings = settings;
         this.enabled = enabled;
         this.swapper = swapper;
         this.threats = threats;
         this.items = items;
-        this.mainhandRestoring = mainhandRestoring;
+        this.otherBusy = otherBusy;
     }
 
     public void tick() {
@@ -96,7 +96,8 @@ public final class OffhandRefillSession {
             return;
         }
 
-        if (!player.isAlive() || ++sessionTicks > SESSION_TIMEOUT_TICKS || swapper.isPending() && !actionPending) {
+        if (!player.isAlive() || player.isDeadOrDying() || ++sessionTicks > SESSION_TIMEOUT_TICKS
+                || (swapper.isPending() || otherBusy.getAsBoolean()) && !actionPending) {
             abort();
             return;
         }
@@ -154,17 +155,32 @@ public final class OffhandRefillSession {
         popped = false;
     }
 
+    /** True while a refill session owns the inventory screen or has a queued action. */
+    public boolean isActive() {
+        return phase != Phase.IDLE || actionPending;
+    }
+
     private void tickIdle(LocalPlayer player, boolean hasTotem) {
-        if (!player.isAlive()) return;
+        if (!player.isAlive() || player.isDeadOrDying()) return;
         if (hasTotem) {
             popped = false;
             return;
         }
-        // Offhand's own policy owns the slot while it has a swap in flight or an emergency totem to place.
-        if (swapper.isPending() || mainhandRestoring.getAsBoolean()) return;
+        // Offhand's own policy and consumer own the hands until their swaps, restores and uses finish.
+        if (!canBegin()) return;
         if (threats.shouldHoldTotem(player) && items.findTotemSlot(player) >= 0) return;
         if (!(popped || player.getOffhandItem().isEmpty()) || findSource(player, -1) < 0) return;
         begin(player);
+    }
+
+    private boolean canBegin() {
+        return canBeginSession(swapper.isPending(), otherBusy.getAsBoolean(),
+                InventorySwap.INSTANCE.isInventoryLeased() && !InventorySwap.INSTANCE.isInventoryLeasedBy(owner),
+                InventorySwap.INSTANCE.hasQueuedInventoryAction(owner, InventoryActionKind.INVENTORY_CLOSE));
+    }
+
+    static boolean canBeginSession(boolean swapping, boolean otherBusy, boolean leaseBlocked, boolean pendingClose) {
+        return !swapping && !otherBusy && !leaseBlocked && !pendingClose;
     }
 
     private void begin(LocalPlayer player) {
@@ -234,7 +250,8 @@ public final class OffhandRefillSession {
                 && settings.inventoryRefill().get()
                 && !(toOffhand && swapper.isPending())
                 && screen != null && ClientScreen.current() == screen
-                && InventoryMover.isTotem(stack);
+                && InventoryMover.isTotem(stack)
+                && mc.player != null && items.isItemUsable(mc.player, stack);
         Runnable done = () -> actionPending = false;
         actionPending = true;
         boolean accepted = toOffhand

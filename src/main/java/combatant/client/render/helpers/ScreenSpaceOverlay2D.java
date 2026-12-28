@@ -74,6 +74,22 @@ public enum ScreenSpaceOverlay2D {
     public static ScreenRect projectBox(double x0, double y0, double z0, double x1, double y1, double z1) {
         double[] b = BOUNDS;
         if (!ScreenProjection.projectBounds(x0, y0, z0, x1, y1, z1, b)) return null;
+        return snappedRect(b);
+    }
+
+    /** Entity/world-matched projection variant: includes view bobbing so ESP tracks rendered targets. */
+    public static ScreenRect projectBoxWithWorldEffects(AABB box, float tickDelta) {
+        return projectBoxWithWorldEffects(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+    }
+
+    public static ScreenRect projectBoxWithWorldEffects(double x0, double y0, double z0,
+                                                       double x1, double y1, double z1) {
+        double[] b = BOUNDS;
+        if (!ScreenProjection.projectBoundsWithWorldEffects(x0, y0, z0, x1, y1, z1, b)) return null;
+        return snappedRect(b);
+    }
+
+    private static ScreenRect snappedRect(double[] b) {
         double minX = b[0], minY = b[1], maxX = b[2], maxY = b[3];
         if (PIXEL_SNAP) {
             minX = Math.floor(minX);

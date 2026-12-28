@@ -45,3 +45,17 @@ export_cache/
 /.codex/
 /task-ext.md
 /.cppls/
+/.omx/
+/server/
+
+# === Defensive ignore patterns ===
+*.log.gz
+*.orig
+*.rej
+*.bak
+*.tmp
+*.swp
+*.swo
+*~
+*.class
+*.hprof

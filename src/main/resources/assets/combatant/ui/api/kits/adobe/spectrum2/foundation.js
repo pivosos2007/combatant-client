@@ -9,6 +9,8 @@ import { AbstractKit } from '../../common/abstract.js';
 import { ui } from '../../../ui.js';
 import { kitPalette, kitTheme, textStyle, withOpacity as alphaColor } from '../../common/base.js';
 
+const HEX8_PATTERN = /^#[0-9a-fA-F]{8}$/;
+
 /**
  * Spectrum 2 inspired design tokens. Values are normalised by the shared kit palette contract;
  * layout and typography primitives resolve through the common native style pipeline.
@@ -31,21 +33,23 @@ export class SpectrumFoundation extends AbstractKit {
     selected: '#FF394A79', focus: '#FF8BAEFF',
   });
   static theme = kitTheme;
-  static colors(overrides = {}) {
-    return kitPalette(SpectrumFoundation.dark, overrides, 'Spectrum colors');
+  static colors(overrides = undefined) {
+    return overrides === undefined
+      ? DEFAULT_COLORS : kitPalette(SpectrumFoundation.dark, overrides, 'Spectrum colors');
   }
   static withOpacity(hex, opacity) {
-    if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{8}$/.test(hex)) return hex;
+    if (typeof hex !== 'string' || !HEX8_PATTERN.test(hex)) return hex;
     return alphaColor(hex, opacity);
   }
   static size = Object.freeze({ small: 32, medium: 40, large: 48, extraLarge: 56 });
 
   /** Positioned geometry is retained only for overlay/graphics anchors and gallery placement. */
-  static rect(key, x, y, w, h, radius, fill, stroke, strokeWidth = 0, extra = {}) {
-    return ui.roundedRect({
+  static rect(key, x, y, w, h, radius, fill, stroke, strokeWidth = 0, extra = undefined) {
+    const base = {
       key, style: ui.absolute(x, y, w, h), radius: Math.max(0, ui.num(radius, 0)), fill, stroke,
-      strokeWidth: Math.max(0, ui.num(strokeWidth, 0)), interactive: false, pointerEvents: 'none', ...extra,
-    });
+      strokeWidth: Math.max(0, ui.num(strokeWidth, 0)), interactive: false, pointerEvents: 'none',
+    };
+    return ui.roundedRect(extra === undefined ? base : { ...base, ...extra });
   }
 
   static text(key, value, x, y, w, h, opts = {}) {
@@ -97,3 +101,5 @@ export class SpectrumFoundation extends AbstractKit {
     };
   }
 }
+
+const DEFAULT_COLORS = kitPalette(SpectrumFoundation.dark, undefined, 'Spectrum colors');

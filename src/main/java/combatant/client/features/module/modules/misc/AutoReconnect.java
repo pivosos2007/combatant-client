@@ -12,6 +12,7 @@ import combatant.client.config.values.NumberValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
+import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.notification.NotificationChannels;
 import combatant.client.notification.ClientNotificationChannel;
@@ -32,7 +33,7 @@ import net.minecraft.client.resources.language.I18n;
         category = ModuleCategory.MISC,
         subcategory = ModuleSubcategory.UTILITY,
         description = "module.autoreconnect.description")
-public final class AutoReconnect extends Module {
+public final class AutoReconnect extends Module implements ModuleManager.MenuTick {
 
     private final Minecraft mc = Minecraft.getInstance();
 
@@ -42,55 +43,49 @@ public final class AutoReconnect extends Module {
             new NumberValue<Integer>("autoReconnectMaxAttempts", 3, 1, 20);
 
     private ServerData lastServer;
-    private int countdownTicks = -1;
-    private int attempts;
-    private boolean reconnectIssued;
+    private final ReconnectSchedule schedule = new ReconnectSchedule();
+    private boolean retrying;
 
     @Override
     public void onTick() {
-        if (!isEnabled()) return;
+        // A connection attempt alone must never reset the retry budget.
+        if (mc.level == null) return;
+        lastServer = mc.getCurrentServer();
+        schedule.reset();
+        retrying = false;
+    }
 
-        if (!(ClientScreen.current() instanceof DisconnectedScreen)) {
-            ServerData current = mc.getCurrentServer();
-            if (current != null) {
-                lastServer = current;
-                countdownTicks = -1;
-                attempts = 0;
-                reconnectIssued = false;
-                return;
-            }
-            if (!reconnectIssued) countdownTicks = -1;
+    @Override
+    public void onMenuTick() {
+        if (lastServer == null) return;
+        var screen = ClientScreen.current();
+        if (!(screen instanceof DisconnectedScreen)) {
+            // Leaving the disconnect screen manually cancels the previous destination.
+            if (!(retrying && screen instanceof ConnectScreen)) clearTarget();
             return;
         }
 
-        reconnectIssued = false;
-        if (lastServer == null || attempts >= maxAttempts.get()) return;
-
-        if (countdownTicks < 0) {
-            countdownTicks = delaySeconds.get() * 20;
-            return;
-        }
-        if (countdownTicks-- > 0) return;
-
+        if (!schedule.disconnected(delaySeconds.get() * 20, maxAttempts.get())) return;
         String addressText = lastServer.ip;
         if (addressText == null || !ServerAddress.isValidAddress(addressText)) {
-            countdownTicks = -1;
-            attempts = maxAttempts.get();
+            clearTarget();
             NotificationChannels.publish(ClientNotificationChannel.class, NotificationMessage.message(AutoReconnect.class, NotificationMessage.Severity.WARNING, I18n.get("notification.autoreconnect.invalid_address")));
             return;
         }
 
-        attempts++;
-        countdownTicks = -1;
-        reconnectIssued = true;
+        retrying = true;
         ServerAddress address = ServerAddress.parseString(addressText);
         ConnectScreen.startConnecting(new TitleScreen(false), mc, address, lastServer, false, null);
     }
 
     @Override
     public void onDisable() {
-        countdownTicks = -1;
-        attempts = 0;
-        reconnectIssued = false;
+        clearTarget();
+    }
+
+    private void clearTarget() {
+        lastServer = null;
+        retrying = false;
+        schedule.reset();
     }
 }

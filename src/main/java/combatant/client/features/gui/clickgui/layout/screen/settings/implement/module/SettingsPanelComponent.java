@@ -8,6 +8,7 @@
 package combatant.client.features.gui.clickgui.layout.screen.settings.implement.module;
 
 import combatant.client.config.MainConfig;
+import combatant.client.features.gui.clickgui.ClickGuiSearch;
 import combatant.client.features.gui.clickgui.settings.ModuleSettings;
 import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
 import combatant.client.features.gui.clickgui.settings.Setting;
@@ -23,6 +24,7 @@ import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.script.HudScriptLayouts;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
+import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
 import combatant.client.runtime.animation.easing.Easing;
@@ -58,6 +60,29 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
     private static final float DROPDOWN_HEADER_H = 22.0f;
     private static final float DROPDOWN_SEPARATOR_H = 0.0f;
     private final List<Setting> settings = new ArrayList<>();
+    private final ModuleRows moduleRows = new ModuleRows();
+
+    /** Each open panel owns its last projection, including the transition out of failure. */
+    public static final class ModuleRows {
+        private Module owner;
+        private long revision;
+        private boolean diagnostic;
+
+        public void refresh(Module module, List<Setting> rows) {
+            if (module == null) return;
+            long current = module.declarationRevision();
+            boolean failed = ErrorHandler.hasActiveFailures() && ErrorHandler.failure(module) != null;
+            if (owner == module && revision == current && diagnostic == failed) return;
+            List<Setting> desired = SettingErrorView.withDiagnostics(module, ModuleSettings.get(module));
+            if (!rows.equals(desired)) {
+                rows.clear();
+                rows.addAll(desired);
+            }
+            owner = module;
+            revision = current;
+            diagnostic = failed;
+        }
+    }
     private final List<SettingRow> rows = new ArrayList<>();
     private final List<SettingHit> hits = new ArrayList<>();
     private final SettingRenderSurface renderSurface;
@@ -105,6 +130,32 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
     private boolean hintsVisible = true;
     private HudPreviewMode hudPreviewMode = HudPreviewMode.ONLY_CURRENT;
     private float lastSettingScale = 1.0f;
+    private static final int HEX_CACHE_SIZE = 64;
+    private static final Float CHROME_ANGLE = 90.0f;
+    private static final char[] HEX_DIGITS = "0123456789ABCDEF".toCharArray();
+    // The UiScript props factory is sampled synchronously by bakeTracked (it captures a
+    // detached snapshot before dispatch and never retains the map), so one map can be
+    // reused across frames; keys are inserted in the original order on first use.
+    private final Map<String, Object> scriptedPanelProps = new LinkedHashMap<>(64);
+    private final int[] hexCacheKeys = new int[HEX_CACHE_SIZE];
+    private final String[] hexCacheValues = new String[HEX_CACHE_SIZE];
+    private UiRenderContext scriptedPanelRenderContext;
+    private ScriptedPanelPalette cachedScriptedPalette;
+    private int cachedPaletteWindowBg;
+    private int cachedPaletteWindowHeader;
+    private int cachedPaletteSurface;
+    private int cachedPaletteSurfaceHover;
+    private int cachedPaletteAccent;
+    private int cachedPaletteAccentSoft;
+    private int cachedPaletteTextPrimary;
+    private int cachedPaletteTextMuted;
+    private int cachedPaletteWindowStroke;
+    private int cachedPaletteStrokeSoft;
+    private int cachedPaletteScrollTrack;
+    private boolean cachedPaletteGradientEnabled;
+    private int cachedPaletteGradientStart;
+    private int cachedPaletteGradientEnd;
+    private float cachedPaletteGradientAngle;
     public SettingsPanelComponent() {
         this(SettingRenderSurface.MODULES);
     }
@@ -126,6 +177,8 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
 
     public void open(String id, String title, List<Setting> source, boolean hudContext) {
         if (id == null) return;
+        ClickGuiSearch.unfocus();
+        moduleRows.owner = null;
         boolean soundOpen = !openTarget || !id.equals(targetId);
         resetHudPreview();
         this.targetId = id;
@@ -289,7 +342,7 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
             LayoutRender2D.flushRenderer();
             renderScriptedPanel(panelScale, fadeProgress, mx, my, palette);
 
-            hits.clear();
+            int hitCount = 0;
             float rowsReveal = fadeProgress;
             boolean clipped = ScissorFunction.pushRaw(contentX, contentY, contentW, contentH);
             float fadeBottom = contentY + contentH;
@@ -306,7 +359,15 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
                     float sh = row.height() * rowsReveal;
                     float gap = row.gap() * rowsReveal;
                     if (sh > 0.5f) {
-                        hits.add(new SettingHit(row.setting(), contentX, y, contentW, sh, row.scale()));
+                        SettingHit hit;
+                        if (hitCount < hits.size()) {
+                            hit = hits.get(hitCount);
+                        } else {
+                            hit = new SettingHit();
+                            hits.add(hit);
+                        }
+                        hit.set(row.setting(), contentX, y, contentW, sh, row.scale());
+                        hitCount++;
                         if (y + sh >= contentY - panelScale && y <= contentY + contentH + panelScale) {
                             float slide = (1f - row.anim()) * 6f * panelScale;
                             boolean itemClip = ScissorFunction.pushRaw(contentX, y, contentW, sh);
@@ -327,6 +388,7 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
             LayoutRender2D.flushRenderer();
             } finally {
                 if (clipped) ScissorFunction.pop();
+                if (hits.size() > hitCount) hits.subList(hitCount, hits.size()).clear();
             }
 
         }
@@ -543,13 +605,15 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
         boolean enabledHover = hudContext && inside(mouseX, mouseY, pillX, pillY, segmentW, pillH);
         boolean onlyHover = hudContext && inside(mouseX, mouseY, pillX + segmentW, pillY, segmentW, pillH);
         Map<String, Object> props = panelTemplateProps(scale, alpha, enabledHover, onlyHover, palette);
+        var commands = CombatantRenderSystem.ui().drawContext();
+        var textRenderer = BuiltinFontCatalog.ONEST_REGULAR.renderer();
         UiRuntime runtime = panelRuntime.bakeTracked(
                 panelModuleHandle,
                 module,
                 "settings-panel",
                 panelW,
                 panelH,
-                BuiltinFontCatalog.ONEST_REGULAR.renderer(),
+                textRenderer,
                 panelX,
                 panelY,
                 panelW,
@@ -561,20 +625,27 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
         LayoutRender2D.flushRenderer();
 
         HudRenderUtil.drawHudShadow(
-                CombatantRenderSystem.ui().drawContext(),
+                commands,
                 panelX, panelY, panelW, panelH,
                 0.0f, Math.max(0.85f, scale * 0.72f),
                 false, 46, alpha
         );
 
-        runtime.render(new UiRenderContext(
-                CombatantRenderSystem.ui().drawContext(),
-                BuiltinFontCatalog.ONEST_REGULAR.renderer(),
-                null,
-                0f,
-                UiProjectionMode.CURRENT,
-                1f
-        ));
+        // UiRenderContext is an immutable record consumed synchronously by render().
+        UiRenderContext renderContext = scriptedPanelRenderContext;
+        if (renderContext == null || renderContext.commands() != commands
+                || renderContext.textRenderer() != textRenderer) {
+            renderContext = new UiRenderContext(
+                    commands,
+                    textRenderer,
+                    null,
+                    0f,
+                    UiProjectionMode.CURRENT,
+                    1f
+            );
+            scriptedPanelRenderContext = renderContext;
+        }
+        runtime.render(renderContext);
         LayoutRender2D.flushRenderer();
     }
 
@@ -595,8 +666,126 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
         Themes.Theme theme = Theme.theme();
         Themes.ThemeEntry entry = Theme.currentEntry();
         Themes.GradientSpec strokeGradient = entry == null ? null : entry.strokeGradient();
-        boolean strokeGradientEnabled = strokeGradient != null && strokeGradient.enabled();
+        refreshScriptedPalette(theme, strokeGradient, palette.panelScrollTrackA());
+        ScriptedPanelPalette colors = cachedScriptedPalette;
+        Map<String, Object> props = scriptedPanelProps;
+        props.put("width", panelW);
+        props.put("height", panelH);
+        props.put("scale", scale);
+        props.put("open", alpha);
+        props.put("title", title);
+        props.put("headerH", DROPDOWN_HEADER_H * scale);
+        props.put("hudContext", hudContext);
+        if (hudContext) {
+            props.put("hudEnabledLabel", ClickGuiI18n.tr("clickgui.settings.panel.hud_enabled", "Enabled"));
+            props.put("hudOnlyLabel", ClickGuiI18n.tr("clickgui.settings.panel.hud_only", "Only this"));
+        }
+        props.put("closeHover", closeHoverAnim);
+        props.put("closeTint", cachedHex(SettingsGuiPalette.withAlpha(
+                SettingsGuiPalette.mix(colors.textMuted, colors.textPrimary, closeHoverAnim * 0.62f), 222)));
+        props.put("closeHoverBg", colors.closeHoverBg);
+        props.put("hudMode", hudPreviewMode == HudPreviewMode.ONLY_CURRENT ? "only" : "enabled");
+        props.put("pillProgress", Easing.IN_OUT_CUBIC.applyClampedIeee(pillActiveAnim));
+        props.put("enabledHover", enabledHover);
+        props.put("onlyHover", onlyHover);
 
+        props.put("bodyA", colors.bodyA);
+        props.put("bodyB", colors.bodyB);
+        props.put("bodyAngle", CHROME_ANGLE);
+        props.put("bodyGlintA", colors.bodyGlintA);
+        props.put("bodyGlintB", colors.bodyGlintB);
+
+        props.put("headerA", colors.headerA);
+        props.put("headerB", colors.headerB);
+        props.put("headerAngle", CHROME_ANGLE);
+        props.put("headerGlintA", colors.headerGlintA);
+        props.put("headerGlintB", colors.headerGlintB);
+
+        props.put("strokeA", colors.strokeA);
+        props.put("strokeB", colors.strokeB);
+        props.put("strokeAngle", colors.strokeAngle);
+        props.put("dividerA", colors.dividerA);
+        props.put("dividerB", colors.dividerB);
+
+        props.put("text", colors.text);
+        props.put("muted", colors.muted);
+
+        props.put("surfaceA", colors.surfaceA);
+        props.put("surfaceB", colors.surfaceB);
+        props.put("surfaceAngle", CHROME_ANGLE);
+        props.put("activeA", colors.activeA);
+        props.put("activeB", colors.activeB);
+        props.put("activeAngle", CHROME_ANGLE);
+
+        boolean scrollbarVisible = limitedHeight && maxScroll > 0f;
+        float trackW = 1.5f * scale;
+        float trackX = panelW - 4.5f * scale;
+        float trackY = contentY - panelY + 5.0f * scale;
+        float viewableH = Math.max(1f, contentH);
+        float trackH = Math.max(8f * scale, viewableH - 10f * scale);
+        float rowsH = Math.max(1f, totalRowsHeight());
+        float handleH = Math.min(trackH, Math.max(18f * scale, (viewableH / rowsH) * trackH));
+        float ratio = maxScroll <= 0f ? 0f : (-smoothedScroll / maxScroll);
+        float handleY = trackY + (trackH - handleH) * ratio;
+        props.put("scrollbarVisible", scrollbarVisible);
+        props.put("scrollbarX", trackX);
+        props.put("scrollbarY", trackY);
+        props.put("scrollbarW", trackW);
+        props.put("scrollbarH", trackH);
+        props.put("scrollbarThumbY", handleY);
+        props.put("scrollbarThumbH", handleH);
+        props.put("scrollbarTrack", colors.scrollbarTrack);
+        props.put("scrollbarThumbA", colors.scrollbarThumbA);
+        props.put("scrollbarThumbB", colors.scrollbarThumbB);
+        return props;
+    }
+
+    /** Theme palettes can animate between frames; cache the static color block by value, not identity. */
+    private void refreshScriptedPalette(Themes.Theme theme, Themes.GradientSpec strokeGradient, int scrollTrack) {
+        boolean gradientEnabled = strokeGradient != null && strokeGradient.enabled();
+        int gradientStart = gradientEnabled ? strokeGradient.start() : 0;
+        int gradientEnd = gradientEnabled ? strokeGradient.end() : 0;
+        float gradientAngle = gradientEnabled ? strokeGradient.angleDeg() : 90.0f;
+        if (cachedScriptedPalette != null
+                && cachedPaletteWindowBg == theme.windowBg()
+                && cachedPaletteWindowHeader == theme.windowHeader()
+                && cachedPaletteSurface == theme.surface()
+                && cachedPaletteSurfaceHover == theme.surfaceHover()
+                && cachedPaletteAccent == theme.accent()
+                && cachedPaletteAccentSoft == theme.accentSoft()
+                && cachedPaletteTextPrimary == theme.textPrimary()
+                && cachedPaletteTextMuted == theme.textMuted()
+                && cachedPaletteWindowStroke == theme.windowStroke()
+                && cachedPaletteStrokeSoft == theme.strokeSoft()
+                && cachedPaletteScrollTrack == scrollTrack
+                && cachedPaletteGradientEnabled == gradientEnabled
+                && cachedPaletteGradientStart == gradientStart
+                && cachedPaletteGradientEnd == gradientEnd
+                && Float.floatToIntBits(cachedPaletteGradientAngle) == Float.floatToIntBits(gradientAngle)) {
+            return;
+        }
+        cachedPaletteWindowBg = theme.windowBg();
+        cachedPaletteWindowHeader = theme.windowHeader();
+        cachedPaletteSurface = theme.surface();
+        cachedPaletteSurfaceHover = theme.surfaceHover();
+        cachedPaletteAccent = theme.accent();
+        cachedPaletteAccentSoft = theme.accentSoft();
+        cachedPaletteTextPrimary = theme.textPrimary();
+        cachedPaletteTextMuted = theme.textMuted();
+        cachedPaletteWindowStroke = theme.windowStroke();
+        cachedPaletteStrokeSoft = theme.strokeSoft();
+        cachedPaletteScrollTrack = scrollTrack;
+        cachedPaletteGradientEnabled = gradientEnabled;
+        cachedPaletteGradientStart = gradientStart;
+        cachedPaletteGradientEnd = gradientEnd;
+        cachedPaletteGradientAngle = gradientAngle;
+        cachedScriptedPalette = buildScriptedPalette(theme, strokeGradient, gradientEnabled, scrollTrack);
+    }
+
+    private static ScriptedPanelPalette buildScriptedPalette(Themes.Theme theme,
+                                                             Themes.GradientSpec strokeGradient,
+                                                             boolean strokeGradientEnabled,
+                                                             int scrollTrack) {
         // Same neutral chrome recipe as Inventory/Potions: window/header/surface/deep.
         // Do not spread the accent/card gradient across the whole panel material.
         int chromeAlpha = 184;
@@ -650,88 +839,89 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
         int selectorActiveEnd = SettingsGuiPalette.withAlpha(
                 SettingsGuiPalette.mix(theme.surface(), theme.accentSoft(), 0.12f), 154);
 
-        Map<String, Object> props = new LinkedHashMap<>();
-        props.put("width", panelW);
-        props.put("height", panelH);
-        props.put("scale", scale);
-        props.put("open", alpha);
-        props.put("title", title);
-        props.put("headerH", DROPDOWN_HEADER_H * scale);
-        props.put("hudContext", hudContext);
-        props.put("closeHover", closeHoverAnim);
-        props.put("closeTint", hex(SettingsGuiPalette.withAlpha(
-                SettingsGuiPalette.mix(theme.textMuted(), theme.textPrimary(), closeHoverAnim * 0.62f), 222)));
-        props.put("closeHoverBg", hex(SettingsGuiPalette.withAlpha(
-                SettingsGuiPalette.mix(theme.surfaceHover(), theme.windowHeader(), 0.18f), 34)));
-        props.put("hudMode", hudPreviewMode == HudPreviewMode.ONLY_CURRENT ? "only" : "enabled");
-        props.put("pillProgress", Easing.IN_OUT_CUBIC.applyClampedIeee(pillActiveAnim));
-        props.put("enabledHover", enabledHover);
-        props.put("onlyHover", onlyHover);
-
-        props.put("bodyA", hex(bodyStart));
-        props.put("bodyB", hex(bodyEnd));
-        props.put("bodyAngle", chromeAngle);
-        props.put("bodyGlintA", hex(bodyGlintStart));
-        props.put("bodyGlintB", hex(bodyGlintEnd));
-
-        props.put("headerA", hex(headerStart));
-        props.put("headerB", hex(headerEnd));
-        props.put("headerAngle", chromeAngle);
-        props.put("headerGlintA", hex(headerGlintStart));
-        props.put("headerGlintB", hex(headerGlintEnd));
-
-        props.put("strokeA", hex(strokeStart));
-        props.put("strokeB", hex(strokeEnd));
-        props.put("strokeAngle", strokeAngle);
-        props.put("dividerA", hex(dividerStart));
-        props.put("dividerB", hex(dividerEnd));
-
-        props.put("text", hex(SettingsGuiPalette.withAlpha(
-                SettingsGuiPalette.mix(theme.textPrimary(), theme.accent(), 0.04f), 240)));
-        props.put("muted", hex(SettingsGuiPalette.withAlpha(
-                SettingsGuiPalette.mix(theme.textMuted(), theme.textPrimary(), 0.16f), 184)));
-
-        props.put("surfaceA", hex(selectorSurfaceStart));
-        props.put("surfaceB", hex(selectorSurfaceEnd));
-        props.put("surfaceAngle", chromeAngle);
-        props.put("activeA", hex(selectorActiveStart));
-        props.put("activeB", hex(selectorActiveEnd));
-        props.put("activeAngle", chromeAngle);
-
-        boolean scrollbarVisible = limitedHeight && maxScroll > 0f;
-        float trackW = 1.5f * scale;
-        float trackX = panelW - 4.5f * scale;
-        float trackY = contentY - panelY + 5.0f * scale;
-        float viewableH = Math.max(1f, contentH);
-        float trackH = Math.max(8f * scale, viewableH - 10f * scale);
-        float rowsH = Math.max(1f, totalRowsHeight());
-        float handleH = Math.min(trackH, Math.max(18f * scale, (viewableH / rowsH) * trackH));
-        float ratio = maxScroll <= 0f ? 0f : (-smoothedScroll / maxScroll);
-        float handleY = trackY + (trackH - handleH) * ratio;
-        props.put("scrollbarVisible", scrollbarVisible);
-        props.put("scrollbarX", trackX);
-        props.put("scrollbarY", trackY);
-        props.put("scrollbarW", trackW);
-        props.put("scrollbarH", trackH);
-        props.put("scrollbarThumbY", handleY);
-        props.put("scrollbarThumbH", handleH);
-        props.put("scrollbarTrack", hex(SettingsGuiPalette.withAlpha(palette.panelScrollTrackA(), 54)));
-        props.put("scrollbarThumbA", hex(SettingsGuiPalette.withAlpha(strokeStart, 112)));
-        props.put("scrollbarThumbB", hex(SettingsGuiPalette.withAlpha(strokeEnd, 104)));
-        return props;
+        ScriptedPanelPalette colors = new ScriptedPanelPalette();
+        colors.textMuted = theme.textMuted();
+        colors.textPrimary = theme.textPrimary();
+        colors.closeHoverBg = hex(SettingsGuiPalette.withAlpha(
+                SettingsGuiPalette.mix(theme.surfaceHover(), theme.windowHeader(), 0.18f), 34));
+        colors.bodyA = hex(bodyStart);
+        colors.bodyB = hex(bodyEnd);
+        colors.bodyGlintA = hex(bodyGlintStart);
+        colors.bodyGlintB = hex(bodyGlintEnd);
+        colors.headerA = hex(headerStart);
+        colors.headerB = hex(headerEnd);
+        colors.headerGlintA = hex(headerGlintStart);
+        colors.headerGlintB = hex(headerGlintEnd);
+        colors.strokeA = hex(strokeStart);
+        colors.strokeB = hex(strokeEnd);
+        colors.strokeAngle = strokeAngle;
+        colors.dividerA = hex(dividerStart);
+        colors.dividerB = hex(dividerEnd);
+        colors.text = hex(SettingsGuiPalette.withAlpha(
+                SettingsGuiPalette.mix(theme.textPrimary(), theme.accent(), 0.04f), 240));
+        colors.muted = hex(SettingsGuiPalette.withAlpha(
+                SettingsGuiPalette.mix(theme.textMuted(), theme.textPrimary(), 0.16f), 184));
+        colors.surfaceA = hex(selectorSurfaceStart);
+        colors.surfaceB = hex(selectorSurfaceEnd);
+        colors.activeA = hex(selectorActiveStart);
+        colors.activeB = hex(selectorActiveEnd);
+        colors.scrollbarTrack = hex(SettingsGuiPalette.withAlpha(scrollTrack, 54));
+        colors.scrollbarThumbA = hex(SettingsGuiPalette.withAlpha(strokeStart, 112));
+        colors.scrollbarThumbB = hex(SettingsGuiPalette.withAlpha(strokeEnd, 104));
+        return colors;
     }
 
-    private static String hex(int argb) {
-        return "#" + String.format("%08X", argb);
+    private static final class ScriptedPanelPalette {
+        private int textMuted;
+        private int textPrimary;
+        private String closeHoverBg;
+        private String bodyA;
+        private String bodyB;
+        private String bodyGlintA;
+        private String bodyGlintB;
+        private String headerA;
+        private String headerB;
+        private String headerGlintA;
+        private String headerGlintB;
+        private String strokeA;
+        private String strokeB;
+        private Float strokeAngle;
+        private String dividerA;
+        private String dividerB;
+        private String text;
+        private String muted;
+        private String surfaceA;
+        private String surfaceB;
+        private String activeA;
+        private String activeB;
+        private String scrollbarTrack;
+        private String scrollbarThumbA;
+        private String scrollbarThumbB;
+    }
+
+    /** Direct %08X-equivalent encoding; String.format allocated a Formatter on every call. */
+    static String hex(int argb) {
+        char[] out = new char[9];
+        out[0] = '#';
+        for (int i = 0; i < 8; i++) {
+            out[8 - i] = HEX_DIGITS[(argb >>> (i * 4)) & 0xF];
+        }
+        return new String(out);
+    }
+
+    private String cachedHex(int argb) {
+        int slot = (argb ^ (argb >>> 16)) & (HEX_CACHE_SIZE - 1);
+        String cached = hexCacheValues[slot];
+        if (cached != null && hexCacheKeys[slot] == argb) return cached;
+        String value = hex(argb);
+        hexCacheKeys[slot] = argb;
+        hexCacheValues[slot] = value;
+        return value;
     }
 
     private void buildRows(float menuScale) {
-        Module owner = ModuleManager.get(targetId);
-        if (owner != null) {
-            List<Setting> desired = SettingErrorView.withDiagnostics(owner, ModuleSettings.get(owner));
-            if (!settings.equals(desired)) { settings.clear(); settings.addAll(desired); }
-        }
-        rows.clear();
+        if (!hudContext && !editorContext) moduleRows.refresh(ModuleManager.get(targetId), settings);
+        int rowCount = 0;
         for (Setting setting : settings) {
             float rowScale = settingScale(setting, menuScale);
             try (SettingRenderContext.Scope ignored = SettingRenderContext.push(renderSurface, rowScale)) {
@@ -740,9 +930,18 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
                 if (!targetVisible && anim <= 0.01f) continue;
                 float h = setting.getHeightSafely() * anim;
                 float gap = 0f;
-                rows.add(new SettingRow(setting, anim, h, gap, rowScale));
+                SettingRow row;
+                if (rowCount < rows.size()) {
+                    row = rows.get(rowCount);
+                } else {
+                    row = new SettingRow();
+                    rows.add(row);
+                }
+                row.set(setting, anim, h, gap, rowScale);
+                rowCount++;
             }
         }
+        if (rows.size() > rowCount) rows.subList(rowCount, rows.size()).clear();
     }
 
     private float totalRowsHeight() {
@@ -805,9 +1004,50 @@ private static final float DROPDOWN_PANEL_W = 115.0f;
         ONLY_CURRENT
     }
 
-    private record SettingRow(Setting setting, float anim, float height, float gap, float scale) {
+    private static final class SettingRow {
+        private Setting setting;
+        private float anim;
+        private float height;
+        private float gap;
+        private float scale;
+
+        private void set(Setting setting, float anim, float height, float gap, float scale) {
+            this.setting = setting;
+            this.anim = anim;
+            this.height = height;
+            this.gap = gap;
+            this.scale = scale;
+        }
+
+        private Setting setting() { return setting; }
+        private float anim() { return anim; }
+        private float height() { return height; }
+        private float gap() { return gap; }
+        private float scale() { return scale; }
     }
 
-    private record SettingHit(Setting setting, float x, float y, float w, float h, float scale) {
+    private static final class SettingHit {
+        private Setting setting;
+        private float x;
+        private float y;
+        private float w;
+        private float h;
+        private float scale;
+
+        private void set(Setting setting, float x, float y, float w, float h, float scale) {
+            this.setting = setting;
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.h = h;
+            this.scale = scale;
+        }
+
+        private Setting setting() { return setting; }
+        private float x() { return x; }
+        private float y() { return y; }
+        private float w() { return w; }
+        private float h() { return h; }
+        private float scale() { return scale; }
     }
 }

@@ -37,22 +37,24 @@ public enum PvpChatParser {
                                Iterable<String> activePatterns,
                                Iterable<String> exitPatterns) {
         if (raw == null || raw.isBlank()) return null;
+        String normalized = PvpTextPatternUtil.normalize(raw);
+        if (normalized.isBlank()) return null;
 
-        if (PvpTextPatternUtil.matchesAny(raw, exitPatterns)) {
+        if (PvpTextPatternUtil.matchesAnyNormalized(normalized, exitPatterns)) {
             return Result.exited();
         }
 
-        PvpTextPatternUtil.Match give = PvpTextPatternUtil.match(raw, givePatterns);
+        PvpTextPatternUtil.Match give = PvpTextPatternUtil.matchNormalized(normalized, givePatterns);
         if (give != null) {
             return new Result(PvpTagSource.GIVEN, give.opponentName(), give.secondsLeft(), give.opponentHealth(), true, false);
         }
 
-        PvpTextPatternUtil.Match receive = PvpTextPatternUtil.match(raw, receivePatterns);
+        PvpTextPatternUtil.Match receive = PvpTextPatternUtil.matchNormalized(normalized, receivePatterns);
         if (receive != null) {
             return new Result(PvpTagSource.RECEIVED, receive.opponentName(), receive.secondsLeft(), receive.opponentHealth(), true, false);
         }
 
-        PvpTextPatternUtil.Match active = PvpTextPatternUtil.match(raw, activePatterns);
+        PvpTextPatternUtil.Match active = PvpTextPatternUtil.matchNormalized(normalized, activePatterns);
         if (active != null) {
             return new Result(PvpTagSource.UNKNOWN, active.opponentName(), active.secondsLeft(), active.opponentHealth(), true, false);
         }

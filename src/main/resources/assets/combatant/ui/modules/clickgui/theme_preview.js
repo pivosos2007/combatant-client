@@ -13,6 +13,23 @@ const s = ui.fmt;
 const cls = ui.cls;
 const abs = ui.abs;
 
+const SWATCH_KEYS = [
+  "windowBg", "windowHeader", "surface", "surfaceHover",
+  "cardEnabled", "cardDisabled", "accent", "accentSoft",
+  "windowStroke", "strokeSoft", "textPrimary", "textMuted",
+];
+const SWATCH_COLUMNS = 6;
+const MATERIAL_PRESETS = Object.freeze([
+  { name: "GRAPHITE", id: "graphite", rgb: "#FF3D4751", x: 14, y: 44, detail: 0.36, rough: 0.88, response: 0, ink: "#FFECF4FC" },
+  { name: "SOFT TOUCH", id: "soft-touch", rgb: "#FF5B6670", x: 165, y: 44, detail: 0.34, rough: 0.86, response: 0, ink: "#FFECF4FC" },
+  { name: "SATIN TITANIUM", id: "satin-titanium", rgb: "#FF778995", x: 14, y: 111, detail: 0.18, rough: 0.42, response: 0.55, ink: "#FFECF4FC" },
+  { name: "CERAMIC", id: "ceramic", rgb: "#FFDFE7EB", x: 165, y: 111, detail: 0.22, rough: 0.22, response: 0, ink: "#FF22323D" },
+]);
+const SCENE_LIGHT = Object.freeze({ a: "#FFECF2F7", b: "#FFCFDCE6", border: "#FFB2C4D1" });
+const SCENE_DARK = Object.freeze({ a: "#FF0B121C", b: "#FF1E3040", border: "#FF405061" });
+const MATERIALS_TOGGLE = Object.freeze({ x: 207, y: 8, w: 61, h: 23 });
+const SCENE_TOGGLE = Object.freeze({ x: 271, y: 8, w: 36, h: 23 });
+
 function font(name, size, weight) {
   const suffix = weight && weight !== "regular" ? `-${weight}` : "";
   return cls(`font-${name}${suffix}`, `font-size-${s(size)}`);
@@ -70,67 +87,62 @@ function grad(p, prefix, fallbackA, fallbackB) {
   };
 }
 
-function swatches(p) {
-  return [
-    p.windowBg, p.windowHeader, p.surface, p.surfaceHover,
-    p.cardEnabled, p.cardDisabled, p.accent, p.accentSoft,
-    p.windowStroke, p.strokeSoft, p.textPrimary, p.textMuted,
-  ];
-}
-
-function specimenControls(p, unit, a) {
+function specimenControls(p, unit, a, out) {
   const materials = b(p.previewMaterials, false);
   const tint = alpha(c(p.accent, "#FF90BAD5"), a);
   const muted = alpha(c(p.textMuted, "#AFFFFFFF"), a);
-  const result = [
-    rounded("theme-preview:materials-toggle", 207 * unit, 8 * unit, 61 * unit, 23 * unit,
+  out.push(
+    rounded("theme-preview:materials-toggle",
+      MATERIALS_TOGGLE.x * unit, MATERIALS_TOGGLE.y * unit,
+      MATERIALS_TOGGLE.w * unit, MATERIALS_TOGGLE.h * unit,
       5 * unit, alpha(c(p.surfaceHover, "#44394452"), a), tint, 0.6 * unit),
     text("theme-preview:materials-toggle-label", materials ? "THEME" : "MATERIALS",
       210 * unit, 16.2 * unit, 55 * unit, 10 * unit, tint, 8.2 * unit, "medium", "text-align-center"),
-  ];
+  );
   if (materials) {
-    result.push(
-      rounded("theme-preview:scene-toggle", 271 * unit, 8 * unit, 36 * unit, 23 * unit,
+    out.push(
+      rounded("theme-preview:scene-toggle",
+        SCENE_TOGGLE.x * unit, SCENE_TOGGLE.y * unit,
+        SCENE_TOGGLE.w * unit, SCENE_TOGGLE.h * unit,
         5 * unit, alpha(c(p.surface, "#44394452"), a), muted, 0.55 * unit),
       text("theme-preview:scene-toggle-label", b(p.previewLightScene, false) ? "LIGHT" : "DARK",
         273 * unit, 16.2 * unit, 32 * unit, 10 * unit, muted, 7.8 * unit, "medium", "text-align-center")
     );
   }
-  return result;
+  return out;
 }
 
 function materialSpecimens(p, w, h, unit, a) {
   const light = b(p.previewLightScene, false);
   const accent = alpha(c(p.accentSoft, "#FF90BAD5"), a);
-  const sceneA = light ? "#FFECF2F7" : "#FF0B121C";
-  const sceneB = light ? "#FFCFDCE6" : "#FF1E3040";
-  const border = light ? "#FFB2C4D1" : "#FF405061";
+  const scene = light ? SCENE_LIGHT : SCENE_DARK;
+  const sceneA = alpha(scene.a, a);
+  const sceneB = alpha(scene.b, a);
+  const textPrimary = alpha(c(p.textPrimary, "#FFFFFFFF"), a);
+  const textMuted = alpha(c(p.textMuted, "#99FFFFFF"), a);
   const themeG = grad(p, "windowGradient", c(p.windowBg, "#D0181D24"), c(p.windowHeader, "#D0222A34"));
   const result = [
     gradientShape("theme-preview:root", 0, 0, w, h, 12 * unit, themeG.a, themeG.b, themeG.angle),
     text("theme-preview:title", c(p.entryName, "Custom Theme"), 14 * unit, 14 * unit,
-      180 * unit, 11 * unit, alpha(c(p.textPrimary, "#FFFFFFFF"), a), 13.32 * unit, "semibold"),
+      180 * unit, 11 * unit, textPrimary, 13.32 * unit, "semibold"),
+    text("theme-preview:subtitle", "Material specimens", 14 * unit, 25.4 * unit,
+      180 * unit, 7.4 * unit, textMuted, 7.74 * unit, "medium"),
     rect("theme-preview:header-line", 14 * unit, 34 * unit, w - 28 * unit,
       Math.max(0.45, 0.5 * unit), alpha(c(p.strokeSoft, "#33FFFFFF"), 0.42 * a)),
   ];
-  const materials = [
-    { name: "GRAPHITE", id: "graphite", rgb: "#FF3D4751", x: 14, y: 44, detail: 0.36, rough: 0.88 },
-    { name: "SOFT TOUCH", id: "soft-touch", rgb: "#FF5B6670", x: 165, y: 44, detail: 0.34, rough: 0.86 },
-    { name: "SATIN TITANIUM", id: "satin-titanium", rgb: "#FF778995", x: 14, y: 111, detail: 0.18, rough: 0.42 },
-    { name: "CERAMIC", id: "ceramic", rgb: "#FFDFE7EB", x: 165, y: 111, detail: 0.22, rough: 0.22 },
-  ];
-  materials.forEach((m) => {
+  const cw = 141 * unit, ch = 57 * unit;
+  for (let mi = 0; mi < MATERIAL_PRESETS.length; mi++) {
+    const m = MATERIAL_PRESETS[mi];
     const x = m.x * unit, y = m.y * unit;
-    const cw = 141 * unit, ch = 57 * unit;
     // These are real primitive material submissions, not colored mockups.
     result.push(gradientShape(`theme-preview:scene:${m.id}`, x, y, cw, ch,
-      5 * unit, alpha(sceneA, a), alpha(sceneB, a), 105,
-      { stroke: alpha(border, a * 0.6), strokeWidth: 0.4 * unit }));
+      5 * unit, sceneA, sceneB, 105,
+      { stroke: alpha(scene.border, a * 0.6), strokeWidth: 0.4 * unit }));
     // Fine calibration lines behind each tile reveal the light/dark scene.
     for (let i = 1; i <= 4; i++) {
       result.push(rect(`theme-preview:grid:${m.id}:${i}`,
         x + i * 28 * unit, y + 2 * unit, 0.5 * unit, ch - 4 * unit,
-        alpha(border, a * 0.32)));
+        alpha(scene.border, a * 0.32)));
     }
     result.push(ui.shape({
       key: `theme-preview:material:${m.id}`,
@@ -143,14 +155,13 @@ function materialSpecimens(p, w, h, unit, a) {
       materialDetailScale: m.detail,
       materialRoughness: m.rough,
       materialBevelStrength: 0.45,
-      materialResponse: m.id === "satin-titanium" ? 0.55 : 0,
+      materialResponse: m.response,
     }));
     result.push(text(`theme-preview:label:${m.id}`, m.name,
       x + 14 * unit, y + 20 * unit, cw - 28 * unit, 14 * unit,
-      alpha(m.id === "ceramic" ? "#FF22323D" : "#FFECF4FC", a),
-      10.1 * unit, "semibold"));
-  });
-  result.push(...specimenControls(p, unit, a));
+      alpha(m.ink, a), 10.1 * unit, "semibold"));
+  }
+  specimenControls(p, unit, a, result);
   return ui.root({
     key: "theme-preview:root-node",
     class: cls(`w-${s(w)}`, `h-${s(h)}`),
@@ -176,6 +187,7 @@ export function buildTemplate(ctx) {
   const accentSoft = alpha(c(p.accentSoft, "#99FFFFFF"), a);
 
   const rootG = grad(p, "windowGradient", c(p.windowBg, "#D0181D24"), c(p.windowHeader, "#D0222A34"));
+  const headerG = grad(p, "headerGradient", "#2DFFFFFF", "#04FFFFFF");
   const surfaceG = grad(p, "surfaceGradient", c(p.surface, "#55242A34"), c(p.surfaceHover, "#66313844"));
   const cardG = grad(p, "cardGradient", c(p.cardEnabled, "#66333A46"), c(p.cardDisabled, "#55212831"));
   const strokeG = grad(p, "strokeGradient", c(p.windowStroke, "#66FFFFFF"), c(p.strokeSoft, "#33FFFFFF"));
@@ -187,14 +199,15 @@ export function buildTemplate(ctx) {
       strokeEndColor: strokeG.b,
       strokeWidth: Math.max(0.45, 0.55 * unit),
     }),
-    gradientShape("theme-preview:header-glass", 1.4 * unit, 1.2 * unit, Math.max(1, w - 2.8 * unit), 36 * unit, Math.max(0, rootR - 1.2 * unit), alpha("#2DFFFFFF", a), alpha("#04FFFFFF", a), 90),
+    gradientShape("theme-preview:header-glass", 1.4 * unit, 1.2 * unit, Math.max(1, w - 2.8 * unit), 36 * unit, Math.max(0, rootR - 1.2 * unit), headerG.a, headerG.b, headerG.angle),
 
     text("theme-preview:title", c(p.entryName, "Custom Theme"), 14 * unit, 14 * unit, 180 * unit, 11 * unit, textPrimary, 13.32 * unit, "semibold", "text-effect-Flow"),
+    text("theme-preview:subtitle", "Live theme preview", 14 * unit, 25.4 * unit, 180 * unit, 7.4 * unit, textMuted, 7.74 * unit, "medium"),
     rect("theme-preview:header-line", 14 * unit, 34 * unit, w - 28 * unit, Math.max(0.45, 0.5 * unit), alpha(c(p.strokeSoft, "#33FFFFFF"), 0.42 * a)),
 
     gradientShape("theme-preview:surface-card", 14 * unit, 44 * unit, 164 * unit, 132 * unit, 10 * unit, surfaceG.a, surfaceG.b, surfaceG.angle, {
       stroke: strokeSoft,
-      strokeWidth: Math.max(0.35, 8.1 * unit),
+      strokeWidth: Math.max(0.35, 0.42 * unit),
     }),
     text("theme-preview:surface-label", "Surface stack", 26 * unit, 55 * unit, 120 * unit, 8 * unit, textMuted, 9.0 * unit, "semibold"),
     gradientShape("theme-preview:inner-surface", 28 * unit, 75 * unit, 136 * unit, 74 * unit, 10 * unit, surfaceG.b, surfaceG.a, surfaceG.angle + 20, {
@@ -227,13 +240,13 @@ export function buildTemplate(ctx) {
     text("theme-preview:palette-title", "Palette", 199 * unit, 54 * unit, 72 * unit, 8 * unit, textMuted, 9.0 * unit, "semibold")
   );
 
-  const colors = swatches(p);
-  for (let i = 0; i < colors.length; i++) {
-    const col = i % 6;
-    const row = Math.floor(i / 6);
+  for (let i = 0; i < SWATCH_KEYS.length; i++) {
+    const col = i % SWATCH_COLUMNS;
+    const row = Math.floor(i / SWATCH_COLUMNS);
     const x = 200 * unit + col * 12 * unit;
     const y = 68 * unit + row * 12 * unit;
-    children.push(rounded(`theme-preview:swatch:${i}`, x, y, 6 * unit, 6 * unit, 3 * unit, alpha(c(colors[i], "#FFFFFFFF"), a), strokeSoft, Math.max(0.25, 0.32 * unit)));
+    const swatchColor = alpha(c(p[SWATCH_KEYS[i]], "#FFFFFFFF"), a);
+    children.push(rounded(`theme-preview:swatch:${i}`, x, y, 6 * unit, 6 * unit, 3 * unit, swatchColor, strokeSoft, Math.max(0.25, 0.32 * unit)));
   }
 
   children.push(
@@ -258,7 +271,7 @@ export function buildTemplate(ctx) {
     gradientShape("theme-preview:gradient-strip-b", 249 * unit, 164 * unit, 44 * unit, 4.5 * unit, 2.25 * unit, surfaceG.a, surfaceG.b, surfaceG.angle)
   );
 
-  children.push(...specimenControls(p, unit, a));
+  specimenControls(p, unit, a, children);
   return ui.root({
     key: "theme-preview:root-node",
     class: cls(`w-${s(w)}`, `h-${s(h)}`),

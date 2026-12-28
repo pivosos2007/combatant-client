@@ -24,10 +24,12 @@ import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.GameTickEvent;
+import combatant.client.events.impl.MovementInputEvent;
 import combatant.client.events.impl.PacketEvent;
 import combatant.client.events.impl.PlayerJumpEvent;
 import combatant.client.events.impl.SprintControlEvent;
 import combatant.client.events.impl.DirectionalSprintQueryEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -68,21 +70,36 @@ public final class Sprint extends Module {
     private int vulcanSprintJumpGraceTicks;
     private int vulcanExternalSprintSuppressTicks;
     private double vulcanSprintABuffer;
+    private boolean eventSneak;
 
     @Override
     public void onEnable() {
+        eventSneak = false;
         resetVulcanSprintAGuard();
     }
 
     @Override
     public void onDisable() {
+        eventSneak = false;
         resetVulcanSprintAGuard();
+    }
+
+    @EventHandler(priority = Integer.MAX_VALUE)
+    private void onWorldChange(WorldChangeEvent event) {
+        eventSneak = false;
+        resetVulcanSprintAGuard();
+    }
+
+    @EventHandler(priority = Integer.MIN_VALUE)
+    private void onMovementInput(MovementInputEvent event) {
+        eventSneak = event != null && event.isSneak();
     }
 
     @EventHandler(priority = 2000)
     private void onGameTick(GameTickEvent event) {
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) {
+            eventSneak = false;
             resetVulcanSprintAGuard();
             return;
         }
@@ -122,6 +139,10 @@ public final class Sprint extends Module {
     @EventHandler
     private void onSprintControl(SprintControlEvent event) {
         LocalPlayer player = mc.player;
+        if (shouldSuppressSprintForSneak(isEnabled(), eventSneak || isSneakingState(player))) {
+            event.setSprint(false);
+            return;
+        }
         if (shouldHardSuppressSprint()) {
             event.setSprint(false);
             return;
@@ -173,7 +194,7 @@ public final class Sprint extends Module {
     }
 
     public boolean shouldSuppressExternalVulcanSprintForControl() {
-        return shouldSuppressExternalVulcanSprint(mc.player);
+        return eventSneak || shouldSuppressExternalVulcanSprint(mc.player);
     }
 
     public boolean shouldAvoidForceSprintForSwimStart(LocalPlayer player) {
@@ -272,9 +293,30 @@ public final class Sprint extends Module {
         vulcanExternalSprintSuppressTicks--;
     }
 
+    static boolean shouldSuppressSprintForSneak(boolean enabled, boolean sneaking) {
+        return enabled && sneaking;
+    }
+
+    static boolean isSneakingState(boolean shiftKeyDown, boolean crouching, boolean visuallyCrawling) {
+        return shiftKeyDown || crouching || visuallyCrawling;
+    }
+
+    private static boolean isSneakingState(LocalPlayer player) {
+        return player != null && isSneakingState(
+                player.isShiftKeyDown(),
+                player.isCrouching(),
+                player.isVisuallyCrawling()
+        );
+    }
+
     private boolean shouldSuppressExternalVulcanSprint(LocalPlayer player) {
-        return player != null
-                && vulcanBypass.get()
+        if (player == null) {
+            return false;
+        }
+        if (eventSneak || isSneakingState(player)) {
+            return true;
+        }
+        return vulcanBypass.get()
                 && (vulcanExternalSprintSuppressTicks > 0 || player.hurtTime > 0);
     }
 

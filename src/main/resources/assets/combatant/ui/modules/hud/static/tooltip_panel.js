@@ -9,6 +9,10 @@ const n = ui.num;
 const c = ui.str;
 const cls = ui.cls;
 
+const HEX_BYTES = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0").toUpperCase());
+const ARGB_CACHE = new Map();
+const ARGB_PATTERN = /^#[0-9a-fA-F]{8}$/;
+
 function fmt3(value) {
   return ui.fmt(value, 3, "0");
 }
@@ -18,34 +22,39 @@ function clamp(value, min, max) {
 }
 
 function clamp01(value) {
-  return clamp(value, 0, 1);
+  const resolved = n(value, 0);
+  return resolved < 0 ? 0 : resolved > 1 ? 1 : resolved;
 }
 
 function parseArgb(value, fallback = 0) {
   const src = c(value, "");
-  if (!/^#[0-9a-fA-F]{8}$/.test(src)) return fallback >>> 0;
-  return Number.parseInt(src.slice(1), 16) >>> 0;
+  const cached = ARGB_CACHE.get(src);
+  if (cached !== undefined) return cached < 0 ? fallback >>> 0 : cached;
+  if (!ARGB_PATTERN.test(src)) {
+    if (ARGB_CACHE.size < 1024) ARGB_CACHE.set(src, -1);
+    return fallback >>> 0;
+  }
+  const raw = Number.parseInt(src.slice(1), 16) >>> 0;
+  if (ARGB_CACHE.size < 1024) ARGB_CACHE.set(src, raw);
+  return raw;
 }
 
 function hex(argb) {
-  return "#" + (argb >>> 0).toString(16).padStart(8, "0").toUpperCase();
+  return "#" + HEX_BYTES[(argb >>> 24) & 255] + HEX_BYTES[(argb >>> 16) & 255] +
+    HEX_BYTES[(argb >>> 8) & 255] + HEX_BYTES[argb & 255];
 }
 
-function withAlpha(value, alpha) {
-  const raw = parseArgb(value, 0);
+function withAlphaRaw(raw, alpha) {
   const a = Math.max(0, Math.min(255, Math.round(n(alpha, 255))));
-  return hex((((a & 255) << 24) | (raw & 0x00ffffff)) >>> 0);
+  return (((a & 255) << 24) | (raw & 0x00ffffff)) >>> 0;
 }
 
-function multiplyAlpha(value, alpha) {
-  const raw = parseArgb(value, 0);
+function multiplyAlphaRaw(raw, alpha) {
   const a = Math.max(0, Math.min(255, Math.round(((raw >>> 24) & 255) * clamp01(alpha))));
-  return hex((((a & 255) << 24) | (raw & 0x00ffffff)) >>> 0);
+  return (((a & 255) << 24) | (raw & 0x00ffffff)) >>> 0;
 }
 
-function mix(fromValue, toValue, t) {
-  const from = parseArgb(fromValue, 0);
-  const to = parseArgb(toValue, 0);
+function mixRaw(from, to, t) {
   const k = clamp01(t);
   const fa = (from >>> 24) & 255;
   const fr = (from >>> 16) & 255;
@@ -59,7 +68,7 @@ function mix(fromValue, toValue, t) {
   const r = Math.round(fr + (tr - fr) * k);
   const g = Math.round(fg + (tg - fg) * k);
   const b = Math.round(fb + (tb - fb) * k);
-  return hex((((a & 255) << 24) | ((r & 255) << 16) | ((g & 255) << 8) | (b & 255)) >>> 0);
+  return ((((a & 255) << 24) | ((r & 255) << 16) | ((g & 255) << 8) | (b & 255)) >>> 0);
 }
 
 function alphaScale(value) {
@@ -91,39 +100,42 @@ function palette(p, alpha) {
   const dividerAlpha = alphaScale(p.dividerAlpha) * alpha;
   const shadowAlpha = alphaScale(p.shadowAlpha) * alpha;
 
-  const baseBodyA = panelLeft;
-  const baseBodyB = panelRight;
-  const baseHeaderA = mix(moduleTop, panelLeft, 0.20);
-  const baseHeaderB = mix(moduleBottom, panelRight, 0.22);
-  const baseStrokeA = panelStroke;
-  const baseStrokeB = glassEdgeSoft;
-  const baseDividerA = panelDivider;
-  const baseDividerB = glassEdgeSoft;
+  const baseBodyA = parseArgb(panelLeft);
+  const baseBodyB = parseArgb(panelRight);
+  const baseHeaderA = mixRaw(parseArgb(moduleTop), baseBodyA, 0.20);
+  const baseHeaderB = mixRaw(parseArgb(moduleBottom), baseBodyB, 0.22);
+  const baseStrokeA = parseArgb(panelStroke);
+  const baseStrokeB = parseArgb(glassEdgeSoft);
+  const baseDividerA = parseArgb(panelDivider);
+  const baseDividerB = baseStrokeB;
+  const themeStartRaw = parseArgb(themeStart);
+  const themeEndRaw = parseArgb(themeEnd);
 
-  const bodyA = mix(baseBodyA, themeStart, themeMix);
-  const bodyB = mix(baseBodyB, themeEnd, themeMix);
-  const headerA = mix(baseHeaderA, themeStart, themeMix);
-  const headerB = mix(baseHeaderB, themeEnd, themeMix);
-  const strokeA = mix(baseStrokeA, themeStart, themeMix);
-  const strokeB = mix(baseStrokeB, themeEnd, themeMix);
-  const dividerA = mix(baseDividerA, themeStart, themeMix);
-  const dividerB = mix(baseDividerB, themeEnd, themeMix);
+  const bodyA = mixRaw(baseBodyA, themeStartRaw, themeMix);
+  const bodyB = mixRaw(baseBodyB, themeEndRaw, themeMix);
+  const headerA = mixRaw(baseHeaderA, themeStartRaw, themeMix);
+  const headerB = mixRaw(baseHeaderB, themeEndRaw, themeMix);
+  const strokeA = mixRaw(baseStrokeA, themeStartRaw, themeMix);
+  const strokeB = mixRaw(baseStrokeB, themeEndRaw, themeMix);
+  const dividerA = mixRaw(baseDividerA, themeStartRaw, themeMix);
+  const dividerB = mixRaw(baseDividerB, themeEndRaw, themeMix);
+  const white = 0xffffffff;
 
   return {
-    bodyA: withAlpha(bodyA, Math.round(210 * surfaceAlpha)),
-    bodyB: withAlpha(bodyB, Math.round(218 * surfaceAlpha)),
-    headerA: withAlpha(headerA, Math.round(226 * headerAlpha)),
-    headerB: withAlpha(headerB, Math.round(232 * headerAlpha)),
-    strokeA: withAlpha(strokeA, Math.round(205 * strokeAlpha)),
-    strokeB: withAlpha(strokeB, Math.round(150 * strokeAlpha)),
-    dividerA: withAlpha(dividerA, Math.round(105 * dividerAlpha)),
-    dividerB: withAlpha(dividerB, Math.round(58 * dividerAlpha)),
-    glintTL: withAlpha("#FFFFFFFF", Math.round(0x12 * headerAlpha)),
-    glintTR: withAlpha("#FFFFFFFF", Math.round(0x08 * headerAlpha)),
+    bodyA: hex(withAlphaRaw(bodyA, Math.round(210 * surfaceAlpha))),
+    bodyB: hex(withAlphaRaw(bodyB, Math.round(218 * surfaceAlpha))),
+    headerA: hex(withAlphaRaw(headerA, Math.round(226 * headerAlpha))),
+    headerB: hex(withAlphaRaw(headerB, Math.round(232 * headerAlpha))),
+    strokeA: hex(withAlphaRaw(strokeA, Math.round(205 * strokeAlpha))),
+    strokeB: hex(withAlphaRaw(strokeB, Math.round(150 * strokeAlpha))),
+    dividerA: hex(withAlphaRaw(dividerA, Math.round(105 * dividerAlpha))),
+    dividerB: hex(withAlphaRaw(dividerB, Math.round(58 * dividerAlpha))),
+    glintTL: hex(withAlphaRaw(white, Math.round(0x12 * headerAlpha))),
+    glintTR: hex(withAlphaRaw(white, Math.round(0x08 * headerAlpha))),
     glintBR: "#00FFFFFF",
     glintBL: "#00FFFFFF",
-    text: multiplyAlpha(c(p.panelText, "#F5F5F5FF"), alpha),
-    shadow: multiplyAlpha(c(p.panelShadow, "#5F000000"), shadowAlpha),
+    text: hex(multiplyAlphaRaw(parseArgb(c(p.panelText, "#F5F5F5FF")), alpha)),
+    shadow: hex(multiplyAlphaRaw(parseArgb(c(p.panelShadow, "#5F000000")), shadowAlpha)),
     gradientAngle: angleLerp(90.0, n(p.themePanelGradientAngle, 90.0), themeMix)
       + clamp(n(p.gradientAngleOffset, 0), -180, 180),
   };
@@ -134,12 +146,12 @@ function metrics(p) {
   return {
     scale,
     fontSize: 14.5 * scale,
-    padX: 9.0 * scale,
-    padY: 7.0 * scale,
-    rowGap: 1.5 * scale,
-    groupGap: 3.0 * scale,
-    headerGap: 6.0 * scale,
-    previewGap: 3.0 * scale,
+    padX: 9.5 * scale,
+    padY: 7.5 * scale,
+    rowGap: 1.75 * scale,
+    groupGap: 3.5 * scale,
+    headerGap: 6.5 * scale,
+    previewGap: 3.5 * scale,
     radius: 7.0 * scale,
     minCardW: 180.0 * scale,
     minContentW: 160.0 * scale,
@@ -151,50 +163,30 @@ function maxContentWidth(p, m) {
   return Math.max(m.minContentW, n(p.maxContentWidth, m.defaultMaxContentW));
 }
 
-function hasExplicitBreakAfterFirst(p) {
+function structure(p, m, colors) {
   const source = Array.isArray(p.lines) ? p.lines : [];
+  const contextItem = c(p.context, "generic").toLowerCase() === "item";
+  let header = contextItem;
   let firstSeen = false;
+  let secondSeen = false;
   let gapAfterFirst = false;
-
-  for (const entry of source) {
-    const raw = c(entry?.text ?? "", "").trim();
-    if (!raw) {
-      if (firstSeen) gapAfterFirst = true;
-      continue;
-    }
-    if (!firstSeen) {
-      firstSeen = true;
-      continue;
-    }
-    return gapAfterFirst;
-  }
-  return false;
-}
-
-function shouldDrawHeader(p) {
-  if (c(p.context, "generic").toLowerCase() === "item") return true;
-  return hasExplicitBreakAfterFirst(p);
-}
-
-function shouldDrawDivider(p, visibleLineCount, header) {
-  if (!header || visibleLineCount <= 1) return false;
-  if (c(p.context, "generic").toLowerCase() === "item") return true;
-  return hasExplicitBreakAfterFirst(p);
-}
-
-function normalizeLines(p, m, colors, header) {
-  const source = Array.isArray(p.lines) ? p.lines : [];
-  const lines = [];
   let pendingGroupGap = false;
+  const lines = [];
 
   for (let i = 0; i < source.length; i++) {
     const entry = source[i];
     const raw = c(entry?.text ?? "", "").trim();
     if (!raw) {
+      if (firstSeen && !secondSeen) gapAfterFirst = true;
       pendingGroupGap = true;
       continue;
     }
-
+    if (!firstSeen) {
+      firstSeen = true;
+    } else if (!secondSeen) {
+      secondSeen = true;
+      if (!contextItem) header = gapAfterFirst;
+    }
     let gapBefore = 0;
     if (lines.length > 0) {
       gapBefore += m.rowGap;
@@ -215,16 +207,10 @@ function normalizeLines(p, m, colors, header) {
   if (lines.length === 0) {
     lines.push({ key: "line:0", text: " ", color: colors.text, gapBefore: 0 });
   }
-  return lines;
-}
-
-function structure(p, m, colors) {
-  const header = shouldDrawHeader(p);
-  const lines = normalizeLines(p, m, colors, header);
   return {
     lines,
     header,
-    divider: shouldDrawDivider(p, lines.length, header),
+    divider: header && lines.length > 1,
   };
 }
 
@@ -243,7 +229,9 @@ function measureTree(p, m, colors) {
   const panelMinWidth = Math.max(m.minCardW, contentWidthFloor + m.padX * 2.0);
   const nodes = [];
   const layout = structure(p, m, colors);
-  for (const line of layout.lines) {
+  const fontCls = fontClass(m, widthLimit, true);
+  for (let i = 0; i < layout.lines.length; i++) {
+    const line = layout.lines[i];
     nodes.push(ui.text({
       key: line.key,
       text: line.text,
@@ -252,7 +240,7 @@ function measureTree(p, m, colors) {
         line.gapBefore > 0 ? `mt-${fmt3(line.gapBefore)}` : "",
         // Measure the same shadowed text that the render phase actually draws.
         // Otherwise the panel can be a few pixels narrower than the final glyph run.
-        fontClass(m, widthLimit, true),
+        fontCls,
         `text-${line.color}`
       ),
     }));
@@ -280,14 +268,15 @@ function measureTree(p, m, colors) {
   });
 }
 
-function renderContent(p, m, colors, width, lineHeight, layout) {
+function renderContent(p, m, colors, width, lineHeight, layout, nodes) {
   const widthLimit = maxContentWidth(p, m);
   const contentW = Math.max(1, width - m.padX * 2);
   const textWidthLimit = Math.max(1, Math.min(widthLimit, contentW));
-  const nodes = [];
+  const fontCls = fontClass(m, textWidthLimit, true);
   let cursorY = m.padY;
 
-  for (const line of layout.lines) {
+  for (let i = 0; i < layout.lines.length; i++) {
+    const line = layout.lines[i];
     cursorY += line.gapBefore;
     nodes.push(ui.text({
       key: line.key,
@@ -297,7 +286,7 @@ function renderContent(p, m, colors, width, lineHeight, layout) {
         ui.abs(m.padX, cursorY, contentW, lineHeight),
         // Prepared Java rows are wrapped by words before layout. Do not ellipsize
         // individual rows: the remaining text must be on the next row, not discarded.
-        fontClass(m, textWidthLimit, true),
+        fontCls,
         `text-${line.color}`
       ),
     }));
@@ -315,8 +304,6 @@ function renderContent(p, m, colors, width, lineHeight, layout) {
       class: ui.abs(Math.max(0, (width - footerW) * 0.5), cursorY, footerW, footerH),
     }));
   }
-
-  return nodes;
 }
 
 function renderTree(p, m, colors) {
@@ -424,7 +411,7 @@ function renderTree(p, m, colors) {
     }));
   }
 
-  children.push(...renderContent(p, m, colors, width, lineHeight, layout));
+  renderContent(p, m, colors, width, lineHeight, layout, children);
 
   return ui.root({
     key: "tooltip-panel",

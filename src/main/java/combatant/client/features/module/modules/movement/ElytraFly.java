@@ -13,16 +13,15 @@ import combatant.client.config.CommonSetting;
 import combatant.client.events.impl.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.MoverType;
-import net.minecraft.world.entity.player.Input;
-import combatant.client.mixins.accessors.InputAccessor;
-import net.minecraft.world.entity.projectile.FireworkRocketEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec2;
@@ -45,12 +44,17 @@ import combatant.client.features.module.modules.combat.ElytraTarget;
 import combatant.client.util.player.ElytraRecastUtil;
 import combatant.client.util.player.ElytraImpactDamageUtil;
 import combatant.client.util.aiming.RotationManager;
-import combatant.client.util.aiming.RotationUtil;
 import combatant.client.util.aiming.RotationTarget;
+import combatant.client.util.aiming.RotationUtil;
+import combatant.client.util.player.ElytraFlightPhysics;
+import combatant.client.util.pvp.client.CooldownsState;
+import combatant.client.util.screen.ClientScreen;
 import combatant.client.util.aiming.data.Rotation;
 import combatant.client.util.aiming.features.MovementCorrection;
+import combatant.client.util.combat.SprintController;
 import combatant.client.util.player.MovementUtil;
 import combatant.client.util.player.inventory.FireworkUseController;
+import combatant.client.util.player.inventory.PacketWindow;
 import combatant.client.util.player.inventory.InventorySwap;
 
 import java.util.List;
@@ -79,7 +83,43 @@ public class ElytraFly extends Module {
     private static final double DIVE_BOOST_MULTIPLIER = 2.0;
     private static final double PACKET_START_COLLISION_XZ_CONTRACT = 0.25;
     private static final double PACKET_START_COLLISION_Y_OFFSET = -0.3;
-    private static final double VANILLA_FIREWORK_BOOST = 0.1;
+    private static final int SHARED_FLAGS_DATA_ID = 0;
+    private static final int POSE_DATA_ID = 6;
+    private static final int FALL_FLYING_FLAG_BIT = 1 << 7;
+    private static final double GRIM_OPEN_AIR_CLEARANCE = 8.0;
+    private static final double GRIM_START_ALTITUDE_MARGIN = 1.0;
+    private static final double GRIM_PITCH_DEADBAND = 0.05;
+    private static final float GRIM_SPEED_PITCH_GAIN = 120.0f;
+    private static final float GRIM_CLIMB_PITCH_FACTOR = 0.625f;
+    private static final float GRIM_CRUISE_CLIMB_FACTOR = 0.5f;
+    private static final float GRIM_CRUISE_DIVE_PITCH = 5.0f;
+    private static final double GRIM_CRUISE_LOW_ALTITUDE = -0.5;
+    private static final double GRIM_CRUISE_HIGH_ALTITUDE = 1.5;
+    // Vanilla level glide settles near 30.2 b/s, so a target at or below that cannot accelerate.
+    private static final double GRIM_MIN_CRUISE_TARGET_BPS = 40.0;
+    private static final float GRIM_SPEED_TRIM_STEP = 4.0f;
+    private static final float GRIM_SPEED_PROPORTIONAL_GAIN = 60.0f;
+    private static final float GRIM_SPEED_INTEGRAL_GAIN = 3.0f;
+    private static final double GRIM_ROCKET_KICK_SPEED = 1.60;
+    private static final double GRIM_ROCKET_KICK_MARGIN = 0.05;
+    // 18 blocks keeps the recovery cycle short and comfortable while still reaching the 40 b/s target.
+    private static final double GRIM_CRUISE_RECOVER_DROP = 18.0;
+    private static final double GRIM_CRUISE_RECOVER_LOW_CLEARANCE_DROP = 4.0;
+    private static final double GRIM_CRUISE_CLEARANCE_SCAN = 24.0;
+    private static final double GRIM_CRUISE_RECOVER_TOP = 0.0;
+    private static final float GRIM_RECOVERY_CLIMB_FACTOR = 0.375f;
+    private static final float GRIM_TERRAIN_DIVE_PITCH = 8.0f;
+    static final float GRIM_BOUNCE_PITCH = 75.0f;
+    private static final float GRIM_BOUNCE_PITCH_STEP = 18.0f;
+    private static final float GRIM_PITCH_COMMAND_STEP = 6.0f;
+    private static final float GRIM_MANUAL_PITCH_COMMAND_STEP = 10.0f;
+    private static final float SETTLE_YAW_TOLERANCE = 6.0f;
+    private static final float SETTLE_PITCH_TOLERANCE = 6.0f;
+    private static final float CONTROL_HOLD_VELOCITY_GAIN = 18.0f;
+    private static final float CONTROL_HOLD_ALTITUDE_GAIN = 3.0f;
+    private static final float CONTROL_TERRAIN_FLARE_PITCH = 10.0f;
+    private static final double CONTROL_TERRAIN_FLARE_CLEARANCE = 4.0;
+    private static final int FIREWORK_PREP_TIMEOUT_TICKS = 10;
     private static final double VULCAN_HORIZONTAL_CAP = 4.13;
     private static final double VULCAN_ASCENT_CAP = 1.435;
     private static final double VULCAN_BURST_ACCELERATION = 0.16;
@@ -101,9 +141,9 @@ public class ElytraFly extends Module {
     @SettingId private final NumberValue<Float> horizontalSpeed =
             new NumberValue<Float>("elytrafly_speed_horizontal", 0.0f, 0.0f, 8.0f).visibleWhen(() -> mode.get() == Mode.STATIC && speedEnabled.get());
     @SettingId private final BooleanValue notInFluid = new BooleanValue("elytrafly_not_in_fluid", false);
-    @SettingId private final BooleanValue durabilityExploit = new BooleanValue("elytrafly_durability_exploit", false);
+    @SettingId private final BooleanValue durabilityExploit = new BooleanValue("elytrafly_durability_exploit", false).visibleWhen(() -> false);
     @SettingId private final BooleanValue staticDurabilityExploitNotWhileNoMove =
-            new BooleanValue("elytrafly_static_durability_exploit_not_while_no_move", false).visibleWhen(() -> mode.get() == Mode.STATIC);
+            new BooleanValue("elytrafly_static_durability_exploit_not_while_no_move", false).visibleWhen(() -> false);
     @SettingId private final BooleanValue staticGlide =
             new BooleanValue("elytrafly_static_glide", false).visibleWhen(() -> mode.get() == Mode.STATIC);
     @SettingId private final NumberValue<Float> staticVerticalGlide =
@@ -117,6 +157,11 @@ public class ElytraFly extends Module {
     @BindSetting @SettingId("vulcan_boost_key") private final ActionBind vulcanBoostKey = new ActionBind(new KeyBindValue("elytrafly_vulcan_boost_key", "NONE"), BindMode.HOLD)
             .visibleWhen(this::isVulcanMode)
             .withExecutionGate(() -> isEnabled() && isVulcanMode());
+    private boolean isControlOrGrimMode() {
+        Mode current = mode.get();
+        return current == Mode.CONTROL || current == Mode.GRIM;
+    }
+
     @SettingId private final BooleanValue waterDragReduction = new BooleanValue("elytrafly_water_drag_reduction", false).visibleWhen(this::isVulcanMode);
     @SettingId private final NumberValue<Float> boostSpeed =
             new NumberValue<Float>("elytrafly_boost_speed", 0.018f, 0.001f, 2.0f).visibleWhen(() -> mode.get() == Mode.BOOST);
@@ -137,39 +182,39 @@ public class ElytraFly extends Module {
     @SettingId private final NumberValue<Float> boostDiveEfficiency =
             new NumberValue<Float>("elytrafly_boost_dive_efficiency", 0.8f, 0.4f, 1.5f).visibleWhen(() -> mode.get() == Mode.BOOST && boostDiveMechanics.get());
     @SettingId private final BooleanValue fireworkConsiderInventory =
-            new BooleanValue("elytrafly_firework_consider_inventory", false).visibleWhen(() -> mode.get() == Mode.FIREWORK || mode.get() == Mode.CONTROL);
+            new BooleanValue("elytrafly_firework_consider_inventory", false).visibleWhen(() -> mode.get() == Mode.FIREWORK || isControlOrGrimMode());
     @SettingId private final NumberValue<Float> controlSpeedTarget =
-            new NumberValue<Float>("elytrafly_control_speed_target", 30.0f, 10.0f, 80.0f).visibleWhen(() -> mode.get() == Mode.CONTROL);
+            new NumberValue<Float>("elytrafly_control_speed_target", 30.0f, 10.0f, 80.0f).visibleWhen(this::isControlOrGrimMode);
     @SettingId private final NumberValue<Float> controlClimbPitch =
-            new NumberValue<Float>("elytrafly_control_climb_pitch", 40.0f, 5.0f, 80.0f).visibleWhen(() -> mode.get() == Mode.CONTROL);
+            new NumberValue<Float>("elytrafly_control_climb_pitch", 40.0f, 5.0f, 80.0f).visibleWhen(this::isControlOrGrimMode);
     @SettingId private final NumberValue<Float> controlDivePitch =
-            new NumberValue<Float>("elytrafly_control_dive_pitch", 35.0f, 5.0f, 80.0f).visibleWhen(() -> mode.get() == Mode.CONTROL);
+            new NumberValue<Float>("elytrafly_control_dive_pitch", 35.0f, 5.0f, 80.0f).visibleWhen(this::isControlOrGrimMode);
     @SettingId private final NumberValue<Float> controlTurnSpeed =
-            new NumberValue<Float>("elytrafly_control_turn_speed", 12.0f, 1.0f, 60.0f).visibleWhen(() -> mode.get() == Mode.CONTROL);
+            new NumberValue<Float>("elytrafly_control_turn_speed", 12.0f, 1.0f, 60.0f).visibleWhen(this::isControlOrGrimMode);
     @SettingId private final BooleanValue controlHoldAltitude =
-            new BooleanValue("elytrafly_control_hold_altitude", true).visibleWhen(() -> mode.get() == Mode.CONTROL);
+            new BooleanValue("elytrafly_control_hold_altitude", true).visibleWhen(this::isControlOrGrimMode);
     @SettingId private final NumberValue<Float> controlMinSpeed =
-            new NumberValue<Float>("elytrafly_control_min_speed", 18.0f, 5.0f, 60.0f).visibleWhen(() -> mode.get() == Mode.CONTROL);
+            new NumberValue<Float>("elytrafly_control_min_speed", 18.0f, 5.0f, 60.0f).visibleWhen(this::isControlOrGrimMode);
     @SettingId private final BooleanValue controlAutoFirework =
-            new BooleanValue("elytrafly_control_auto_firework", true).visibleWhen(() -> mode.get() == Mode.CONTROL);
+            new BooleanValue("elytrafly_control_auto_firework", true).visibleWhen(this::isControlOrGrimMode);
     @SettingId private final NumberValue<Integer> fireworkCooldownMin =
             new NumberValue<Integer>("elytrafly_firework_cooldown_min", 20, 0, 300).visibleWhen(() -> mode.get() == Mode.FIREWORK);
     @SettingId private final NumberValue<Integer> fireworkCooldownMax =
             new NumberValue<Integer>("elytrafly_firework_cooldown_max", 20, 0, 300).visibleWhen(() -> mode.get() == Mode.FIREWORK);
-    @SettingId private final BooleanValue fireworkSilentRotation =
-            new BooleanValue("elytrafly_firework_silent_rotation", true).visibleWhen(() -> mode.get() == Mode.FIREWORK);
+    @SettingId private final BooleanValue aimFirework =
+            new BooleanValue("elytrafly_firework_silent_rotation", false).visibleWhen(() -> mode.get() == Mode.FIREWORK);
     @SettingId private final NumberValue<Float> fireworkPitch =
-            new NumberValue<Float>("elytrafly_firework_pitch", 0.0f, -90.0f, 90.0f).visibleWhen(() -> mode.get() == Mode.FIREWORK && fireworkSilentRotation.get());
+            new NumberValue<Float>("elytrafly_firework_pitch", 0.0f, -90.0f, 90.0f).visibleWhen(() -> mode.get() == Mode.FIREWORK && aimFirework.get());
     @SettingId private final BooleanValue fireworkVelocityControl =
-            new BooleanValue("elytrafly_firework_velocity_control", false).visibleWhen(() -> mode.get() == Mode.FIREWORK);
+            new BooleanValue("elytrafly_firework_velocity_control", false).visibleWhen(() -> false);
     @SettingId private final NumberValue<Float> fireworkVelocityFactor =
-            new NumberValue<Float>("elytrafly_firework_velocity_factor", 1.0f, 0.0f, 20.0f).visibleWhen(() -> mode.get() == Mode.FIREWORK && fireworkVelocityControl.get());
+            new NumberValue<Float>("elytrafly_firework_velocity_factor", 1.0f, 0.0f, 20.0f).visibleWhen(() -> false);
     @SettingId private final BooleanValue packetAutoStart =
             new BooleanValue("elytrafly_packet_auto_start", true).visibleWhen(() -> mode.get() == Mode.PACKET);
     @SettingId private final EnumValue<PacketSubMode> packetSubMode =
-            new EnumValue<>("elytrafly_packet_sub_mode", PacketSubMode.MOTION, PacketSubMode.values()).visibleWhen(() -> mode.get() == Mode.PACKET);
+            new EnumValue<>("elytrafly_packet_sub_mode", PacketSubMode.NORMAL, PacketSubMode.values()).visibleWhen(() -> mode.get() == Mode.PACKET);
     @SettingId private final BooleanValue packetCancelCorrections =
-            new BooleanValue("elytrafly_packet_cancel_corrections", true).visibleWhen(() -> mode.get() == Mode.PACKET);
+            new BooleanValue("elytrafly_packet_cancel_corrections", false).visibleWhen(() -> mode.get() == Mode.PACKET);
     private boolean needsToRestart;
     private Mode lastMode = mode.get();
     private float currentAcceleration;
@@ -177,11 +222,18 @@ public class ElytraFly extends Module {
     private boolean cachedGroundCheck;
     private int groundCheckCooldown;
     private int fireworkSkipTicks;
-    private boolean queuedFireworkUse;
+    private Mode queuedFireworkMode;
+    private boolean pendingFireworkSlotPrep;
+    private int pendingFireworkSlotPrepTicks;
+    private int fireworkPendingSelectTarget = -1;
+    private int preFireworkClientSlot = -1;
+    private int preparedFireworkSlot = -1;
+    private int lastPacketStartTick = Integer.MIN_VALUE;
     private boolean controlActive;
     private boolean controlHolding;
     private float controlHeading;
     private double controlHoldY;
+    private final GrimGlideState grimGlideState = new GrimGlideState();
     private final VulcanBuffer vulcanLimit = new VulcanBuffer(1.0, 0.25);
     private final VulcanBuffer vulcanAcceleration = new VulcanBuffer(6.0, 0.125);
     private final VulcanBuffer vulcanRapidAcceleration = new VulcanBuffer(3.0, 0.1);
@@ -221,15 +273,86 @@ public class ElytraFly extends Module {
         vulcanLastGlideTick = Integer.MIN_VALUE;
         GaugeRegistry.removeOwner("elytrafly");
         RotationManager.INSTANCE.clear(this);
+        restorePreFireworkSlot();
         InventorySwap.INSTANCE.releaseHotbar(this);
         resetRuntimeState();
+    }
+
+    @EventHandler(priority = -10)
+    private void onGameTick(GameTickEvent event) {
+        if (!isEnabled()) return;
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player == null || mc.level == null || mc.getConnection() == null
+                || !player.isFallFlying() || shouldNotOperate(player) || shouldStopOperating(player)) {
+            cancelPendingFireworkSlotPrep();
+            return;
+        }
+
+        if (!pendingFireworkSlotPrep) return;
+        Mode currentMode = mode.get();
+        boolean modeSupported = currentMode == Mode.GRIM || currentMode == Mode.CONTROL || currentMode == Mode.FIREWORK;
+        if (currentMode == Mode.GRIM && !controlAutoFirework.get()) {
+            cancelPendingFireworkSlotPrep();
+            return;
+        }
+        boolean usable = modeSupported && shouldUseFirework(player);
+        boolean gateBlocked = currentMode == Mode.GRIM
+                && (!RotationManager.INSTANCE.ownsActiveRotation(this)
+                || !PacketWindow.INSTANCE.slotChangeAllowed());
+        FireworkPrepAction action = fireworkPrepAction(
+                ++pendingFireworkSlotPrepTicks, modeSupported, usable, gateBlocked);
+        if (action == FireworkPrepAction.CANCEL) {
+            cancelPendingFireworkSlotPrep();
+            return;
+        }
+
+        boolean offhandRocket = player.getOffhandItem().is(Items.FIREWORK_ROCKET);
+        int targetSlot = offhandRocket
+                ? InventorySwap.INSTANCE.clientSelectedSlot()
+                : findHotbarFireworkSlot(player);
+        if (targetSlot < 0) {
+            cancelPendingFireworkSlotPrep();
+            return;
+        }
+
+        // A deferred firework switch may already have reached the server while the raw client slot is still old;
+        // remember the original slot before anything confirms or consumes the deferred request.
+        int deferredOrigin = offhandRocket ? -1 : InventorySwap.INSTANCE.deferredSelectOriginSlot(targetSlot);
+        if (!offhandRocket && preFireworkClientSlot < 0 && deferredOrigin >= 0 && deferredOrigin != targetSlot) {
+            preFireworkClientSlot = deferredOrigin;
+            preparedFireworkSlot = targetSlot;
+        }
+        if (action == FireworkPrepAction.WAIT) {
+            if (!offhandRocket && InventorySwap.INSTANCE.pendingSelectSlot() == targetSlot) {
+                fireworkPendingSelectTarget = targetSlot;
+            }
+            return;
+        }
+
+        int currentClientSlot = InventorySwap.INSTANCE.clientSelectedSlot();
+        if (InventorySwap.INSTANCE.selectHotbar(targetSlot, this)) {
+            int restoreFrom = offhandRocket ? -1
+                    : currentClientSlot != targetSlot ? currentClientSlot : deferredOrigin;
+            if (!offhandRocket && preFireworkClientSlot < 0
+                    && restoreFrom >= 0 && restoreFrom != targetSlot) {
+                preFireworkClientSlot = restoreFrom;
+                preparedFireworkSlot = targetSlot;
+            }
+            if (!offhandRocket) fireworkPendingSelectTarget = -1;
+            pendingFireworkSlotPrep = false;
+            pendingFireworkSlotPrepTicks = 0;
+        } else if (!offhandRocket && InventorySwap.INSTANCE.pendingSelectSlot() == targetSlot) {
+            fireworkPendingSelectTarget = targetSlot;
+        }
     }
 
     @Override
     public void onTick() {
         GaugeRegistry.updateAnnotated("elytrafly", this);
-        LocalPlayer player = mc.player;
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null || mc.level == null) {
+            RotationManager.INSTANCE.clear(this);
+            restorePreFireworkSlot();
             resetRuntimeState();
             return;
         }
@@ -240,48 +363,73 @@ public class ElytraFly extends Module {
             resetVulcanState();
         }
 
-        if (shouldNotOperate(player)) {
+        if (shouldNotOperate(player) || shouldStopOperating(player)) {
             ElytraRecastUtil.INSTANCE.reset(this);
-            needsToRestart = false;
+            RotationManager.INSTANCE.release(this);
+            restorePreFireworkSlot();
             resetModeState(mode.get());
-            return;
-        }
-
-        if (shouldStopOperating(player) && player.isFallFlying()) {
-            player.stopFallFlying();
-            needsToRestart = false;
             return;
         }
 
         if (player.isFallFlying()) {
             ElytraRecastUtil.INSTANCE.reset(this);
-            applyTickMode(player);
-
-            if (durabilityExploit.get() && shouldRunDurabilityExploit()) {
-                needsToRestart = true;
+            if (preFireworkClientSlot >= 0 && queuedFireworkMode == null && !pendingFireworkSlotPrep) {
+                restorePreFireworkSlot();
             }
-        } else if (needsToRestart && durabilityExploit.get()) {
-            // Blatant (durability exploit only): forged start packet.
-            suppressJumpInput(player);
-            player.startFallFlying();
-            sendStartGlidingPacket(player);
-        } else if (mode.get() != Mode.PACKET && instantStart.get() && mc.options.keyJump.isDown()) {
-            // Legal start: release jump for a tick, then press it so vanilla sends START_FALL_FLYING itself.
-            needsToRestart = false;
-            ElytraRecastUtil.INSTANCE.request(this, player, ElytraRecastUtil.Mode.GRIM, false, true, false, 0);
-            ElytraRecastUtil.INSTANCE.tick(this, player);
+            if (mode.get() == Mode.BOOST) applyBoostTick(player);
+            return;
+        }
+
+        queuedFireworkMode = null;
+        pendingFireworkSlotPrep = false;
+        pendingFireworkSlotPrepTicks = 0;
+        restorePreFireworkSlot();
+        controlActive = false;
+        controlHolding = false;
+        grimGlideState.reset();
+        RotationManager.INSTANCE.release(this);
+        Mode currentMode = mode.get();
+        if (currentMode == Mode.BOOST) resetBoostState();
+        if (currentMode != Mode.PACKET) {
+            if (ElytraRecastUtil.INSTANCE.isOwnedByOther(this)) {
+                return;
+            }
+            boolean autoStart = currentMode == Mode.GRIM;
+            boolean jumpPressed = mc.options != null && mc.options.keyJump.isDown();
+            boolean manualFlightStart = (currentMode == Mode.CONTROL || currentMode == Mode.FIREWORK)
+                    && (instantStart.get() || jumpPressed);
+            if (autoStart && !player.onGround() && !player.isFallFlying()
+                    && !shouldUseFirework(player) && hasGroundBelow(player, GRIM_OPEN_AIR_CLEARANCE)
+                    && canPacketStartGliding(player) && player.tickCount != lastPacketStartTick
+                    && isMovingHorizontally()) {
+                player.startFallFlying();
+                sendStartGlidingPacket(player);
+                lastPacketStartTick = player.tickCount;
+                ElytraRecastUtil.INSTANCE.reset(this);
+            } else if (autoStart || manualFlightStart || (instantStart.get() && jumpPressed)) {
+                boolean requireJump = !autoStart && !instantStart.get();
+                ElytraRecastUtil.INSTANCE.request(this, player, recastModeFor(currentMode), requireJump, false, 0, autoStart);
+            } else {
+                ElytraRecastUtil.INSTANCE.reset(this);
+            }
         } else {
-            needsToRestart = false;
             ElytraRecastUtil.INSTANCE.reset(this);
         }
     }
 
     @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        RotationManager.INSTANCE.clear(this);
+        preFireworkClientSlot = -1;
+        resetRuntimeState();
+    }
+
+    @EventHandler
     private void onMove(PlayerMoveEvent event) {
-        LocalPlayer player = mc.player;
+        LocalPlayer player = mc != null ? mc.player : null;
         if (player == null || mc.level == null) return;
         if (event.getType() != MoverType.SELF) return;
-        if (!isEnabled() || !player.isFallFlying() || shouldNotOperate(player)) return;
+        if (!isEnabled() || !player.isFallFlying() || shouldNotOperate(player) || shouldStopOperating(player)) return;
 
         switch (mode.get()) {
             case STATIC -> applyStaticMove(event, player);
@@ -293,34 +441,49 @@ public class ElytraFly extends Module {
 
     @EventHandler(priority = ROTATION_EVENT_PRIORITY)
     private void onRotationUpdate(RotationUpdateEvent event) {
-        if (event.getType() != RotationUpdateEvent.Type.PRE) {
-            return;
-        }
-
-        LocalPlayer player = mc.player;
-        if (player == null || mc.level == null) {
-            return;
-        }
-
-        if (!isEnabled() || shouldNotOperate(player)) {
+        if (event.getType() != RotationUpdateEvent.Type.PRE) return;
+        queuedFireworkMode = null;
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (!isEnabled() || player == null || mc.level == null) {
+            controlActive = false;
+            controlHolding = false;
+            cancelPendingFireworkSlotPrep();
             RotationManager.INSTANCE.clear(this);
             return;
         }
-
-        if (mode.get() == Mode.CONTROL) {
-            if (player.isFallFlying()) {
-                applyControl(player);
+        Mode currentMode = mode.get();
+        if (!player.isFallFlying() || shouldNotOperate(player) || shouldStopOperating(player)) {
+            if (currentMode == Mode.GRIM && !shouldNotOperate(player) && !shouldStopOperating(player)
+                    && isGrimBounceWithoutFireworksActive(player)) {
+                applyGrimBouncePreAim(player);
                 return;
             }
             controlActive = false;
-        }
-
-        if (mode.get() == Mode.FIREWORK && fireworkSilentRotation.get() && queuedFireworkUse && player.isFallFlying()) {
-            queueSilentRotation(player.getYRot(), fireworkPitch.get(), FIREWORK_ROTATION_PRIORITY, 3);
+            controlHolding = false;
+            cancelPendingFireworkSlotPrep();
+            RotationManager.INSTANCE.release(this);
             return;
         }
-
-        RotationManager.INSTANCE.clear(this);
+        if (currentMode == Mode.CONTROL) {
+            applyControl(player);
+            return;
+        }
+        if (currentMode == Mode.GRIM) {
+            applyGrimFlight(player);
+            return;
+        }
+        controlActive = false;
+        controlHolding = false;
+        if (currentMode == Mode.FIREWORK && shouldUseFirework(player)) {
+            if (aimFirework.get()) {
+                applyFireworkAim(player);
+            } else {
+                RotationManager.INSTANCE.release(this);
+                queuedFireworkMode = Mode.FIREWORK;
+            }
+            return;
+        }
+        RotationManager.INSTANCE.release(this);
     }
 
     private void queueSilentRotation(float yaw, float pitch, int priority, int resetTicks) {
@@ -338,8 +501,54 @@ public class ElytraFly extends Module {
         RotationManager.INSTANCE.setRotationTarget(plan, priority, this);
     }
 
+    private Rotation resolveSilentBaseRotation(LocalPlayer player) {
+        Rotation current = RotationManager.INSTANCE.ownsActiveRotation(this)
+                ? RotationManager.INSTANCE.getCurrentRotation()
+                : null;
+        if (current != null) return current;
+        Rotation server = RotationManager.INSTANCE.getServerRotation();
+        if (server != null && server != Rotation.ZERO) return server;
+        return new Rotation(player.getYRot(), player.getXRot(), true);
+    }
+
+    private void applyFireworkAim(LocalPlayer player) {
+        Rotation base = resolveSilentBaseRotation(player);
+        float targetYaw = player.getYRot();
+        float targetPitch = Math.clamp(fireworkPitch.get(), -90.0f, 90.0f);
+
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        float step = 12.0f * (0.85f + 0.3f * random.nextFloat());
+        float yawDiff = RotationUtil.angleDifference(targetYaw, base.yaw());
+        float pitchDiff = targetPitch - base.pitch();
+        float yawStep = Math.clamp(yawDiff, -step, step);
+        float pitchStep = Math.clamp(pitchDiff, -step, step);
+        float yawRemaining = yawDiff - yawStep;
+        float pitchRemaining = pitchDiff - pitchStep;
+
+        float newYaw = base.yaw() + yawStep;
+        float newPitch = base.pitch() + pitchStep;
+        if (Math.abs(yawRemaining) < 1.0f && Math.abs(pitchRemaining) < 1.0f) {
+            float yawJitter = (random.nextFloat() - 0.5f) * 0.5f;
+            float pitchJitter = (random.nextFloat() - 0.5f) * 0.4f;
+            if (Math.abs(yawJitter) < 0.05f) {
+                yawJitter = Math.copySign(0.12f, random.nextBoolean() ? 1.0f : -1.0f);
+            }
+            if (Math.abs(pitchJitter) < 0.04f) {
+                pitchJitter = Math.copySign(0.10f, random.nextBoolean() ? 1.0f : -1.0f);
+            }
+            newYaw += yawJitter;
+            newPitch += pitchJitter;
+        }
+        newPitch = Math.clamp(newPitch, -90.0f, 90.0f);
+
+        queueSilentRotation(newYaw, newPitch, FIREWORK_ROTATION_PRIORITY, 3);
+        if (Math.abs(yawRemaining) <= 10.0f && Math.abs(pitchRemaining) <= 1.0f) {
+            queuedFireworkMode = Mode.FIREWORK;
+        }
+    }
+
     public boolean shouldNotOperate() {
-        return mc.player == null || shouldNotOperate(mc.player);
+        return mc == null || mc.player == null || shouldNotOperate(mc.player);
     }
 
     @GaugeConnect(id = "speed", labelKey = "hud.gauges.elytrafly.speed",
@@ -367,14 +576,15 @@ public class ElytraFly extends Module {
 
     private GaugeRegistry.Sample vulcanGauge(double used, double max) {
         boolean active = isEnabled() && mode.get() == Mode.VULCAN_297
-                && mc.player != null && vulcanMotionActive(mc.player);
+                && mc != null && mc.player != null && vulcanMotionActive(mc.player);
         float fill = (float) (1.0 - Math.clamp(used / max, 0.0, 1.0));
         return new GaugeRegistry.Sample(fill, true,
                 active, GaugeRegistry.Flow.DRAIN, "");
     }
 
     private static boolean vulcanMotionActive(LocalPlayer player) {
-        return player.isFallFlying() && player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
+        return player != null && player.isFallFlying()
+                && ElytraRecastUtil.isElytraUsable(player.getItemBySlot(EquipmentSlot.CHEST));
     }
 
     public Vec3 predictTargetingPos(LocalPlayer player) {
@@ -386,24 +596,14 @@ public class ElytraFly extends Module {
     }
 
     private boolean shouldNotOperate(LocalPlayer player) {
-        if (player == null) return true;
+        if (player == null || mc == null || mc.player != player || mc.level == null || mc.level != player.level()
+                || mc.getConnection() == null || mc.options == null || player.input == null
+                || player != mc.getCameraEntity() || ClientScreen.current(mc) != null
+                || !player.isAlive() || player.isRemoved() || player.isSpectator() || player.isSleeping()
+                || player.isPassenger() || player.getAbilities().flying || player.hasEffect(MobEffects.LEVITATION)
+                || !ElytraRecastUtil.isElytraUsable(player.getItemBySlot(EquipmentSlot.CHEST))) return true;
         ElytraTarget target = Modules.get(ElytraTarget.class);
-        if (target != null && target.isControllingFlight()) return true;
-        if (player.isPassenger()) return true;
-        if (player.hasEffect(MobEffects.LEVITATION)) return true;
-        if (player.getAbilities().instabuild && mode.get() != Mode.VULCAN_297) return true;
-
-        ItemStack chest = player.getItemBySlot(EquipmentSlot.CHEST);
-        return !chest.is(Items.ELYTRA) || nextDamageWillBreak(chest);
-    }
-
-    private void applyTickMode(LocalPlayer player) {
-        switch (mode.get()) {
-            case BOOST -> applyBoostTick(player);
-            case FIREWORK -> applyFireworkTick(player);
-            default -> {
-            }
-        }
+        return target != null && target.isControllingFlight();
     }
 
     private void applyStaticMove(PlayerMoveEvent event, LocalPlayer player) {
@@ -473,17 +673,11 @@ public class ElytraFly extends Module {
         event.setMovement(new Vec3(movement.x, newY, movement.z));
     }
 
-    private void applyFireworkTick(LocalPlayer player) {
-        if (!shouldUseFirework(player)) {
-            return;
-        }
-        queuedFireworkUse = true;
-    }
-
     private boolean canPacketStartGliding(LocalPlayer player) {
-        if (player == null || mc.level == null) return false;
-        if (player.onGround() || player.isFallFlying() || player.isInWater() || player.isInLava()) return false;
-        if (player.getDeltaMovement().y > 0.0) return false;
+        if (player == null || mc == null || mc.level == null) return false;
+        if (player.onGround() || player.isFallFlying() || isInLiquid(player)
+                || player.onClimbable() || player.isAutoSpinAttack()) return false;
+        if (player.getDeltaMovement().y >= 0.0 || PacketWindow.INSTANCE.isPostMovement()) return false;
 
         var collisionBox = player.getBoundingBox()
                 .inflate(-PACKET_START_COLLISION_XZ_CONTRACT, 0.0, -PACKET_START_COLLISION_XZ_CONTRACT)
@@ -491,17 +685,9 @@ public class ElytraFly extends Module {
         return !mc.level.getBlockCollisions(player, collisionBox).iterator().hasNext();
     }
 
-    /**
-     * CONTROL mode: the module never touches velocity. It only picks a smooth silent rotation; vanilla elytra
-     * physics (client and the server/Grim simulation) turn that rotation into travel.
-     * Heading = camera yaw + WASD offset (held when no keys); pitch = climb / dive / hold-altitude or speed glide.
-     */
+    /** Use silent rotation so vanilla elytra physics turn the heading into flight without snapping the camera. */
     private void applyControl(LocalPlayer player) {
-        Rotation server = RotationManager.INSTANCE.getServerRotation();
-        Rotation base = server != null && server != Rotation.ZERO
-                ? server
-                : new Rotation(player.getYRot(), player.getXRot(), true);
-
+        Rotation base = resolveSilentBaseRotation(player);
         Vec3 velocity = player.getDeltaMovement();
         double speed = velocity.length();
         double targetSpeed = controlSpeedTarget.get() / 20.0;
@@ -542,116 +728,635 @@ public class ElytraFly extends Module {
             }
             double altitudeError = controlHoldY - player.getY();
             belowHoldAltitude = altitudeError > 1.0;
-            desiredPitch = Math.clamp((float) (velocity.y * 25.0 - altitudeError * 4.0), -maxUp, down);
+            desiredPitch = computeControlHoldPitch(velocity.y, altitudeError, maxUp, down);
+            boolean groundNear = hasGroundBelow(player, GRIM_OPEN_AIR_CLEARANCE);
+            boolean veryClose = groundNear && hasGroundBelow(player, CONTROL_TERRAIN_FLARE_CLEARANCE);
+            desiredPitch = applyControlTerrainPitchGuard(
+                    desiredPitch, groundNear, veryClose, velocity.y, maxUp);
         } else {
             controlHolding = false;
-            desiredPitch = Math.clamp((float) ((targetSpeed - speed) / targetSpeed * 60.0), -maxUp, down);
+            desiredPitch = computeControlSpeedPitch(speed, targetSpeed, maxUp, down);
         }
 
-        ThreadLocalRandom random = ThreadLocalRandom.current();
-        // Randomised per-tick step: never an exactly repeated delta (AimDuplicateLook), never a snap.
-        float step = controlTurnSpeed.get() * (0.85f + 0.3f * random.nextFloat());
-        float yawDiff = RotationUtil.angleDifference(controlHeading, base.yaw());
-        float pitchDiff = desiredPitch - base.pitch();
-        float yawStep = Math.clamp(yawDiff, -step, step);
-        float pitchStep = Math.clamp(pitchDiff, -step, step);
-        float yawRemaining = yawDiff - yawStep;
-        float pitchRemaining = pitchDiff - pitchStep;
+        Rotation next = stepSilentRotationComfort(base, controlHeading, desiredPitch,
+                controlTurnSpeed.get(), clampComfortPitchStep(controlTurnSpeed.get()));
+        float yawRemaining = RotationUtil.angleDifference(controlHeading, next.yaw());
+        float pitchRemaining = desiredPitch - next.pitch();
 
-        float newYaw = base.yaw() + yawStep;
-        float newPitch = base.pitch() + pitchStep;
-        if (Math.abs(yawRemaining) < 1.0f && Math.abs(pitchRemaining) < 1.0f) {
-            // Settled: keep a tiny human-like drift so consecutive rotation packets are not identical.
-            newYaw += (random.nextFloat() - 0.5f) * 0.5f;
-            newPitch += (random.nextFloat() - 0.5f) * 0.4f;
-        }
-        newPitch = Math.clamp(newPitch, -90.0f, 90.0f);
+        queueSilentRotation(next.yaw(), next.pitch(), FIREWORK_ROTATION_PRIORITY, 2);
 
-        queueSilentRotation(newYaw, newPitch, FIREWORK_ROTATION_PRIORITY, 2);
-
-        boolean settled = Math.abs(yawRemaining) <= 10.0f && Math.abs(pitchRemaining) <= 8.0f;
-        // Gliding alone always loses height, so climbing and holding an altitude from below both need rockets.
-        boolean needBoost = speed < minSpeed || ((climb || belowHoldAltitude) && speed < targetSpeed);
-        if (controlAutoFirework.get() && settled && needBoost && shouldUseFirework(player)) {
-            queuedFireworkUse = true;
+        boolean settled = Math.abs(yawRemaining) <= SETTLE_YAW_TOLERANCE
+                && Math.abs(pitchRemaining) <= SETTLE_PITCH_TOLERANCE;
+        if (controlAutoFirework.get() && settled
+                && needsBoost(speed, minSpeed, targetSpeed, climb || belowHoldAltitude, dive)
+                && shouldUseFirework(player)) {
+            queuedFireworkMode = Mode.CONTROL;
         }
     }
 
-    private boolean serverRotationIsControlRotation(EventSync event) {
-        Rotation current = RotationManager.INSTANCE.getCurrentRotation();
-        return RotationManager.INSTANCE.ownsActiveRotation(this)
-                && Math.abs(RotationUtil.angleDifference(event.getYaw(), current.yaw())) < 1.0E-3f
-                && Math.abs(event.getPitch() - current.pitch()) < 1.0E-3f;
+    /** Steer through vanilla glide physics, cruising on gentle pitch with auto-fireworks and cycling otherwise. */
+    private void applyGrimFlight(LocalPlayer player) {
+        Rotation base = resolveSilentBaseRotation(player);
+        Vec3 velocity = player.getDeltaMovement();
+        double horizontalSpeed = velocity.horizontalDistance();
+        double targetSpeed = grimTargetSpeed(controlSpeedTarget.get()) / 20.0;
+        double minSpeed = controlMinSpeed.get() / 20.0;
+        boolean climb = mc.options.keyJump.isDown() && !mc.options.keyShift.isDown();
+        boolean dive = mc.options.keyShift.isDown() && !mc.options.keyJump.isDown();
+
+        if (!controlActive) {
+            controlActive = true;
+            controlHolding = false;
+            controlHeading = base.yaw();
+            controlHoldY = player.getY() + GRIM_START_ALTITUDE_MARGIN;
+            grimGlideState.reset();
+            grimGlideState.pitchCommand = Float.isFinite(base.pitch()) ? base.pitch() : 0.0f;
+        }
+
+        float forward = (mc.options.keyUp.isDown() ? 1.0f : 0.0f) - (mc.options.keyDown.isDown() ? 1.0f : 0.0f);
+        float strafe = (mc.options.keyRight.isDown() ? 1.0f : 0.0f) - (mc.options.keyLeft.isDown() ? 1.0f : 0.0f);
+        if (forward != 0.0f || strafe != 0.0f) {
+            controlHeading = player.getYRot() + (float) Math.toDegrees(Math.atan2(strafe, forward));
+        }
+
+        float maxUp = controlClimbPitch.get();
+        float down = controlDivePitch.get();
+        boolean openAir = !hasGroundBelow(player, GRIM_OPEN_AIR_CLEARANCE);
+        boolean nearTerrain = openAir && hasGroundBelow(player, GRIM_CRUISE_CLEARANCE_SCAN);
+        double altitudeError = player.getY() - controlHoldY;
+        boolean autoFirework = controlAutoFirework.get();
+        boolean altitudeHold = controlHoldAltitude.get();
+        var boost = FireworkUseController.INSTANCE.getBoostState(player);
+        boolean boosting = boost.active() || boost.awaitingSpawn();
+        boolean canLaunch = shouldUseFirework(player);
+        boolean rocketAvailable = boosting || canLaunch;
+        boolean manualInput = climb || dive;
+        double recoverDrop = nearTerrain
+                ? GRIM_CRUISE_RECOVER_LOW_CLEARANCE_DROP : GRIM_CRUISE_RECOVER_DROP;
+        boolean recovering = updateGrimRocketRecovery(
+                grimGlideState,
+                autoFirework && altitudeHold,
+                rocketAvailable,
+                boosting,
+                openAir,
+                manualInput,
+                altitudeError,
+                recoverDrop,
+                GRIM_CRUISE_RECOVER_TOP
+        );
+
+        float rawDesiredPitch;
+        if (climb) {
+            grimGlideState.phase = GrimGlidePhase.CLIMB;
+            grimGlideState.speedPitchTrim = 0.0;
+            rawDesiredPitch = -maxUp;
+        } else if (dive) {
+            grimGlideState.phase = GrimGlidePhase.DIVE;
+            grimGlideState.speedPitchTrim = 0.0;
+            rawDesiredPitch = down;
+        } else if (!openAir) {
+            // Near ground: hold level when rockets are available; pitch down to 75 deg for Grim no-firework bounce acceleration.
+            grimGlideState.speedPitchTrim = 0.0;
+            rawDesiredPitch = grimBouncePitch(rocketAvailable);
+            grimGlideState.phase = rawDesiredPitch > GRIM_PITCH_DEADBAND ? GrimGlidePhase.DIVE : GrimGlidePhase.LEVEL;
+        } else if (recovering) {
+            // Climb with rockets back to the hold altitude, then level to shed upward momentum.
+            grimGlideState.phase = GrimGlidePhase.CLIMB;
+            grimGlideState.speedPitchTrim = 0.0;
+            rawDesiredPitch = boosting && altitudeError >= GRIM_CRUISE_RECOVER_TOP
+                    ? 0.0f : -maxUp * GRIM_RECOVERY_CLIMB_FACTOR;
+        } else if (boosting) {
+            // Hold level while the rocket adds thrust; diving against it only slows the craft.
+            grimGlideState.phase = GrimGlidePhase.LEVEL;
+            grimGlideState.speedPitchTrim = 0.0;
+            rawDesiredPitch = 0.0f;
+        } else {
+            rawDesiredPitch = computeGrimSpeedPitch(
+                    grimGlideState,
+                    horizontalSpeed,
+                    minSpeed,
+                    targetSpeed,
+                    maxUp,
+                    down
+            );
+            grimGlideState.phase = rawDesiredPitch > GRIM_PITCH_DEADBAND ? GrimGlidePhase.DIVE
+                    : rawDesiredPitch < -GRIM_PITCH_DEADBAND ? GrimGlidePhase.CLIMB : GrimGlidePhase.LEVEL;
+        }
+        if (!manualInput && openAir && nearTerrain && rawDesiredPitch > GRIM_TERRAIN_DIVE_PITCH) {
+            rawDesiredPitch = GRIM_TERRAIN_DIVE_PITCH;
+        }
+
+        boolean grimNoRocketBounce = !manualInput && !openAir && !rocketAvailable;
+        float commandStep = manualInput ? GRIM_MANUAL_PITCH_COMMAND_STEP
+                : grimNoRocketBounce ? GRIM_BOUNCE_PITCH_STEP : GRIM_PITCH_COMMAND_STEP;
+        float desiredPitch = grimNoRocketBounce
+                ? stepBouncePitchCommand(grimGlideState, rawDesiredPitch, GRIM_BOUNCE_PITCH_STEP)
+                : smoothGrimPitchCommand(grimGlideState, rawDesiredPitch, commandStep);
+
+        if (noCrash.get() && mc.level != null && player.level() != null
+                && velocity.horizontalDistanceSqr() > 0.09) {
+            Vec3 projected = ElytraFlightPhysics.glide(velocity, new Rotation(controlHeading, desiredPitch, true), 0.08);
+            Vec3 clipped = ElytraImpactDamageUtil.allowedMovement(player, player.getBoundingBox(), projected);
+            if (clipped != null && ElytraImpactDamageUtil.projectedDamage(projected, clipped) > 0.0f) {
+                desiredPitch = Math.min(desiredPitch, -Math.min(maxUp, 25.0f));
+                grimGlideState.pitchCommand = desiredPitch;
+            }
+        }
+
+        float pitchTurnStep = grimNoRocketBounce
+                ? Math.max(GRIM_BOUNCE_PITCH_STEP, clampComfortPitchStep(controlTurnSpeed.get()))
+                : clampComfortPitchStep(controlTurnSpeed.get());
+        Rotation next = stepSilentRotationComfort(base, controlHeading, desiredPitch,
+                controlTurnSpeed.get(), pitchTurnStep);
+        float yawRemaining = RotationUtil.angleDifference(controlHeading, next.yaw());
+        float pitchRemaining = rawDesiredPitch - next.pitch();
+
+        queueSilentRotation(next.yaw(), next.pitch(), FIREWORK_ROTATION_PRIORITY, 2);
+
+        boolean settled = Math.abs(yawRemaining) <= SETTLE_YAW_TOLERANCE
+                && Math.abs(pitchRemaining) <= SETTLE_PITCH_TOLERANCE;
+        if (wantsGrimFirework(autoFirework, openAir, climb, dive, recovering, boosting, settled,
+                canLaunch, horizontalSpeed, targetSpeed, altitudeError, GRIM_CRUISE_RECOVER_TOP)) {
+            queuedFireworkMode = Mode.GRIM;
+        }
+    }
+
+    static float grimBouncePitch(boolean rocketAvailable) {
+        return rocketAvailable ? 0.0f : GRIM_BOUNCE_PITCH;
+    }
+
+    private static float stepBouncePitchCommand(GrimGlideState state, float targetPitch, float maxStep) {
+        float safeTarget = Float.isFinite(targetPitch) ? Math.clamp(targetPitch, -90.0f, 90.0f) : GRIM_BOUNCE_PITCH;
+        if (state == null) return safeTarget;
+        if (!Double.isFinite(state.pitchCommand)) {
+            state.pitchCommand = safeTarget;
+            return safeTarget;
+        }
+        double delta = Math.clamp((double) safeTarget - state.pitchCommand, -maxStep, maxStep);
+        state.pitchCommand = Math.clamp(state.pitchCommand + delta, -90.0, 90.0);
+        return (float) state.pitchCommand;
+    }
+
+    private boolean isMovingHorizontally() {
+        if (mc == null || mc.options == null) return false;
+        boolean fwd = mc.options.keyUp.isDown() != mc.options.keyDown.isDown();
+        boolean str = mc.options.keyLeft.isDown() != mc.options.keyRight.isDown();
+        return (fwd || str) && !mc.options.keyShift.isDown();
+    }
+
+    private boolean isGrimBounceWithoutFireworksActive(LocalPlayer player) {
+        if (player == null || !isMovingHorizontally() || isInLiquid(player)
+                || player.onClimbable() || player.isAutoSpinAttack()
+                || !hasGroundBelow(player, GRIM_OPEN_AIR_CLEARANCE)) {
+            return false;
+        }
+        var boost = FireworkUseController.INSTANCE.getBoostState(player);
+        return !boost.active() && !boost.awaitingSpawn() && !shouldUseFirework(player);
+    }
+
+    private void applyGrimBouncePreAim(LocalPlayer player) {
+        Rotation base = RotationManager.INSTANCE.getCurrentRotation();
+        if (base == null || base.equals(Rotation.ZERO)) {
+            base = new Rotation(player.getYRot(), player.getXRot(), true);
+        }
+        float forward = (mc.options.keyUp.isDown() ? 1.0f : 0.0f) - (mc.options.keyDown.isDown() ? 1.0f : 0.0f);
+        float strafe = (mc.options.keyRight.isDown() ? 1.0f : 0.0f) - (mc.options.keyLeft.isDown() ? 1.0f : 0.0f);
+        if (forward != 0.0f || strafe != 0.0f) {
+            controlHeading = player.getYRot() + (float) Math.toDegrees(Math.atan2(strafe, forward));
+        } else if (!controlActive) {
+            controlHeading = base.yaw();
+        }
+        float desiredPitch = stepBouncePitchCommand(grimGlideState, GRIM_BOUNCE_PITCH, GRIM_BOUNCE_PITCH_STEP);
+        float pitchStep = Math.max(GRIM_BOUNCE_PITCH_STEP, clampComfortPitchStep(controlTurnSpeed.get()));
+        Rotation next = stepSilentRotationComfort(base, controlHeading, desiredPitch, controlTurnSpeed.get(), pitchStep);
+        queueSilentRotation(next.yaw(), next.pitch(), FIREWORK_ROTATION_PRIORITY, 2);
+    }
+
+    static double grimTargetSpeed(double configuredBps) {
+        double safe = Double.isFinite(configuredBps) && configuredBps > 0.0
+                ? configuredBps : GRIM_MIN_CRUISE_TARGET_BPS;
+        return Math.max(safe, GRIM_MIN_CRUISE_TARGET_BPS);
+    }
+
+    static boolean updateGrimRocketRecovery(
+            GrimGlideState state,
+            boolean autoFirework,
+            boolean rocketAvailable,
+            boolean boosting,
+            boolean openAir,
+            boolean manualInput,
+            double altitudeError,
+            double recoverDrop,
+            double recoverTop
+    ) {
+        if (state == null) return false;
+        if (!autoFirework || manualInput || !openAir) {
+            state.rocketRecovering = false;
+            return false;
+        }
+        if (!state.rocketRecovering) {
+            if (rocketAvailable && altitudeError <= -recoverDrop) {
+                state.rocketRecovering = true;
+            }
+        } else if (!boosting && (altitudeError >= recoverTop || !rocketAvailable)) {
+            state.rocketRecovering = false;
+        }
+        return state.rocketRecovering;
+    }
+
+    static float computeGrimSpeedPitch(
+            GrimGlideState state,
+            double horizontalSpeed,
+            double minSpeed,
+            double targetSpeed,
+            float maxUp,
+            float down
+    ) {
+        if (state == null || !Double.isFinite(horizontalSpeed) || !Double.isFinite(targetSpeed)
+                || targetSpeed <= 0.0) return 0.0f;
+        double speedError = targetSpeed - horizontalSpeed;
+        float minPitch = -Math.max(0.0f, maxUp) * GRIM_CLIMB_PITCH_FACTOR;
+        float maxDown = Math.max(0.0f, down);
+        double trimFloor = horizontalSpeed > Math.min(minSpeed, targetSpeed) ? minPitch : 0.0;
+        // Conditional integration keeps the trim from creeping (and the pitch from buzzing) inside the deadband.
+        boolean withinDeadband = Math.abs(speedError) <= GRIM_PITCH_DEADBAND;
+        float trimStep = withinDeadband ? 0.0f
+                : Math.clamp((float) speedError * GRIM_SPEED_INTEGRAL_GAIN,
+                        -GRIM_SPEED_TRIM_STEP, GRIM_SPEED_TRIM_STEP);
+        state.speedPitchTrim = Math.clamp(state.speedPitchTrim + trimStep, trimFloor, maxDown);
+        if (withinDeadband && Math.abs(state.speedPitchTrim) <= 0.5) {
+            return 0.0f;
+        }
+        float desired = (float) (state.speedPitchTrim + speedError * GRIM_SPEED_PROPORTIONAL_GAIN);
+        return Float.isFinite(desired) ? Math.clamp(desired, minPitch, maxDown) : 0.0f;
+    }
+
+    static float smoothGrimPitchCommand(GrimGlideState state, float targetPitch, float maxStep) {
+        float safeTarget = Float.isFinite(targetPitch) ? Math.clamp(targetPitch, -90.0f, 90.0f) : 0.0f;
+        if (state == null) return safeTarget;
+        float limit = Float.isFinite(maxStep) ? Math.clamp(maxStep, 0.1f, 12.0f) : GRIM_PITCH_COMMAND_STEP;
+        if (!Double.isFinite(state.pitchCommand)) {
+            state.pitchCommand = safeTarget;
+            return safeTarget;
+        }
+        double delta = Math.clamp((double) safeTarget - state.pitchCommand, -limit, limit);
+        double next = Math.clamp(state.pitchCommand + delta, -90.0, 90.0);
+        state.pitchCommand = Double.isFinite(next) ? next : safeTarget;
+        return (float) state.pitchCommand;
+    }
+
+    static float computeControlHoldPitch(double verticalVelocity, double altitudeError, float maxUp, float down) {
+        if (!Double.isFinite(verticalVelocity) || !Double.isFinite(altitudeError)) return 0.0f;
+        float desired = (float) (verticalVelocity * CONTROL_HOLD_VELOCITY_GAIN - altitudeError * CONTROL_HOLD_ALTITUDE_GAIN);
+        if (!Float.isFinite(desired)) return 0.0f;
+        return Math.clamp(desired, -Math.max(0.0f, maxUp), Math.max(0.0f, down));
+    }
+
+    static float applyControlTerrainPitchGuard(float desiredPitch, boolean groundNear, boolean veryClose,
+                                               double verticalVelocity, float maxUp) {
+        float guarded = Float.isFinite(desiredPitch) ? desiredPitch : 0.0f;
+        if (!groundNear) return guarded;
+        guarded = Math.min(guarded, 0.0f);
+        if (veryClose && Double.isFinite(verticalVelocity) && verticalVelocity < 0.0) {
+            guarded = Math.min(guarded, -Math.min(Math.max(0.0f, maxUp), CONTROL_TERRAIN_FLARE_PITCH));
+        }
+        return guarded;
+    }
+
+    static float computeControlSpeedPitch(double speed, double targetSpeed, float maxUp, float down) {
+        if (!Double.isFinite(speed) || !Double.isFinite(targetSpeed) || targetSpeed <= 0.0) return 0.0f;
+        float desired = (float) ((targetSpeed - speed) / targetSpeed * 60.0);
+        if (!Float.isFinite(desired)) return 0.0f;
+        return Math.clamp(desired, -Math.max(0.0f, maxUp), Math.max(0.0f, down));
+    }
+
+    static boolean wantsGrimFirework(
+            boolean autoFirework,
+            boolean openAir,
+            boolean climb,
+            boolean dive,
+            boolean recovering,
+            boolean boosting,
+            boolean settled,
+            boolean canLaunch,
+            double horizontalSpeed,
+            double targetSpeed,
+            double altitudeError,
+            double recoverTop
+    ) {
+        if (!autoFirework || !settled || dive || !canLaunch) return false;
+        if (climb) return horizontalSpeed < targetSpeed;
+        if (recovering) return altitudeError < recoverTop;
+        if (!openAir) return horizontalSpeed < targetSpeed;
+        if (boosting) return false;
+        double kickSpeed = Math.min(targetSpeed - GRIM_ROCKET_KICK_MARGIN, GRIM_ROCKET_KICK_SPEED);
+        return horizontalSpeed < kickSpeed;
+    }
+
+    static float computeGrimCruisePitch(double altitudeError, float maxUp) {
+        if (altitudeError < GRIM_CRUISE_LOW_ALTITUDE) {
+            return -maxUp * GRIM_CRUISE_CLIMB_FACTOR;
+        }
+        if (altitudeError > GRIM_CRUISE_HIGH_ALTITUDE) {
+            return GRIM_CRUISE_DIVE_PITCH;
+        }
+        return 0.0f;
+    }
+
+    private boolean hasGroundBelow(LocalPlayer player, double clearance) {
+        if (player == null || mc == null || mc.level == null) return false;
+        return mc.level.getBlockCollisions(
+                player,
+                player.getBoundingBox().expandTowards(0.0, -clearance, 0.0)
+        ).iterator().hasNext();
+    }
+
+    static Rotation stepSilentRotation(Rotation base, float targetYaw, float targetPitch, float turnSpeed) {
+        return stepSilentRotationComfort(base, targetYaw, targetPitch, turnSpeed, 12.0f);
+    }
+
+    static Rotation stepSilentRotationComfort(Rotation base, float targetYaw, float targetPitch,
+                                               float turnSpeed, float pitchLimit) {
+        // Keep the pitch transition independent of steering speed. RotationManager quantizes once.
+        float baseYaw = base != null && Float.isFinite(base.yaw()) ? base.yaw() : 0.0f;
+        float basePitch = base != null && Float.isFinite(base.pitch())
+                ? Math.clamp(base.pitch(), -90.0f, 90.0f) : 0.0f;
+        float safeYaw = Float.isFinite(targetYaw) ? targetYaw : baseYaw;
+        float safePitch = Float.isFinite(targetPitch) ? Math.clamp(targetPitch, -90.0f, 90.0f) : basePitch;
+        float yawLimit = Float.isFinite(turnSpeed) ? Math.clamp(turnSpeed, 0.1f, 90.0f) : 12.0f;
+        float pitchStepLimit = Float.isFinite(pitchLimit) ? Math.clamp(pitchLimit, 0.1f, 12.0f) : 8.0f;
+        float yawStep = Math.clamp(RotationUtil.angleDifference(safeYaw, baseYaw), -yawLimit, yawLimit);
+        float pitchStep = Math.clamp(safePitch - basePitch, -pitchStepLimit, pitchStepLimit);
+        float newYaw = baseYaw + yawStep;
+        if (!Float.isFinite(newYaw)) newYaw = baseYaw;
+        float newPitch = Math.clamp(basePitch + pitchStep, -90.0f, 90.0f);
+        if (!Float.isFinite(newPitch)) newPitch = basePitch;
+        return new Rotation(newYaw, newPitch, false);
+    }
+
+    static float clampComfortPitchStep(float turnSpeed) {
+        return Float.isFinite(turnSpeed) ? Math.clamp(turnSpeed * 0.65f, 2.0f, 8.0f) : 8.0f;
+    }
+
+    static float computeGrimTargetPitch(
+            GrimGlideState state,
+            double horizontalSpeed,
+            double altitudeError,
+            boolean openAir,
+            boolean climb,
+            boolean dive,
+            float maxUp,
+            float down,
+            double targetSpeed,
+            double minSpeed
+    ) {
+        if (climb) {
+            state.phase = GrimGlidePhase.CLIMB;
+            return -maxUp;
+        }
+        if (dive) {
+            state.phase = GrimGlidePhase.DIVE;
+            return down;
+        }
+        if (!openAir) {
+            // Near ground: stay level so vanilla glide lift and speed are preserved for bounce flight.
+            state.phase = GrimGlidePhase.LEVEL;
+            return 0.0f;
+        }
+
+        // Trade altitude for speed when slow, and bleed excess speed back into lift when fast.
+        // Without rockets energy still decays, so hold a steady glide speed rather than diving forever.
+        double lowSpeed = Math.min(minSpeed, targetSpeed);
+        double speedError = targetSpeed - horizontalSpeed;
+        if (speedError > GRIM_PITCH_DEADBAND) {
+            state.phase = GrimGlidePhase.DIVE;
+            return (float) Math.min(down, speedError * GRIM_SPEED_PITCH_GAIN);
+        }
+        if (speedError < -GRIM_PITCH_DEADBAND && horizontalSpeed > lowSpeed) {
+            state.phase = GrimGlidePhase.CLIMB;
+            return (float) Math.max(-maxUp * GRIM_CLIMB_PITCH_FACTOR, speedError * GRIM_SPEED_PITCH_GAIN);
+        }
+        state.phase = GrimGlidePhase.LEVEL;
+        return 0.0f;
+    }
+
+    enum GrimGlidePhase {
+        DIVE,
+        CLIMB,
+        LEVEL
+    }
+
+    static final class GrimGlideState {
+        GrimGlidePhase phase;
+        double speedPitchTrim;
+        double pitchCommand = Double.NaN;
+        boolean rocketRecovering;
+
+        void reset() {
+            phase = null;
+            speedPitchTrim = 0.0;
+            pitchCommand = Double.NaN;
+            rocketRecovering = false;
+        }
+    }
+
+    enum FireworkPrepAction {
+        WAIT,
+        PROCEED,
+        CANCEL
+    }
+
+    static ElytraRecastUtil.Mode recastModeFor(Mode mode) {
+        return mode == Mode.CONTROL || mode == Mode.FIREWORK || mode == Mode.GRIM
+                ? ElytraRecastUtil.Mode.GRIM
+                : ElytraRecastUtil.Mode.NORMAL;
+    }
+
+    static boolean needsBoost(double speed, double minSpeed, double targetSpeed, boolean ascending, boolean diving) {
+        return !diving && speed < (ascending ? targetSpeed : Math.min(minSpeed, targetSpeed));
+    }
+
+    private int findHotbarFireworkSlot(LocalPlayer player) {
+        if (player == null) return -1;
+        int current = InventorySwap.INSTANCE.clientSelectedSlot();
+        if (current >= 0 && current < 9 && player.getInventory().getItem(current).is(Items.FIREWORK_ROCKET)) {
+            return current;
+        }
+        for (int i = 0; i < 9; i++) {
+            if (player.getInventory().getItem(i).is(Items.FIREWORK_ROCKET)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private boolean shouldPrepareHotbarFirework(LocalPlayer player) {
+        if (player == null || mc == null || mc.gameMode == null || !player.isFallFlying()) return false;
+        if (player.getOffhandItem().is(Items.FIREWORK_ROCKET)) {
+            return InventorySwap.INSTANCE.serverSelectedSlot() != InventorySwap.INSTANCE.clientSelectedSlot();
+        }
+        return findHotbarFireworkSlot(player) >= 0;
+    }
+
+    static boolean shouldRestoreSlot(int original, int prepared, int selected) {
+        return original >= 0 && prepared >= 0 && selected == prepared;
+    }
+
+    static FireworkPrepAction fireworkPrepAction(int elapsedTicks, boolean modeSupported,
+                                                 boolean usable, boolean gateBlocked) {
+        if (!modeSupported || !usable) return FireworkPrepAction.CANCEL;
+        if (elapsedTicks > FIREWORK_PREP_TIMEOUT_TICKS) return FireworkPrepAction.CANCEL;
+        if (gateBlocked) return FireworkPrepAction.WAIT;
+        return FireworkPrepAction.PROCEED;
+    }
+
+    private void cancelPendingFireworkSlotPrep() {
+        pendingFireworkSlotPrep = false;
+        pendingFireworkSlotPrepTicks = 0;
+        restorePreFireworkSlot();
+    }
+
+    private void restorePreFireworkSlot() {
+        int pendingSelectTarget = fireworkPendingSelectTarget;
+        fireworkPendingSelectTarget = -1;
+        if (preFireworkClientSlot >= 0) {
+            int slotToRestore = preFireworkClientSlot;
+            int prepared = preparedFireworkSlot;
+            preFireworkClientSlot = -1;
+            preparedFireworkSlot = -1;
+            if (mc != null && mc.player != null && mc.getConnection() != null
+                    && shouldRestoreSlot(slotToRestore, prepared, InventorySwap.INSTANCE.effectiveSelectedSlot())) {
+                InventorySwap.INSTANCE.restoreHotbar(slotToRestore);
+            }
+        }
+        if (pendingSelectTarget >= 0 && InventorySwap.INSTANCE.pendingSelectSlot() == pendingSelectTarget) {
+            int origin = InventorySwap.INSTANCE.deferredSelectOriginSlot(pendingSelectTarget);
+            if (origin >= 0 && InventorySwap.INSTANCE.effectiveSelectedSlot() == pendingSelectTarget) {
+                InventorySwap.INSTANCE.restoreHotbar(origin);
+            } else {
+                InventorySwap.INSTANCE.cancelPendingSelectSlot(pendingSelectTarget);
+            }
+        }
     }
 
     private boolean shouldUseFirework(LocalPlayer player) {
-        if (player == null || !player.isFallFlying() || player.isUsingItem()) return false;
-        if (fireworkSkipTicks > 0) return false;
-        if (!hasFireworkRocket(player)) return false;
+        if (!player.isFallFlying() || player.onGround() || isInLiquid(player) || player.isUsingItem()
+                || fireworkSkipTicks > 0 || mc.gameMode == null || player.containerMenu != player.inventoryMenu
+                || !FireworkUseController.INSTANCE.canPassCooldown(CONTROL_FIREWORK_COOLDOWN)
+                || CooldownsState.MANAGER.isInPvp() && CooldownsState.MANAGER.isCooling(Items.FIREWORK_ROCKET)) return false;
+        ElytraTarget target = Modules.get(ElytraTarget.class);
+        if (target != null && target.isManagingFireworks()) return false;
 
-        ElytraTarget elytraTarget = Modules.get(ElytraTarget.class);
-        if (elytraTarget != null && elytraTarget.isManagingFireworks()) {
-            return false;
-        }
-
-        for (var entity : mc.level.entitiesForRendering()) {
-            if (entity instanceof FireworkRocketEntity firework && firework.getOwner() == player) {
-                return false;
+        ItemStack rocket = player.getOffhandItem();
+        if (!rocket.is(Items.FIREWORK_ROCKET)) rocket = player.getMainHandItem();
+        if (!rocket.is(Items.FIREWORK_ROCKET)) {
+            int max = fireworkConsiderInventory.get() ? 36 : 9;
+            for (int i = 0; i < max; i++) {
+                rocket = player.getInventory().getItem(i);
+                if (rocket.is(Items.FIREWORK_ROCKET)) break;
             }
         }
-
-        return true;
-    }
-
-    private boolean hasFireworkRocket(LocalPlayer player) {
-        if (player == null) return false;
-        if (player.getOffhandItem().is(Items.FIREWORK_ROCKET)
-                || player.getMainHandItem().is(Items.FIREWORK_ROCKET)) {
-            return true;
-        }
-
-        int max = fireworkConsiderInventory.get() ? player.getInventory().getContainerSize() : 9;
-        for (int i = 0; i < max; i++) {
-            if (player.getInventory().getItem(i).is(Items.FIREWORK_ROCKET)) {
-                return true;
-            }
-        }
-        return false;
+        if (!rocket.is(Items.FIREWORK_ROCKET) || player.getCooldowns().isOnCooldown(rocket)) return false;
+        var boost = FireworkUseController.INSTANCE.getBoostState(player);
+        return !boost.active() && !boost.awaitingSpawn();
     }
 
     @EventHandler(priority = -1000)
     private void onSyncFirework(EventSync event) {
-        if (!queuedFireworkUse || !isEnabled()) return;
+        Mode queued = queuedFireworkMode;
+        queuedFireworkMode = null;
+        if (queued == null || !isEnabled() || event == null || event.isCancelled() || queued != mode.get()) {
+            restorePreFireworkSlot();
+            return;
+        }
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player != null) {
+            launchFirework(player, queued, event);
+        } else {
+            restorePreFireworkSlot();
+        }
+    }
 
-        LocalPlayer player = mc.player;
-        queuedFireworkUse = false;
-        if (player == null || !player.isFallFlying() || shouldNotOperate(player)) return;
-        if (mode.get() == Mode.CONTROL && !serverRotationIsControlRotation(event)) return;
+    static boolean canLaunchWithRotation(boolean aimed, Rotation current, EventSync event, boolean owned) {
+        if (event == null || event.isCancelled() || !Float.isFinite(event.getYaw())
+                || !Float.isFinite(event.getPitch()) || Math.abs(event.getPitch()) > 90.0f) return false;
+        if (!aimed) return current == null && !event.hasRotationOverride();
+        return owned && current != null && event.isSilentRotation()
+                && current.yaw() == event.getYaw() && current.pitch() == event.getPitch();
+    }
 
-        if (FireworkUseController.INSTANCE.use(
-                event.getYaw(),
-                event.getPitch(),
-                fireworkConsiderInventory.get(),
-                true,
-                true,
-                0,
-                true
-        )) {
-            fireworkSkipTicks = mode.get() == Mode.CONTROL ? CONTROL_FIREWORK_COOLDOWN : randomFireworkCooldown();
+    static boolean fireworkWindowOpen(Mode mode) {
+        return mode == Mode.GRIM ? PacketWindow.INSTANCE.slotChangeAllowed() : !PacketWindow.INSTANCE.isPostMovement();
+    }
+
+    private void launchFirework(LocalPlayer player, Mode queued, EventSync event) {
+        if (!isEnabled() || player != mc.player || queued != mode.get()
+                || shouldNotOperate(player) || shouldStopOperating(player)) {
+            restorePreFireworkSlot();
+            return;
+        }
+        Rotation current = RotationManager.INSTANCE.getCurrentRotation();
+        boolean aimed = queued != Mode.FIREWORK || aimFirework.get();
+        if (!fireworkWindowOpen(queued)
+                || !canLaunchWithRotation(aimed, current, event,
+                        RotationManager.INSTANCE.ownsActiveRotation(this))) {
+            restorePreFireworkSlot();
+            return;
+        }
+        if (!shouldUseFirework(player)) {
+            restorePreFireworkSlot();
+            return;
+        }
+        float launchYaw = queued == Mode.GRIM
+                ? RotationManager.INSTANCE.resolvePacketYaw(event.getYaw()) : event.getYaw();
+        if (!Float.isFinite(launchYaw)) {
+            restorePreFireworkSlot();
+            return;
+        }
+        float launchPitch = Math.clamp(event.getPitch(), -90.0f, 90.0f);
+        if (noCrash.get()) {
+            Vec3 boost = ElytraFlightPhysics.rocket(player.getDeltaMovement(),
+                    new Rotation(launchYaw, launchPitch, true));
+            Vec3 clipped = ElytraImpactDamageUtil.allowedMovement(player, player.getBoundingBox(), boost);
+            if (clipped == null || ElytraImpactDamageUtil.projectedDamage(boost, clipped) > 0.0f) {
+                restorePreFireworkSlot();
+                return;
+            }
+        }
+        if (FireworkUseController.INSTANCE.use(launchYaw, launchPitch,
+                fireworkConsiderInventory.get(), true, true, CONTROL_FIREWORK_COOLDOWN, true)) {
+            fireworkSkipTicks = (queued == Mode.CONTROL || queued == Mode.GRIM)
+                    ? CONTROL_FIREWORK_COOLDOWN
+                    : randomFireworkCooldown();
+            pendingFireworkSlotPrep = false;
+            pendingFireworkSlotPrepTicks = 0;
+            restorePreFireworkSlot();
+            return;
+        }
+        restorePreFireworkSlot();
+        if (shouldPrepareHotbarFirework(player)) {
+            pendingFireworkSlotPrep = true;
+            pendingFireworkSlotPrepTicks = 0;
+        } else {
+            pendingFireworkSlotPrep = false;
+            pendingFireworkSlotPrepTicks = 0;
         }
     }
 
     @EventHandler(priority = 20)
     private void onSyncPacketMode(EventSync event) {
-        if (!isEnabled() || mode.get() != Mode.PACKET) return;
+        if (!isEnabled() || mode.get() != Mode.PACKET || event.isCancelled()) return;
 
-        LocalPlayer player = mc.player;
-        if (player == null || mc.level == null || shouldNotOperate(player)) return;
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player == null || mc.level == null || mc.getConnection() == null
+                || shouldNotOperate(player) || shouldStopOperating(player)) return;
 
         boolean started = false;
-        if (packetAutoStart.get() && !player.isFallFlying() && canPacketStartGliding(player)) {
+        if (packetAutoStart.get() && !player.isFallFlying() && canPacketStartGliding(player)
+                && player.tickCount != lastPacketStartTick) {
             player.startFallFlying();
             sendStartGlidingPacket(player);
+            lastPacketStartTick = player.tickCount;
             started = true;
         }
 
@@ -663,65 +1368,119 @@ public class ElytraFly extends Module {
         }
     }
 
-    @EventHandler
-    private void onPacketReceive(PacketEvent.Receive event) {
-        if (isEnabled() && mode.get() == Mode.VULCAN_297
-                && event.getPacket() instanceof ClientboundPlayerPositionPacket) {
-            vulcanCorrectionCooldown = 30;
-            vulcanLastTick = Integer.MIN_VALUE;
-        }
-        if (!isEnabled() || mode.get() != Mode.PACKET || !packetCancelCorrections.get()) return;
-
-        LocalPlayer player = mc.player;
-        if (player == null) return;
-
-        if (event.getPacket() instanceof ClientboundSetEntityDataPacket(
-                int id, List<net.minecraft.network.syncher.SynchedEntityData.DataValue<?>> packedItems
-        )
-                && id == player.getId()
-                && !packedItems.isEmpty()) {
-            event.cancel();
-        }
+    private void sendStartGlidingPacket(LocalPlayer player) {
+        if (player == null || mc == null || mc.getConnection() == null) return;
+        mc.getConnection().send(new ServerboundPlayerCommandPacket(
+                player,
+                ServerboundPlayerCommandPacket.Action.START_FALL_FLYING
+        ));
     }
 
-    /**
-     * The event replaces the rocket's input velocity; vanilla then applies
-     * {@code 0.5 * input + 0.85 * look} using the movement rotation. Velocity
-     * control therefore offsets the input by twice the boost delta instead of
-     * applying the rocket formula itself.
-     */
+    static boolean isFallFlyingResetPacket(List<SynchedEntityData.DataValue<?>> packedItems) {
+        if (packedItems == null || packedItems.isEmpty()) return false;
+        boolean clearsFallFlying = false;
+        for (SynchedEntityData.DataValue<?> item : packedItems) {
+            if (item == null) continue;
+            if (item.id() == SHARED_FLAGS_DATA_ID && item.value() instanceof Byte flags) {
+                if ((flags & FALL_FLYING_FLAG_BIT) == 0) {
+                    clearsFallFlying = true;
+                    continue;
+                }
+                return false;
+            }
+            if (item.id() == POSE_DATA_ID && item.value() instanceof Pose pose && pose != Pose.FALL_FLYING) {
+                continue;
+            }
+            return false;
+        }
+        return clearsFallFlying;
+    }
+
     @EventHandler
-    private void onFirework(FireworkEvent event) {
-        if (!isEnabled() || mode.get() != Mode.FIREWORK || !fireworkVelocityControl.get()) return;
-
-        LocalPlayer player = mc.player;
-        if (player == null || !player.isFallFlying()) return;
-
-        ElytraTarget elytraTarget = Modules.get(ElytraTarget.class);
-        if (elytraTarget != null && elytraTarget.isManagingFireworks()) {
+    private void onPacketReceive(PacketEvent.Receive event) {
+        if (!isEnabled()) return;
+        if (event.getPacket() instanceof ClientboundPlayerPositionPacket) {
+            RotationManager.INSTANCE.clear(this);
+            ElytraRecastUtil.INSTANCE.reset(this);
+            grimGlideState.reset();
+            resetBoostState();
+            queuedFireworkMode = null;
+            pendingFireworkSlotPrep = false;
+            restorePreFireworkSlot();
+            controlActive = false;
+            controlHolding = false;
+            if (isVulcanMode()) {
+                vulcanCorrectionCooldown = 30;
+                vulcanLastTick = Integer.MIN_VALUE;
+            }
             return;
         }
-
-        double boost = VANILLA_FIREWORK_BOOST * fireworkVelocityFactor.get();
-        double inputDelta = 2.0D * (boost - VANILLA_FIREWORK_BOOST);
-        if (inputDelta == 0.0D) return;
-
-        Vec3 lookVector = RotationManager.INSTANCE.getMovementRotation().directionVector();
-        event.setVector(event.getVector().add(lookVector.scale(inputDelta)));
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (mode.get() != Mode.PACKET || !packetCancelCorrections.get()
+                || shouldNotOperate(player) || shouldStopOperating(player)) return;
+        if (event.getPacket() instanceof ClientboundSetEntityDataPacket(
+                int id, List<SynchedEntityData.DataValue<?>> packedItems
+        )
+                && id == player.getId()
+                && player.isFallFlying()
+                && isFallFlyingResetPacket(packedItems)) {
+            event.cancel();
+        }
     }
 
     @EventHandler(priority = -1000)
     private void onMovementInput(MovementInputEvent event) {
         if (!isEnabled()) return;
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (shouldNotOperate(player) || shouldStopOperating(player)) {
+            ElytraRecastUtil.INSTANCE.reset(this);
+            return;
+        }
+        if (mode.get() == Mode.GRIM && !ElytraRecastUtil.INSTANCE.isOwnedByOther(this)
+                && !isInLiquid(player) && !player.onClimbable() && !player.isAutoSpinAttack()) {
+            // Apply bounce input before the recast so its press edge opens the glider even while ascending.
+            applyGrimBounceInput(
+                    event,
+                    player.isFallFlying(),
+                    player.onGround(),
+                    player.getDeltaMovement().y,
+                    player.isUsingItem() || SprintController.INSTANCE.isSprintBlocked()
+            );
+        }
         ElytraRecastUtil.INSTANCE.handleMovementInput(this, event);
     }
 
-    private void sendStartGlidingPacket(LocalPlayer player) {
-        if (player == null || mc.getConnection() == null) return;
-        mc.getConnection().send(new ServerboundPlayerCommandPacket(
-                player,
-                ServerboundPlayerCommandPacket.Action.START_FALL_FLYING
-        ));
+    static void applyGrimBounceInput(MovementInputEvent event, boolean fallFlying, boolean onGround,
+                                     double verticalVelocity, boolean sprintBlocked) {
+        if (event == null) return;
+        if (event.isForward() && !event.isBackward() && !event.isSneak() && !sprintBlocked) {
+            event.setSprint(true);
+        }
+        boolean movingHorizontally = !event.isSneak()
+                && (event.isForward() != event.isBackward() || event.isLeft() != event.isRight());
+        if (onGround) {
+            if (movingHorizontally) {
+                event.setJump(true);
+            }
+        } else if (!fallFlying && verticalVelocity >= 0.0) {
+            // Release jump on ascent; the recast sequence presses it again for a fresh START_FALL_FLYING edge.
+            event.setJump(false);
+        }
+    }
+
+    @EventHandler
+    private void onSprintControl(SprintControlEvent event) {
+        if (!isEnabled() || mode.get() != Mode.GRIM) return;
+        if (event.getSource() != SprintControlEvent.Source.INPUT
+                && event.getSource() != SprintControlEvent.Source.MOVEMENT_TICK) {
+            return;
+        }
+        LocalPlayer player = mc != null ? mc.player : null;
+        if (player == null || mc.level == null || shouldNotOperate(player) || shouldStopOperating(player)) return;
+        if (event.getForward() > 1.0E-5F && !player.isShiftKeyDown()
+                && !player.isUsingItem() && !isInLiquid(player) && !SprintController.INSTANCE.isSprintBlocked()) {
+            event.setSprint(true);
+        }
     }
 
     private Vec3 applyStrafe(Vec3 currentVelocity, LocalPlayer player, double speed, double strength) {
@@ -745,7 +1504,7 @@ public class ElytraFly extends Module {
     private void onWaterTravel(PlayerWaterTravelEvent event) {
         LocalPlayer player = event.getPlayer();
         if (!isEnabled() || mode.get() != Mode.VULCAN_297 || !waterDragReduction.get()
-                || mc.player != player || !player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)) return;
+                || shouldNotOperate(player) || shouldStopOperating(player)) return;
         if (!player.isFallFlying() && (vulcanLastGlideTick == Integer.MIN_VALUE
                 || player.tickCount - vulcanLastGlideTick > 2)) return;
         Vec3 incoming = event.getIncomingVelocity();
@@ -774,8 +1533,8 @@ public class ElytraFly extends Module {
     @EventHandler
     private void onElytraTravel(ElytraTravelEvent event) {
         LocalPlayer player = event.getPlayer();
-        if (!isEnabled() || mode.get() != Mode.VULCAN_297 || mc.player != player
-                || !vulcanMotionActive(player) || shouldNotOperate(player)) return;
+        if (!isEnabled() || mode.get() != Mode.VULCAN_297 || mc == null || mc.player != player
+                || !vulcanMotionActive(player) || shouldNotOperate(player) || shouldStopOperating(player)) return;
 
         int tick = player.tickCount;
         boolean alreadyProcessed = vulcanLastTick == tick;
@@ -893,11 +1652,12 @@ public class ElytraFly extends Module {
     @EventHandler(priority = -1000)
     private void onCrashProtection(ElytraTravelEvent event) {
         LocalPlayer player = event.getPlayer();
-        if (!noCrash.get() || mc.player != player || !player.isFallFlying()) return;
+        if (!isEnabled() || !noCrash.get() || shouldNotOperate(player) || shouldStopOperating(player) || !player.isFallFlying()
+                || mode.get() == Mode.CONTROL || mode.get() == Mode.FIREWORK || mode.get() == Mode.GRIM) return;
         Vec3 movement = event.getVelocity();
         if (movement == null || movement.horizontalDistanceSqr() <= 0.09) return;
         Vec3 clipped = ElytraImpactDamageUtil.allowedMovement(player, player.getBoundingBox(), movement);
-        if (ElytraImpactDamageUtil.projectedDamage(movement, clipped) <= 0.0f) return;
+        if (clipped == null || ElytraImpactDamageUtil.projectedDamage(movement, clipped) <= 0.0f) return;
 
         Vec3 safe = ElytraImpactDamageUtil.postCollisionVelocity(movement, clipped);
         event.setVelocity(new Vec3(safe.x, movement.y, safe.z));
@@ -1116,10 +1876,6 @@ public class ElytraFly extends Module {
         return ThreadLocalRandom.current().nextInt(min, max + 1);
     }
 
-    private boolean nextDamageWillBreak(ItemStack stack) {
-        return stack.isDamageableItem() && (stack.getMaxDamage() - stack.getDamageValue()) <= 1;
-    }
-
     private boolean isInLiquid(LocalPlayer player) {
         return player != null && (player.isInWater() || player.isInLava());
     }
@@ -1128,27 +1884,6 @@ public class ElytraFly extends Module {
         if (player == null) return false;
         return instantStop.get() && mc.options.keyShift.isDown() && player.onGround()
                 || notInFluid.get() && isInLiquid(player);
-    }
-
-    private boolean shouldRunDurabilityExploit() {
-        if (mode.get() == Mode.VULCAN_297) return false;
-        if (mode.get() != Mode.STATIC) return true;
-        return !staticDurabilityExploitNotWhileNoMove.get() || !MovementUtil.isMoving();
-    }
-
-    private void suppressJumpInput(LocalPlayer player) {
-        if (player == null || player.input == null) return;
-
-        Input input = player.input.keyPresses;
-        ((InputAccessor) player.input).setPlayerInput(new Input(
-                input.forward(),
-                input.backward(),
-                input.left(),
-                input.right(),
-                false,
-                input.shift(),
-                input.sprint()
-        ));
     }
 
     private void tickFireworkCooldown() {
@@ -1163,17 +1898,26 @@ public class ElytraFly extends Module {
             return;
         }
 
+        RotationManager.INSTANCE.release(this);
+        restorePreFireworkSlot();
         resetModeState(lastMode);
+        ElytraRecastUtil.INSTANCE.reset(this);
         lastMode = current;
     }
 
     private void resetRuntimeState() {
-        needsToRestart = false;
         resetBoostState();
         fireworkSkipTicks = 0;
+        pendingFireworkSlotPrep = false;
+        pendingFireworkSlotPrepTicks = 0;
+        fireworkPendingSelectTarget = -1;
+        preFireworkClientSlot = -1;
+        preparedFireworkSlot = -1;
+        lastPacketStartTick = Integer.MIN_VALUE;
         controlActive = false;
         controlHolding = false;
-        queuedFireworkUse = false;
+        grimGlideState.reset();
+        queuedFireworkMode = null;
         ElytraRecastUtil.INSTANCE.reset(this);
         resetVulcanState();
     }
@@ -1186,13 +1930,19 @@ public class ElytraFly extends Module {
         if (currentMode == Mode.BOOST) {
             resetBoostState();
         }
-        if (currentMode == Mode.FIREWORK || currentMode == Mode.CONTROL) {
+        if (currentMode == Mode.FIREWORK || currentMode == Mode.CONTROL || currentMode == Mode.GRIM) {
             fireworkSkipTicks = 0;
-            queuedFireworkUse = false;
+            queuedFireworkMode = null;
+            pendingFireworkSlotPrep = false;
+            pendingFireworkSlotPrepTicks = 0;
         }
-        if (currentMode == Mode.CONTROL) {
+        if (currentMode == Mode.CONTROL || currentMode == Mode.GRIM) {
             controlActive = false;
             controlHolding = false;
+            grimGlideState.reset();
+        }
+        if (currentMode == Mode.PACKET) {
+            lastPacketStartTick = Integer.MIN_VALUE;
         }
     }
 
@@ -1214,6 +1964,7 @@ public class ElytraFly extends Module {
         BOOST,
         FIREWORK,
         CONTROL,
+        GRIM,
         PACKET
     }
 

@@ -43,7 +43,6 @@ public abstract class SpriteIconButtonMixin {
         int mouseY = ctx.mouseY();
         boolean hovered = widget.isMouseOver(mouseX, mouseY);
         float hover = BetterButtons.updateHover(widget, hovered, mouseX, mouseY);
-
         BetterButtons.enqueueTextIconButton(self, displayState, hover, widget.isActive(), widget.isFocused());
         ci.cancel();
     }
