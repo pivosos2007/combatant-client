@@ -78,6 +78,16 @@ public final class TemporalMotionBlurBackend implements AutoCloseable {
             new ShaderResourceSlot(6, ShaderResourceKind.STORAGE_BUFFER, StorageAccess.READ_ONLY)
     ));
 
+    private static final RhiResourceBarrier PRE_VELOCITY_BARRIER = new RhiResourceBarrier(
+            RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.WRITE,
+            RhiResourceBarrier.Stage.COMPUTE, RhiResourceBarrier.Access.READ,
+            List.of(), List.of());
+
+    private final Std430Writer cameraWriter = new Std430Writer(CAMERA_LAYOUT, 1);
+    private final Std430Writer motionWriter = new Std430Writer(MOTION_LAYOUT, 1);
+    private final Matrix4f inverseProjectionScratch = new Matrix4f();
+    private final Matrix4f inverseViewScratch = new Matrix4f();
+
     private CombatantRhi owner;
     private CombatantRhi failedOwner;
     private RhiComputePipeline velocityPipeline;
@@ -155,36 +165,33 @@ public final class TemporalMotionBlurBackend implements AutoCloseable {
         ensureImages(width, height);
 
         boolean zeroToOne = rhi.capabilities().zeroToOneDepth();
-        Matrix4f inverseProjection = new Matrix4f(currentProjection).invert();
-        Std430Writer cameraWriter = new Std430Writer(CAMERA_LAYOUT, 1)
+        Matrix4f inverseProjection = inverseProjectionScratch.set(currentProjection).invert();
+        Matrix4f inverseView = inverseViewScratch.set(currentView).invert();
+        Std430Writer camera = cameraWriter
                 .putMat4(0, "currentInverseProjection", inverseProjection)
-                .putMat4(0, "currentInverseView", new Matrix4f(currentView).invert())
+                .putMat4(0, "currentInverseView", inverseView)
                 .putMat4(0, "previousView", previousView)
                 .putMat4(0, "previousProjection", previousProjection)
                 .putVec4(0, "cameraDelta", (float) cameraDelta.x, (float) cameraDelta.y, (float) cameraDelta.z, 0.0f)
                 .putVec4(0, "depthNdcTransform", zeroToOne ? 1.0f : 2.0f, zeroToOne ? 0.0f : -1.0f,
                         historyValid ? 1.0f : 0.0f, TemporalVelocityContract.VERSION);
-        cameraBuffer().upload(cameraWriter.buffer(), 0L);
+        cameraBuffer().upload(camera.readView(), 0L);
 
-        Std430Writer motionWriter = new Std430Writer(MOTION_LAYOUT, 1)
+        Std430Writer motion = motionWriter
                 .putVec4(0, "extent", width, height, TILE_SIZE, Math.max(4, Math.min(64, samples)))
                 .putVec4(0, "policy", strength, maxPixels, minMotionPixels, shutterScale)
                 .putMat4(0, "inverseProjection", inverseProjection)
                 .putVec4(0, "depthTransform", zeroToOne ? 1.0f : 2.0f, zeroToOne ? 0.0f : -1.0f,
                         depthEdgeProtection, 0.0f);
-        motionBuffer().upload(motionWriter.buffer(), 0L);
+        motionBuffer().upload(motion.readView(), 0L);
 
-        RhiResourceBarrier globalRead = new RhiResourceBarrier(
-                RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.WRITE,
-                RhiResourceBarrier.Stage.COMPUTE, RhiResourceBarrier.Access.READ,
-                List.of(), List.of());
-        owner.advancedShaders().barrier(globalRead);
+        owner.advancedShaders().barrier(PRE_VELOCITY_BARRIER);
         GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
         GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
 
         owner.advancedShaders().dispatch(new ComputeDispatchCommand(
                 "Combatant temporal camera velocity", velocityPipeline(), groups(width), groups(height), 1,
-                List.of(new StorageBinding(2, cameraBuffer(), 0L, cameraWriter.byteSize(), StorageAccess.READ_ONLY)),
+                List.of(new StorageBinding(2, cameraBuffer(), 0L, camera.byteSize(), StorageAccess.READ_ONLY)),
                 List.of(new SampledTextureBinding(0, depth, nearest), new SampledTextureBinding(4, depth, nearest)),
                 List.of(new StorageImageBinding(1, velocity, StorageAccess.WRITE_ONLY),
                         new StorageImageBinding(3, validity, StorageAccess.WRITE_ONLY))));
@@ -192,7 +199,7 @@ public final class TemporalMotionBlurBackend implements AutoCloseable {
 
         owner.advancedShaders().dispatch(new ComputeDispatchCommand(
                 "Combatant motion tile max", tilePipeline(), groups(tileMax.descriptor().width()), groups(tileMax.descriptor().height()), 1,
-                List.of(new StorageBinding(3, motionBuffer(), 0L, motionWriter.byteSize(), StorageAccess.READ_ONLY)),
+                List.of(new StorageBinding(3, motionBuffer(), 0L, motion.byteSize(), StorageAccess.READ_ONLY)),
                 List.of(new SampledTextureBinding(0, velocity.view(), nearest),
                         new SampledTextureBinding(1, validity.view(), nearest)),
                 List.of(new StorageImageBinding(2, tileMax, StorageAccess.WRITE_ONLY))));
@@ -207,7 +214,7 @@ public final class TemporalMotionBlurBackend implements AutoCloseable {
 
         owner.advancedShaders().dispatch(new ComputeDispatchCommand(
                 "Combatant temporal motion blur", blurPipeline(destination.descriptor().format()), groups(width), groups(height), 1,
-                List.of(new StorageBinding(6, motionBuffer(), 0L, motionWriter.byteSize(), StorageAccess.READ_ONLY)),
+                List.of(new StorageBinding(6, motionBuffer(), 0L, motion.byteSize(), StorageAccess.READ_ONLY)),
                 List.of(new SampledTextureBinding(0, color, linear),
                         new SampledTextureBinding(1, depth, nearest),
                         new SampledTextureBinding(2, velocity.view(), nearest),
@@ -236,13 +243,19 @@ public final class TemporalMotionBlurBackend implements AutoCloseable {
     private void ensureImages(int width, int height) {
         int tilesX = Math.max(1, (width + TILE_SIZE - 1) / TILE_SIZE);
         int tilesY = Math.max(1, (height + TILE_SIZE - 1) / TILE_SIZE);
-        if (velocity != null && velocity.descriptor().width() == width && velocity.descriptor().height() == height
-                && tileMax != null && tileMax.descriptor().width() == tilesX && tileMax.descriptor().height() == tilesY) return;
+        if (velocity != null && validity != null && tileMax != null && neighborMax != null
+                && velocity.descriptor().width() == width && velocity.descriptor().height() == height
+                && tileMax.descriptor().width() == tilesX && tileMax.descriptor().height() == tilesY) return;
         closeImages();
-        velocity = image("combatant-temporal-velocity", width, height, GpuFormat.RG16_FLOAT);
-        validity = image("combatant-temporal-validity", width, height, GpuFormat.R8_UNORM);
-        tileMax = image("combatant-motion-tile-max", tilesX, tilesY, GpuFormat.RG16_FLOAT);
-        neighborMax = image("combatant-motion-neighbor-max", tilesX, tilesY, GpuFormat.RG16_FLOAT);
+        try {
+            velocity = image("combatant-temporal-velocity", width, height, GpuFormat.RG16_FLOAT);
+            validity = image("combatant-temporal-validity", width, height, GpuFormat.R8_UNORM);
+            tileMax = image("combatant-motion-tile-max", tilesX, tilesY, GpuFormat.RG16_FLOAT);
+            neighborMax = image("combatant-motion-neighbor-max", tilesX, tilesY, GpuFormat.RG16_FLOAT);
+        } catch (Throwable t) {
+            closeImages();
+            throw t;
+        }
     }
 
     private RhiStorageImage image(String label, int width, int height, GpuFormat format) {

@@ -15,6 +15,8 @@ import combatant.client.render.engine.renderer.ui.runtime.style.UiColor;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.text.TextEffectSpec;
 
+import java.util.Locale;
+
 /** Owns text-node paint behavior; tree traversal and clipping remain in {@link UiRenderer}. */
 // TODO: Provide common text presentation for controls, including wrapping, truncation, marquee, alignment and selection decorations using the existing text engine.
 final class UiTextNodeRenderer {
@@ -46,15 +48,23 @@ final class UiTextNodeRenderer {
         String text = node.props().string("text", "");
         // Vector coordinates and animated font sizes intentionally retain their authored constraint.
         boolean ordinary = context.vectorSpace() == null && node.props().get("fontSizeMorphTo") == null;
-        UiTextRenderer.LayoutRequest request = ordinary
-                ? textRenderer.request(context.textRenderer(), text, style,
-                    Math.max(0.0f, bounds.width() - style.paddingX()),
-                    node.environment(UiEnvironment.LOCALE), node.environment(UiEnvironment.TYPOGRAPHY))
-                : textRenderer.request(context.textRenderer(), text, style,
-                    node.environment(UiEnvironment.LOCALE), node.environment(UiEnvironment.TYPOGRAPHY));
+        Locale locale = node.environment(UiEnvironment.LOCALE);
+        String typography = node.environment(UiEnvironment.TYPOGRAPHY);
         UiNode.PreparedText prepared = ordinary ? node.preparedText() : null;
-        UiTextRenderer.TextLayout textLayout = prepared != null && prepared.request().equals(request)
-                ? prepared.layout() : textRenderer.layout(request);
+        UiTextRenderer.LayoutRequest request;
+        UiTextRenderer.TextLayout textLayout;
+        if (prepared != null && textRenderer.matchesRequest(prepared.request(), context.textRenderer(), text, style,
+                Math.max(0.0f, bounds.width() - style.paddingX()), locale, typography)) {
+            // The retained request is equal to a freshly built one and avoids allocating per paint.
+            request = prepared.request();
+            textLayout = prepared.layout();
+        } else {
+            request = ordinary
+                    ? textRenderer.request(context.textRenderer(), text, style,
+                        Math.max(0.0f, bounds.width() - style.paddingX()), locale, typography)
+                    : textRenderer.request(context.textRenderer(), text, style, locale, typography);
+            textLayout = textRenderer.layout(request);
+        }
         if (textLayout.lines().isEmpty()) return;
         if (textLayout.multiline()) {
             renderMultiline(node, bounds, style, context, request, textLayout, textMorph);
@@ -63,8 +73,9 @@ final class UiTextNodeRenderer {
         UiTextRenderer.TextLine line = textLayout.lines().getFirst();
         float renderScale = context.transform().scale();
         UiVectorSpace vector = context.vectorSpace();
-        String coordinateSpace = node.props().string("coordinateSpace", "viewBox").trim().toLowerCase();
-        if (coordinateSpace.equals("local") || coordinateSpace.equals("bounds")) vector = null;
+        if (vector != null && isLocalCoordinateSpace(node.props().string("coordinateSpace", "viewBox"))) {
+            vector = null;
+        }
         boolean vectorPosition = vector != null
                 && node.props().get("vectorX") != null
                 && node.props().get("vectorY") != null;
@@ -161,10 +172,7 @@ final class UiTextNodeRenderer {
             return;
         }
 
-        String effect = node.props().string("textEffect", style.textEffect());
-        int effectSpeed = Math.max(1, (int) node.props().number("textEffectSpeed", style.textEffectSpeed()));
-        float effectPhase = node.props().number("textEffectPhase", 0.0f);
-        TextEffectSpec effectSpec = TextEffectSpec.of(effect, Math.max(0.1f, effectSpeed * 0.08f)).withPhase(effectPhase);
+        TextEffectSpec effectSpec = resolveEffect(node, style);
         textRenderer.renderLine(
                 request,
                 line,
@@ -185,8 +193,9 @@ final class UiTextNodeRenderer {
                                  float textMorph) {
         float renderScale = context.transform().scale();
         UiVectorSpace vector = context.vectorSpace();
-        String coordinateSpace = node.props().string("coordinateSpace", "viewBox").trim().toLowerCase();
-        if (coordinateSpace.equals("local") || coordinateSpace.equals("bounds")) vector = null;
+        if (vector != null && isLocalCoordinateSpace(node.props().string("coordinateSpace", "viewBox"))) {
+            vector = null;
+        }
         boolean vectorPosition = vector != null
                 && node.props().get("vectorX") != null
                 && node.props().get("vectorY") != null;
@@ -224,10 +233,7 @@ final class UiTextNodeRenderer {
         int gradientEnd = UiColor.multiplyAlpha(
                 UiColor.parse(node.props().string("gradientEndColor", ""), rawColor), context.alpha());
         float gradientAngle = node.props().number("gradientAngle", 90.0f);
-        String effect = node.props().string("textEffect", style.textEffect());
-        int effectSpeed = Math.max(1, (int) node.props().number("textEffectSpeed", style.textEffectSpeed()));
-        float effectPhase = node.props().number("textEffectPhase", 0.0f);
-        TextEffectSpec effectSpec = TextEffectSpec.of(effect, Math.max(0.1f, effectSpeed * 0.08f)).withPhase(effectPhase);
+        TextEffectSpec effectSpec = resolveEffect(node, style);
 
         for (int i = 0; i < layout.lines().size(); i++) {
             var measuredLine = layout.lines().get(i);
@@ -263,14 +269,61 @@ final class UiTextNodeRenderer {
      */
     static float localTextY(UiBounds bounds, UiStyle style, float textHeight, UiProps props) {
         float contentHeight = Math.max(0.0f, bounds.height() - style.paddingTop() - style.paddingBottom());
-        String align = props.string("verticalAlign", "top").trim().toLowerCase(java.util.Locale.ROOT);
+        String align = props.string("verticalAlign", "top");
+        int start = 0;
+        int end = align.length();
+        while (start < end && align.charAt(start) <= ' ') start++;
+        while (end > start && align.charAt(end - 1) <= ' ') end--;
+        int length = end - start;
         float free = contentHeight - textHeight;
-        float offset = switch (align) {
-            case "center", "middle" -> free * 0.5f;
-            case "bottom", "end" -> free;
-            default -> 0.0f;
-        };
+        float offset;
+        if (matchesTrimmedIgnoreCase(align, start, length, "center")
+                || matchesTrimmedIgnoreCase(align, start, length, "middle")) {
+            offset = free * 0.5f;
+        } else if (matchesTrimmedIgnoreCase(align, start, length, "bottom")
+                || matchesTrimmedIgnoreCase(align, start, length, "end")) {
+            offset = free;
+        } else {
+            offset = 0.0f;
+        }
         return bounds.y() + style.paddingTop() + offset;
+    }
+
+    /** Package-visible for normalization tests; skips coordinateSpace lookup when no vector space is active. */
+    static boolean isLocalCoordinateSpace(String value) {
+        if (value == null) return false;
+        int start = 0;
+        int end = value.length();
+        while (start < end && value.charAt(start) <= ' ') start++;
+        while (end > start && value.charAt(end - 1) <= ' ') end--;
+        int length = end - start;
+        return matchesTrimmedIgnoreCase(value, start, length, "local")
+                || matchesTrimmedIgnoreCase(value, start, length, "bounds");
+    }
+
+    /** Allocation-free ASCII case-insensitive match for the trimmed keyword sets used by text positioning. */
+    private static boolean matchesTrimmedIgnoreCase(String value, int start, int length, String lowerExpected) {
+        if (length != lowerExpected.length()) return false;
+        for (int i = 0; i < length; i++) {
+            char actual = value.charAt(start + i);
+            char expected = lowerExpected.charAt(i);
+            if (actual == expected) continue;
+            if (actual >= 'A' && actual <= 'Z' && actual + ('a' - 'A') == expected) continue;
+            return false;
+        }
+        return true;
+    }
+
+    /** Package-visible for fast-path tests; avoids TextEffectSpec allocation for disabled effects. */
+    static TextEffectSpec resolveEffect(UiNode node, UiStyle style) {
+        String effect = node.props().string("textEffect", style.textEffect());
+        if (effect == null || effect.isEmpty() || "none".equalsIgnoreCase(effect)
+                || "off".equalsIgnoreCase(effect) || "false".equalsIgnoreCase(effect)) {
+            return TextEffectSpec.NONE;
+        }
+        int effectSpeed = Math.max(1, (int) node.props().number("textEffectSpeed", style.textEffectSpeed()));
+        float effectPhase = node.props().number("textEffectPhase", 0.0f);
+        return TextEffectSpec.of(effect, Math.max(0.1f, effectSpeed * 0.08f)).withPhase(effectPhase);
     }
 
     /** Paint-only translation in logical units, shared by local and vector text. */

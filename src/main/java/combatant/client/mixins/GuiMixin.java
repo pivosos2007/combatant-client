@@ -26,6 +26,7 @@ import combatant.client.features.module.modules.misc.ClickGui;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
+import combatant.client.render.engine.hud.HudRenderContributions;
 import combatant.client.render.engine.renderer.ui.UiDeferredScheduler;
 import combatant.client.render.engine.renderer.ui.context.UiLayer;
 import combatant.client.util.player.inventory.InventorySwap;
@@ -111,6 +112,23 @@ public abstract class GuiMixin {
     private void combatant$beginDebugHudFrame(DeltaTracker tickCounter, boolean renderLevel,
                                              boolean renderScreens, CallbackInfo ci) {
         DebugHudReplacement.beginExtractFrame();
+    }
+
+    // This first overlay read comes after the HUD branch and before either overlay or screen extraction.
+    @Inject(
+            method = "extractRenderState",
+            at = @At(
+                    value = "FIELD",
+                    target = "Lnet/minecraft/client/gui/Gui;overlay:Lnet/minecraft/client/gui/screens/Overlay;",
+                    ordinal = 0
+            )
+    )
+    private void combatant$extractSkippedHud(DeltaTracker tickCounter, boolean renderLevel,
+                                            boolean renderScreens, CallbackInfo ci,
+                                            @Local(ordinal = 0) GuiGraphicsExtractor drawContext) {
+        if (UiDeferredScheduler.needsHudFallback(renderLevel)) {
+            HudRenderContributions.extractFallbackWithGui(Minecraft.getInstance(), drawContext, tickCounter);
+        }
     }
 
     @Inject(

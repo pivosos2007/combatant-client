@@ -107,8 +107,11 @@ public final class TemporalAntiAliasingPass implements PostProcessPass, PostProc
                                     float depthNdcBias,
                                     float backgroundDepth,
                                     boolean greaterDepthIsCloser) {
-        Matrix4f currentView = currentViewSource == null ? null : new Matrix4f(currentViewSource);
-        Matrix4f currentProjection = currentProjectionSource == null ? null : new Matrix4f(currentProjectionSource);
+        // render() already filled the owned capture buffers; reuse them instead of copying twice per frame.
+        Matrix4f currentView = currentViewSource == null ? null
+                : currentViewSource instanceof Matrix4f existing ? existing : new Matrix4f(currentViewSource);
+        Matrix4f currentProjection = currentProjectionSource == null ? null
+                : currentProjectionSource instanceof Matrix4f existingProjection ? existingProjection : new Matrix4f(currentProjectionSource);
         if (currentView == null || currentProjection == null
                 || currentCamera == null || currentDepth == null) {
             capture(currentView, currentProjection, currentCamera);
@@ -153,8 +156,10 @@ public final class TemporalAntiAliasingPass implements PostProcessPass, PostProc
             invalidateHistory();
             return;
         }
-        previousView = new Matrix4f(view);
-        previousProjection = new Matrix4f(projection);
+        if (previousView == null) previousView = new Matrix4f(view);
+        else if (previousView != view) previousView.set(view);
+        if (previousProjection == null) previousProjection = new Matrix4f(projection);
+        else if (previousProjection != projection) previousProjection.set(projection);
         previousCameraPosition = cameraPosition;
         Minecraft mc = Minecraft.getInstance();
         previousWorld = mc != null ? mc.level : null;

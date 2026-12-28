@@ -50,4 +50,69 @@ class MeshBuilderCapacityTest {
             mesh.close();
         }
     }
+
+    @Test
+    void putTexturedQuadMatchesAttributeWritesAndGrowsUnreserved() {
+        String previous = System.setProperty("combatant.render.debug", "false");
+        MeshBuilder reference;
+        MeshBuilder bulk;
+        try {
+            reference = new MeshBuilder(combatant.client.render.engine.vertex.CombatantVertexFormats.POS2_TEXTURE_COLOR,
+                    PrimitiveTopology.TRIANGLES, 4, 6);
+            bulk = new MeshBuilder(combatant.client.render.engine.vertex.CombatantVertexFormats.POS2_TEXTURE_COLOR,
+                    PrimitiveTopology.TRIANGLES, 1, 3);
+        } finally {
+            if (previous == null) System.clearProperty("combatant.render.debug");
+            else System.setProperty("combatant.render.debug", previous);
+        }
+        try {
+            reference.beginScreen();
+            reference.alpha = 0.5;
+            bulk.beginScreen();
+            bulk.alpha = 0.5;
+
+            for (int q = 0; q < 64; q++) {
+                double x0 = q * 3.0;
+                double y0 = q * 1.5;
+                double x1 = x0 + 8.0;
+                double y1 = y0 + 10.0;
+                int r = (q * 7) & 0xFF;
+                int g = (q * 13) & 0xFF;
+                int b = (q * 29) & 0xFF;
+                int a = 200;
+
+                reference.ensureQuadCapacity();
+                int aIdx = reference.vec2(x0, y0).raw2(0.1, 0.2).color(r, g, b, a).next();
+                int bIdx = reference.vec2(x0, y1).raw2(0.1, 0.8).color(r, g, b, a).next();
+                int cIdx = reference.vec2(x1, y1).raw2(0.9, 0.8).color(r, g, b, a).next();
+                int dIdx = reference.vec2(x1, y0).raw2(0.9, 0.2).color(r, g, b, a).next();
+                reference.quad(aIdx, bIdx, cIdx, dIdx);
+
+                bulk.putTexturedQuad(x0, y0, x1, y1, 0.1f, 0.2f, 0.9f, 0.8f, r, g, b, a);
+            }
+
+            int tl = 0xCC112233;
+            int bl = 0x80445566;
+            int br = 0x40778899;
+            int tr = 0xFFAABBCC;
+            reference.ensureQuadCapacity();
+            int aIdx = reference.vec2(1.0, 2.0).raw2(0.0, 0.0).colorArgb(tl).next();
+            int bIdx = reference.vec2(1.0, 5.0).raw2(0.0, 1.0).colorArgb(bl).next();
+            int cIdx = reference.vec2(7.0, 5.0).raw2(1.0, 1.0).colorArgb(br).next();
+            int dIdx = reference.vec2(7.0, 2.0).raw2(1.0, 0.0).colorArgb(tr).next();
+            reference.quad(aIdx, bIdx, cIdx, dIdx);
+            bulk.putTexturedQuadArgb(1.0, 2.0, 7.0, 5.0, 0.0f, 0.0f, 1.0f, 1.0f, tl, bl, br, tr);
+
+            reference.end();
+            bulk.end();
+
+            assertEquals(reference.getVertexCount(), bulk.getVertexCount());
+            assertEquals(reference.getIndicesCount(), bulk.getIndicesCount());
+            assertEquals(0, reference.vertexBufferView().compareTo(bulk.vertexBufferView()));
+            assertEquals(0, reference.indexBufferView().compareTo(bulk.indexBufferView()));
+        } finally {
+            reference.close();
+            bulk.close();
+        }
+    }
 }

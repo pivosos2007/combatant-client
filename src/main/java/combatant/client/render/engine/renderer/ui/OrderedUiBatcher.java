@@ -686,25 +686,28 @@ public final class OrderedUiBatcher {
             // Only lower lenses that actually precede and intersect an opted-in stacked
             // lens need a second draw. This avoids an extra fullscreen glass overlay for
             // a lone MediaPlayer/TargetHUD, even when its Stacked switch is enabled.
-            Set<DrawBatch> overlayContributors = Collections.newSetFromMap(new IdentityHashMap<>());
+            Set<DrawBatch> overlayContributors = null;
             for (int upperIndex = 0; upperIndex < order.size(); upperIndex++) {
                 Object upperEntry = order.get(upperIndex);
                 if (!(upperEntry instanceof DrawBatch upper)
-                        || captureDecision(upper).empty()
                         || !isGlassLens(upper)
-                        || upper.backdropRequest.sceneSource() != UiBackdropRequest.SceneSource.STACKED_LENSES)
+                        || upper.backdropRequest.sceneSource() != UiBackdropRequest.SceneSource.STACKED_LENSES
+                        || captureDecision(upper).empty())
                     continue;
                 for (int lowerIndex = 0; lowerIndex < upperIndex; lowerIndex++) {
                     Object lowerEntry = order.get(lowerIndex);
-                    if (lowerEntry instanceof DrawBatch lower
-                            && !captureDecision(lower).empty()
-                            && isGlassLens(lower)
-                            && UiGlassStackRegions.overlaps(lower.glassBounds, upper.glassBounds)) {
-                        overlayContributors.add(lower);
+                    if (!(lowerEntry instanceof DrawBatch lower)
+                            || !isGlassLens(lower)
+                            || !UiGlassStackRegions.overlaps(lower.glassBounds, upper.glassBounds)
+                            || captureDecision(lower).empty())
+                        continue;
+                    if (overlayContributors == null) {
+                        overlayContributors = Collections.newSetFromMap(new IdentityHashMap<>());
                     }
+                    overlayContributors.add(lower);
                 }
             }
-            TextureTarget glassOverlay = !overlayContributors.isEmpty()
+            TextureTarget glassOverlay = overlayContributors != null
                     ? UiBlurResources.ensureGlassOverlay(mc) : null;
             GpuTextureView glassOverlayView = glassOverlay != null ? glassOverlay.getColorTextureView() : null;
             boolean glassOverlayDrawn = false;
@@ -1160,7 +1163,7 @@ public final class OrderedUiBatcher {
                     if ((climateRead != null && !UiSceneResources.canSample(mainColorView, climateRead))
                             || (iceTextures != null && (!UiSceneResources.canSample(mainColorView, iceTextures.view())
                             || !UiSceneResources.canSample(mainColorView, iceTextures.colorView())))) continue;
-                    boolean writeOverlay = overlayContributors.contains(batch)
+                    boolean writeOverlay = overlayContributors != null && overlayContributors.contains(batch)
                             && UiSceneResources.canSample(glassOverlayView, sourceView)
                             && UiSceneResources.canSample(glassOverlayView, liquidBlurView)
                             && (!stackActive || UiSceneResources.canSample(glassOverlayView, currentTargetView))

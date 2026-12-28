@@ -7,6 +7,7 @@
 
 package combatant.client.mixins;
 
+import combatant.client.features.module.modules.visuals.PlayerHider;
 import combatant.client.render.engine.lookup.RendererLookupCache;
 import combatant.client.render.visibility.WorldVisibilityService;
 import combatant.client.mixins.accessors.EntityRendererAccessor;
@@ -16,12 +17,14 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.entity.ClientMannequin;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -101,5 +104,11 @@ public abstract class EntityRenderDispatcherCacheMixin {
             }
         }
         ci.cancel();
+    }
+
+    @Inject(method = "shouldRender", at = @At("HEAD"), cancellable = true)
+    private void combatant$hideNearbyPlayers(Entity entity, Frustum frustum, double x, double y, double z,
+                                            float tickDelta, CallbackInfoReturnable<Boolean> cir) {
+        if (entity instanceof Player player && PlayerHider.shouldHide(player)) cir.setReturnValue(false);
     }
 }

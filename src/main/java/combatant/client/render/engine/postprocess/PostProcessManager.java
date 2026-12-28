@@ -36,6 +36,10 @@ import org.joml.Matrix4f;
 
 public enum PostProcessManager {
     ;
+    private static final Predicate<PostProcessPass> PRE_HAND_SELECTOR = pass ->
+            !combatant.client.render.engine.world.EarlyShockwavePass.renderedThisFrame()
+                    || !combatant.client.render.engine.world.EarlyShockwavePass.isShockwave(pass);
+    private static final Predicate<PostProcessPass> ALL_PASSES_SELECTOR = pass -> true;
     private static final PostProcessGraph GRAPH = new PostProcessGraph();
     private static final Matrix4f IDENTITY_PROJECTION = new Matrix4f();
     private static final ThreadLocal<ProjectionSave> PROJECTION_SAVE = ThreadLocal.withInitial(ProjectionSave::new);
@@ -99,9 +103,7 @@ public enum PostProcessManager {
     }
 
     public static void renderAll(PostProcessPass.Phase phase, float tickDelta) {
-        renderSelected(phase, tickDelta, pass -> phase != PostProcessPass.Phase.PRE_HAND
-                || !combatant.client.render.engine.world.EarlyShockwavePass.renderedThisFrame()
-                || !combatant.client.render.engine.world.EarlyShockwavePass.isShockwave(pass));
+        renderSelected(phase, tickDelta, phase == PostProcessPass.Phase.PRE_HAND ? PRE_HAND_SELECTOR : ALL_PASSES_SELECTOR);
     }
 
     /**

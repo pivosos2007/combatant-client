@@ -114,47 +114,81 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
     @CommonSetting("render.primary_color") @SettingId("color") private final RGBAColorValue colorValue = new RGBAColorValue("jumpCirclesColor", "#FF55FFFF");
     @CommonSetting("render.secondary_color") @SettingId("color2") private final RGBAColorValue colorValue2 = new RGBAColorValue("jumpCirclesColor2", "#FFFF5555").visibleWhen(this::usesSecondaryColor);
     private final List<Circle> circles = new ArrayList<>();
-    private final Map<UUID, Boolean> groundState = new HashMap<>();
-    private final Map<UUID, Vec3> groundedPosition = new HashMap<>();
+    private final Map<UUID, PlayerGroundState> groundStates = new HashMap<>();
+    private final Set<UUID> activeScratch = new HashSet<>();
 
     @Override
     public void onTick() {
         if (!isEnabled() || mc.level == null || mc.player == null) return;
 
         boolean selfOnly = onlySelf.get();
-        Set<UUID> active = new HashSet<>();
+        Set<UUID> active = activeScratch;
+        active.clear();
 
         for (Player pl : mc.level.players()) {
             if (selfOnly && pl != mc.player) continue;
             UUID id = pl.getUUID();
             active.add(id);
 
-            boolean prevGround = groundState.getOrDefault(id, false);
+            PlayerGroundState state = groundStates.get(id);
+            if (state == null) {
+                state = new PlayerGroundState();
+                groundStates.put(id, state);
+            }
+            boolean prevGround = state.grounded;
             boolean nowGround = pl.onGround();
 
             if (nowGround) {
-                groundedPosition.put(id, new Vec3(pl.getX(), pl.getY(), pl.getZ()));
+                state.groundedX = pl.getX();
+                state.groundedY = pl.getY();
+                state.groundedZ = pl.getZ();
+                state.hasGroundedPosition = true;
             }
 
             if (prevGround && !nowGround) {
-                Vec3 grounded = groundedPosition.getOrDefault(id, pl.position());
-                boolean rising = pl.getDeltaMovement().y > 0.0 || pl.getY() - grounded.y > 0.02;
-                if (rising) {
+                double groundedX = state.hasGroundedPosition ? state.groundedX : pl.getX();
+                double groundedY = state.hasGroundedPosition ? state.groundedY : pl.getY();
+                double groundedZ = state.hasGroundedPosition ? state.groundedZ : pl.getZ();
+                if (Transition.rising(pl.getDeltaMovement().y, pl.getY(), groundedY)) {
                     circles.add(new Circle(
-                            new Vec3(grounded.x, resolveSurfaceY(grounded.x, grounded.y, grounded.z), grounded.z),
+                            new Vec3(groundedX, resolveSurfaceY(groundedX, groundedY, groundedZ), groundedZ),
                             new Timer(), java.util.concurrent.ThreadLocalRandom.current().nextFloat() * 6.2831855f
                     ));
                 }
             }
-            groundState.put(id, nowGround);
+            state.grounded = nowGround;
         }
 
-        groundState.keySet().removeIf(id -> !active.contains(id));
-        groundedPosition.keySet().removeIf(id -> !active.contains(id));
-        circles.removeIf(c -> c.timer.passedMs(lifetimeMs()));
+        Iterator<UUID> iterator = groundStates.keySet().iterator();
+        while (iterator.hasNext()) {
+            if (!active.contains(iterator.next())) iterator.remove();
+        }
+        long lifetime = lifetimeMs();
+        for (int i = circles.size() - 1; i >= 0; i--) {
+            if (circles.get(i).timer.passedMs(lifetime)) {
+                circles.remove(i);
+            }
+        }
         if (circles.size() > MAX_CIRCLES) {
             circles.subList(0, circles.size() - MAX_CIRCLES).clear();
         }
+    }
+
+    static final class Transition {
+        private Transition() {
+        }
+
+        static boolean rising(double motionY, double playerY, double groundedY) {
+            return motionY > 0.0 || playerY - groundedY > 0.02;
+        }
+    }
+
+    private static final class PlayerGroundState {
+        private double groundedX;
+        private double groundedY;
+        private double groundedZ;
+        private boolean hasGroundedPosition;
+        private boolean grounded;
     }
 
     private double resolveSurfaceY(double x, double y, double z) {
@@ -193,8 +227,8 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
 
     private void clearCircles() {
         circles.clear();
-        groundState.clear();
-        groundedPosition.clear();
+        groundStates.clear();
+        activeScratch.clear();
         WorldJumpShockwaves.clear();
     }
 

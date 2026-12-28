@@ -19,6 +19,7 @@ import combatant.client.config.values.RGBAColorValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.AttackEntityEvent;
 import combatant.client.events.impl.PacketEvent;
+import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.hud.draggable.impl.Itemizer;
 import combatant.client.features.module.*;
@@ -49,6 +50,7 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
@@ -56,15 +58,19 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.*;
+import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
+import org.apache.commons.lang3.function.TriConsumer;
 
 @ModuleInfo(
         id = "crosshair",
@@ -134,13 +140,23 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
     private float lastOrbizPitch;
     private boolean orbizMotionInitialized;
     private boolean colorInitialized;
+    private Player swapPlayer;
     private boolean chestInit;
     private boolean lastSwapCandidate;
     private boolean lastChestWasElytra;
-    private ItemStack lastChestStack = ItemStack.EMPTY;
+    private Item lastChestItem = Items.AIR;
     private long lastVulcanReachLookMs;
     private long lastVulcanReachAttackMs;
     private Player lastVulcanReachTarget;
+    private boolean handAttackModifierFound;
+    private final TriConsumer<Holder<Attribute>, AttributeModifier, ItemAttributeModifiers.Display> handModifierProbe =
+            (attribute, modifier, display) -> {
+                if (attribute.equals(Attributes.ATTACK_DAMAGE) || attribute.equals(Attributes.ATTACK_SPEED)) {
+                    handAttackModifierFound = true;
+                }
+            };
+    private final RenderColor reachPrimaryColor = new RenderColor(VULCAN_REACH_PRIMARY);
+    private final RenderColor reachSecondaryColor = new RenderColor(VULCAN_REACH_SECONDARY);
 
     private static int colorDistance(int a, int b) {
         int dr = Math.abs(((a >>> 16) & 0xFF) - ((b >>> 16) & 0xFF));
@@ -162,10 +178,14 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
                 DataComponents.ENCHANTMENTS,
                 ItemEnchantments.EMPTY
         );
-        return ench.keySet().stream().anyMatch(entry -> {
+        var riptideId = Enchantments.RIPTIDE.identifier();
+        for (var entry : ench.keySet()) {
             var keyOpt = entry.unwrapKey();
-            return keyOpt.isPresent() && keyOpt.get().identifier().equals(Enchantments.RIPTIDE.identifier());
-        });
+            if (keyOpt.isPresent() && keyOpt.get().identifier().equals(riptideId)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isTouchingWaterOrServerRain(Player player) {
@@ -189,6 +209,7 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
     public void onEnable() {
         resetSwapDetector();
         resetOrbizState();
+        resetVulcanReachState();
         colorInitialized = false;
     }
 
@@ -196,12 +217,26 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
     public void onDisable() {
         resetSwapDetector();
         resetOrbizState();
+        resetVulcanReachState();
         Itemizer.hideElytraSwap();
+    }
+
+    @EventHandler
+    private void onWorldChange(WorldChangeEvent event) {
+        resetSwapDetector();
+        Itemizer.hideElytraSwap();
+        resetVulcanReachState();
     }
 
     @Override
     public void renderHud(UiDrawContext renderer, TextRenderer textRenderer, GuiGraphicsExtractor ctx, float tickDelta) {
-        if (!isEnabled() || mc.player == null || mc.level == null) return;
+        if (!isEnabled()) return;
+        if (swapPlayer != mc.player) {
+            resetSwapDetector();
+            Itemizer.hideElytraSwap();
+            swapPlayer = mc.player;
+        }
+        if (mc.player == null || mc.level == null) return;
         if (!mc.options.getCameraType().isFirstPerson()) return;
 
         float scale = ViewportContext.getScaleFactor();
@@ -545,9 +580,12 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
         float lineHeight = VULCAN_REACH_FONT_SIZE * 0.92f;
 
         font.begin(textScale, false, false);
-        font.render(reachText, x, y, new RenderColor(VULCAN_REACH_PRIMARY), true);
-        font.render(hitsText, x, y + lineHeight, new RenderColor(VULCAN_REACH_SECONDARY), true);
-        font.end();
+        try {
+            font.render(reachText, x, y, reachPrimaryColor, true);
+            font.render(hitsText, x, y + lineHeight, reachSecondaryColor, true);
+        } finally {
+            font.end();
+        }
     }
 
     private boolean isVulcanReachActive() {
@@ -574,12 +612,19 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
         return 3.0;
     }
 
+    private void resetVulcanReachState() {
+        lastVulcanReachLookMs = 0L;
+        lastVulcanReachAttackMs = 0L;
+        lastVulcanReachTarget = null;
+    }
+
     private Player resolveVulcanReachTarget() {
         long now = System.currentTimeMillis();
         HitResult hit = mc.hitResult;
         if (hit instanceof EntityHitResult entityHit
                 && entityHit.getEntity() instanceof Player player
-                && player.isAlive()) {
+                && player.isAlive()
+                && player.level() == mc.level) {
             lastVulcanReachLookMs = now;
             lastVulcanReachTarget = player;
             return player;
@@ -590,13 +635,15 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
                 && killAura.isEnabled()
                 && killAura.usesDynamicReach()
                 && killAura.getCurrentTarget() instanceof Player auraTarget
-                && auraTarget.isAlive()) {
+                && auraTarget.isAlive()
+                && auraTarget.level() == mc.level) {
             lastVulcanReachTarget = auraTarget;
             return auraTarget;
         }
 
-        if (lastVulcanReachTarget != null && !lastVulcanReachTarget.isAlive()) {
-            lastVulcanReachTarget = null;
+        if (lastVulcanReachTarget != null
+                && (!lastVulcanReachTarget.isAlive() || lastVulcanReachTarget.level() != mc.level)) {
+            resetVulcanReachState();
         }
 
         if (vulcanReachDisplay.get() == VulcanReachDisplay.ALWAYS) {
@@ -679,13 +726,9 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
         if (stack.is(Items.TRIDENT)) return false;
         if (FoodUtil.isFood(stack)) return false;
 
-        final boolean[] hasAttackMod = {false};
-        stack.forEachModifier(net.minecraft.world.entity.EquipmentSlotGroup.MAINHAND, (attribute, modifier, display) -> {
-            if (attribute.equals(Attributes.ATTACK_DAMAGE) || attribute.equals(Attributes.ATTACK_SPEED)) {
-                hasAttackMod[0] = true;
-            }
-        });
-        return !hasAttackMod[0];
+        handAttackModifierFound = false;
+        stack.forEachModifier(net.minecraft.world.entity.EquipmentSlotGroup.MAINHAND, handModifierProbe);
+        return !handAttackModifierFound;
     }
 
     private void renderRiptideBlockedCross(UiDrawContext renderer,
@@ -716,18 +759,18 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
             chestInit = true;
             lastSwapCandidate = candidate;
             lastChestWasElytra = isElytra;
-            lastChestStack = current.copy();
+            lastChestItem = current.getItem();
             return;
         }
 
         if (candidate && lastSwapCandidate && isElytra != lastChestWasElytra
-                && !ItemStack.isSameItem(current, lastChestStack)) {
+                && !current.is(lastChestItem)) {
             Itemizer.showElytraSwap(current.copy());
         }
 
         lastSwapCandidate = candidate;
         lastChestWasElytra = isElytra;
-        lastChestStack = current.copy();
+        lastChestItem = current.getItem();
     }
 
     private boolean isElytra(ItemStack stack) {
@@ -741,10 +784,11 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
     }
 
     private void resetSwapDetector() {
+        swapPlayer = null;
         chestInit = false;
         lastSwapCandidate = false;
         lastChestWasElytra = false;
-        lastChestStack = ItemStack.EMPTY;
+        lastChestItem = Items.AIR;
     }
 
     private void drawSegment(UiDrawContext renderer,

@@ -275,7 +275,8 @@ public abstract class GameRendererMixin {
 
     @Inject(method = "extract(Lnet/minecraft/client/DeltaTracker;Z)V", at = @At("TAIL"))
     private void combatant$endDeferred2DExtract(DeltaTracker tickCounter, boolean tick, CallbackInfo ci) {
-        if (!UiDeferredScheduler.hadHudExtractionThisFrame()) {
+        // Vanilla passes shouldRenderLevel to Gui.extractRenderState to admit HUD extraction.
+        if (UiDeferredScheduler.needsHudFallback(gameRenderState.shouldRenderLevel)) {
             combatant.client.render.engine.hud.HudRenderContributions.extractFallbackIfHudSkipped(minecraft, tickCounter);
         }
         UiDeferredScheduler.endExtractFrame();
@@ -992,7 +993,7 @@ public abstract class GameRendererMixin {
             )
     )
     private void combatant$debug2dImmediateAfterGui(CallbackInfo ci) {
-        if (!UiDeferredScheduler.hadHudExtractionThisFrame()) {
+        if (UiDeferredScheduler.needsHudFallback(gameRenderState.shouldRenderLevel)) {
             combatant$drainAllHudLayers();
         }
         UiDeferredScheduler.drain(UiLayer.AFTER_VANILLA_GUI);
