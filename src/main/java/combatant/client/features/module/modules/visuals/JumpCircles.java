@@ -278,9 +278,8 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
             float wallHalf = Math.max(width * 1.6f, footprint * 0.10f) * settings.glowWidth();
             float extent = radius + Math.max(width, wallHalf * 2.3f + footprint * 0.07f) + 0.05f;
             Vec3 center = circle.pos;
-            AABB bounds = new AABB(center.x - extent, center.y - 0.04, center.z - extent,
-                    center.x + extent, center.y + height + 0.04, center.z + extent);
-            if (!Renderer3D.Culling.isInFrustum(bounds)) continue;
+            if (!Renderer3D.Culling.isInFrustum(center.x - extent, center.y - 0.04, center.z - extent,
+                    center.x + extent, center.y + height + 0.04, center.z + extent)) continue;
             int phase = (int) colorPhase;
             ripples.add(new DistortionRippleBatch.Ripple(center, radius, width, footprint,
                     envelope, 0.018f * rippleStrength.get() * envelope, circle.seed,
@@ -308,9 +307,8 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
             float envelope = RiftGeometry.envelope(progress);
             if (envelope <= 0.001f) continue;
             Vec3 center = circle.pos;
-            AABB bounds = new AABB(center.x - extent, center.y - 0.04, center.z - extent,
-                    center.x + extent, center.y + height + 0.04, center.z + extent);
-            if (!Renderer3D.Culling.isInFrustum(bounds)) continue;
+            if (!Renderer3D.Culling.isInFrustum(center.x - extent, center.y - 0.04, center.z - extent,
+                    center.x + extent, center.y + height + 0.04, center.z + extent)) continue;
             int phase = (int) colorPhase;
             rifts.add(new RiftBatch.Rift(center, radius, progress, envelope, circle.seed,
                     age * 0.001f, getColorArgb(phase), getColorArgb(phase + 90),
@@ -426,9 +424,14 @@ public class JumpCircles extends Module implements WorldRenderContributions.Post
 
     private static boolean circleVisible(Vec3 center, float half) {
         double extent = half * 1.415 + 0.025;
-        AABB bounds = new AABB(center.x - extent, center.y - 0.04, center.z - extent,
-                center.x + extent, center.y + 0.04, center.z + extent);
-        return Renderer3D.Culling.isInFrustum(bounds) && Renderer3D.Culling.isSectionVisible(bounds);
+        double minX = center.x - extent;
+        double minY = center.y - 0.04;
+        double minZ = center.z - extent;
+        double maxX = center.x + extent;
+        double maxY = center.y + 0.04;
+        double maxZ = center.z + extent;
+        return Renderer3D.Culling.isInFrustum(minX, minY, minZ, maxX, maxY, maxZ)
+                && Renderer3D.Culling.isSectionVisible(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
     private void emitCircleQuad(MeshBuilder mesh, Vec3 center, float half, float angleDeg,

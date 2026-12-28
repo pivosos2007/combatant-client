@@ -7,8 +7,6 @@
 
 package combatant.client.runtime;
 
-import net.minecraft.util.Mth;
-
 public final class PacingMath {
     private PacingMath() {}
 

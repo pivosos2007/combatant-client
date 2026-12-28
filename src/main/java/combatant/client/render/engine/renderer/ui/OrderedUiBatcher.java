@@ -123,6 +123,7 @@ public final class OrderedUiBatcher {
     UiBlurQuality sharedBlurQuality = UiBlurQuality.DEFAULT;
     float sharedBlurOffsetPx = UiBlurQuality.DEFAULT_OFFSET_PX;
     @Nullable UiBlurRegion sharedBlurRegion;
+    private final UiClipDecision.Probe clipDecision = new UiClipDecision.Probe();
     UiLayer replayLayer;
     boolean hudBackdropContribution;
 
@@ -276,8 +277,25 @@ public final class OrderedUiBatcher {
                 && java.util.Objects.equals(last.scissorSnapshot, scissor)
                 && java.util.Objects.equals(last.clipSnapshot, clip)
                 && (!type.requiresMaterialScene() || !overlaps(last.glassBounds, bounds))) {
+            includeMaterialRasterBounds(last, bounds);
             last.includeGlassBounds(bounds);
             return last;
+        }
+        if (UiBatchRasterBounds.isReorderableMaterial(type) && !effects.active()
+                && scissor != null && clip != null && scissor.id() == 0L && clip.id() == 0L && bounds != null) {
+            float left = bounds.x();
+            float top = bounds.y();
+            float right = left + bounds.width();
+            float bottom = top + bounds.height();
+            if (UiBatchRasterBounds.valid(left, top, right, bottom)) {
+                DrawBatch earlier = UiBatchRasterBounds.findMaterial(order, type, mode, source, scissor, clip,
+                        effects, left, top, right, bottom, null);
+                if (earlier != null) {
+                    includeMaterialRasterBounds(earlier, bounds);
+                    earlier.includeGlassBounds(bounds);
+                    return earlier;
+                }
+            }
         }
 
         DrawBatch batch = obtain(type);
@@ -285,9 +303,27 @@ public final class OrderedUiBatcher {
         batch.effectChain = effects;
         batch.materialMode = mode;
         batch.materialLightingSource = source;
+        setMaterialRasterBounds(batch, bounds);
         batch.includeGlassBounds(bounds);
         order.add(batch);
         return batch;
+    }
+
+    private static void setMaterialRasterBounds(DrawBatch batch, combatant.client.render.engine.ui.geometry.UiRect bounds) {
+        if (bounds == null) {
+            batch.rasterBounds.clear();
+            return;
+        }
+        float left = bounds.x();
+        float top = bounds.y();
+        batch.rasterBounds.set(left, top, left + bounds.width(), top + bounds.height());
+    }
+
+    private static void includeMaterialRasterBounds(DrawBatch batch, combatant.client.render.engine.ui.geometry.UiRect bounds) {
+        if (bounds == null) return;
+        float left = bounds.x();
+        float top = bounds.y();
+        batch.rasterBounds.include(left, top, left + bounds.width(), top + bounds.height());
     }
 
     private static boolean overlaps(combatant.client.render.engine.ui.geometry.UiRect a,
@@ -600,7 +636,7 @@ public final class OrderedUiBatcher {
     void executeCaptureAware(boolean finish) {
         if (!active) return;
         flushing = true;
-        UiCaptureDrawStream stream = new UiCaptureDrawStream(order.size());
+        UiCaptureDrawStream stream = UiCaptureDrawStream.open(order.size());
         List<RhiDrawCommand> pendingDraws = stream.ordinary();
         try {
             if (order.isEmpty()) {
@@ -763,7 +799,7 @@ public final class OrderedUiBatcher {
                     continue;
                 }
                 if (entry instanceof TextBatch textBatch) {
-                    UiClipDecision.Decision textDecision = captureDecision(textBatch);
+                    UiClipDecision.View textDecision = captureDecision(textBatch);
                     if (emptyCaptureDecision(textDecision)) continue;
                     if (!textBatch.isEmpty()) {
                         vertices += textBatch.mesh.getVertexCount();
@@ -785,7 +821,7 @@ public final class OrderedUiBatcher {
                 }
 
                 DrawBatch batch = (DrawBatch) entry;
-                UiClipDecision.Decision batchDecision = captureDecision(batch);
+                UiClipDecision.View batchDecision = captureDecision(batch);
                 if (emptyCaptureDecision(batchDecision)) continue;
                 if (culledBatchBounds(batch, batchDecision)) continue;
                 boolean batchScissor = simpleScissor(batch, batchDecision);
@@ -1405,7 +1441,7 @@ public final class OrderedUiBatcher {
         if (!active) return;
 
         flushing = true;
-        UiCaptureDrawStream stream = new UiCaptureDrawStream(order.size());
+        UiCaptureDrawStream stream = UiCaptureDrawStream.open(order.size());
         List<RhiDrawCommand> pendingDraws = stream.ordinary();
         try {
             Minecraft mc = Minecraft.getInstance();
@@ -1458,7 +1494,7 @@ public final class OrderedUiBatcher {
                 }
 
                 if (entry instanceof TextBatch textBatch) {
-                    UiClipDecision.Decision textDecision = captureDecision(textBatch);
+                    UiClipDecision.View textDecision = captureDecision(textBatch);
                     if (emptyCaptureDecision(textDecision)) continue;
                     if (!textBatch.isEmpty()) {
                         vertices += textBatch.mesh.getVertexCount();
@@ -1491,7 +1527,7 @@ public final class OrderedUiBatcher {
                         || batch.type.usesClimate() || batch.requiresShaderScene()) {
                     throw new IllegalStateException("Capture-dependent batch entered mixed item pass: " + batch.type);
                 }
-                UiClipDecision.Decision mixedDecision = captureDecision(batch);
+                UiClipDecision.View mixedDecision = captureDecision(batch);
                 if (emptyCaptureDecision(mixedDecision)) continue;
                 if (culledBatchBounds(batch, mixedDecision)) continue;
                 boolean mixedScissor = simpleScissor(batch, mixedDecision);
@@ -1713,28 +1749,28 @@ public final class OrderedUiBatcher {
         }
     }
 
-    private static UiClipDecision.Decision captureDecision(DrawBatch batch) {
-        return UiClipDecision.choose(batch.clipSnapshot, batch.scissorSnapshot,
-                GlobalScissorState.snapshot(), UiNativeClip.compatibleViewport());
+    private UiClipDecision.View captureDecision(DrawBatch batch) {
+        return UiClipDecision.chooseCurrent(clipDecision, batch.clipSnapshot, batch.scissorSnapshot,
+                UiNativeClip.compatibleViewport());
     }
 
-    private static UiClipDecision.Decision captureDecision(TextBatch batch) {
-        return UiClipDecision.choose(batch.clipSnapshot, batch.scissorSnapshot,
-                GlobalScissorState.snapshot(), UiNativeClip.compatibleViewport());
+    private UiClipDecision.View captureDecision(TextBatch batch) {
+        return UiClipDecision.chooseCurrent(clipDecision, batch.clipSnapshot, batch.scissorSnapshot,
+                UiNativeClip.compatibleViewport());
     }
 
-    private static UiClipDecision.Decision captureDecision(ItemBatch batch) {
-        return UiClipDecision.choose(batch.clipSnapshot, batch.scissorSnapshot,
-                GlobalScissorState.snapshot(), UiNativeClip.compatibleViewport());
+    private UiClipDecision.View captureDecision(ItemBatch batch) {
+        return UiClipDecision.chooseCurrent(clipDecision, batch.clipSnapshot, batch.scissorSnapshot,
+                UiNativeClip.compatibleViewport());
     }
 
-    private static boolean emptyCaptureDecision(UiClipDecision.Decision decision) {
+    private static boolean emptyCaptureDecision(UiClipDecision.View decision) {
         if (decision == null || !decision.empty()) return false;
         CombatantRenderSystem.ui().frameCost().recordEmptyClipSkip();
         return true;
     }
 
-    private static boolean culledBatchBounds(DrawBatch batch, UiClipDecision.Decision decision) {
+    private static boolean culledBatchBounds(DrawBatch batch, UiClipDecision.View decision) {
         if (batch == null || decision == null || decision.empty()
                 || batch.effectChain.active() || batch.type.usesBlur() || batch.type.usesPreparedGlass()
                 || batch.type.requiresMaterialScene() || batch.type.usesClimate() || batch.requiresShaderScene())
@@ -1744,7 +1780,7 @@ public final class OrderedUiBatcher {
         return true;
     }
 
-    private static boolean simpleScissor(DrawBatch batch, UiClipDecision.Decision decision) {
+    private static boolean simpleScissor(DrawBatch batch, UiClipDecision.View decision) {
         return decision != null && decision.scissorOnly()
                 && !batch.type.usesPreparedGlass() && !batch.type.requiresMaterialScene()
                 && !batch.type.usesClimate() && !batch.requiresShaderScene()
@@ -1752,9 +1788,11 @@ public final class OrderedUiBatcher {
     }
 
     private static void applyDrawScissor(List<RhiDrawCommand> draws, int from,
-                                         UiClipDecision.Decision decision, int targetHeight) {
-        if (draws == null || decision == null || !decision.scissorOnly() || from >= draws.size()) return;
-        var scissor = UiNativeClip.nativeScissor(decision.scissor(), targetHeight);
+                                         UiClipDecision.View decision, int targetHeight) {
+        if (draws == null || decision == null || !decision.scissorOnly()
+                || !decision.hasScissor() || from >= draws.size()) return;
+        var scissor = UiNativeClip.nativeScissor(decision.scissorX(), decision.scissorY(),
+                decision.scissorWidth(), decision.scissorHeight(), targetHeight);
         if (scissor == null || scissor.empty()) return;
         for (int i = from; i < draws.size(); i++) {
             RhiDrawCommand command = draws.get(i);
@@ -2191,6 +2229,30 @@ public final class OrderedUiBatcher {
         return localBlurPlan.bounds(batch.blurQuality.id, batch.blurOffsetPx, own);
     }
 
+    private static final ThreadLocal<BlurPassScratch> BLUR_PASS_SCRATCH =
+            ThreadLocal.withInitial(BlurPassScratch::new);
+
+    static final class BlurPassScratch {
+        final Matrix4f previousProjection = new Matrix4f();
+        final int[] region = new int[4];
+        private final Projection projection;
+        private final Matrix4f ortho = new Matrix4f();
+
+        BlurPassScratch() {
+            this(new Projection());
+        }
+
+        BlurPassScratch(Projection projection) {
+            this.projection = projection;
+        }
+
+        Matrix4f orthoProjection(float width, float height) {
+            projection.setupOrtho(-1000.0f, 1000.0f,
+                    Math.max(1.0f, width), Math.max(1.0f, height), true);
+            return projection.getMatrix(ortho);
+        }
+    }
+
     private static boolean drawBlurPass(TextureTarget target,
                                         GpuTextureView sourceView,
                                         GpuSampler sourceSampler,
@@ -2204,11 +2266,12 @@ public final class OrderedUiBatcher {
                                         boolean fine) {
         if (target == null || sourceSampler == null || fullRegion == null
                 || !UiSceneResources.canSample(target.getColorTextureView(), sourceView)) return false;
-        UiBlurRegion targetRegion = fullRegion.scaleTo(fullWidth, fullHeight, target.width, target.height);
-        MeshBuilder compositeMesh = UiBlurResources.ensureBlurRegionMesh(target.width, target.height, targetRegion);
+        BlurPassScratch scratch = BLUR_PASS_SCRATCH.get();
+        fullRegion.scaleInto(fullWidth, fullHeight, target.width, target.height, scratch.region);
+        MeshBuilder compositeMesh = UiBlurResources.ensureBlurRegionMesh(target.width, target.height, scratch.region);
         if (compositeMesh == null) return false;
 
-        Matrix4f previousProjection = MeshRenderer.projection();
+        MeshRenderer.copyProjection(scratch.previousProjection);
         // The UI caller can be inside a ScissorFunction clip (the Browser root is). Kawase
         // targets are progressively smaller than the main framebuffer, so carrying the caller's
         // framebuffer-space scissor into these offscreen passes eventually places the scissor
@@ -2221,7 +2284,7 @@ public final class OrderedUiBatcher {
         boolean suspendedLogicalScissor = !suspendedReplayScissor
                 && ScissorFunction.suspendAppliedGpuScissor();
         try {
-            MeshRenderer.setProjection(orthoProjection(target.width, target.height));
+            MeshRenderer.setProjection(scratch.orthoProjection(target.width, target.height));
             GpuBufferSlice blurUniform = UI_BLUR
                     .vec4("uInputResolution", sourceW, sourceH, 0.0f, 0.0f)
                     .vec4("uSize", target.width, target.height, 0.0f, 0.0f)
@@ -2244,7 +2307,7 @@ public final class OrderedUiBatcher {
             } else {
                 ScissorFunction.restoreAppliedGpuScissor(suspendedLogicalScissor);
             }
-            MeshRenderer.setProjection(previousProjection);
+            MeshRenderer.setProjection(scratch.previousProjection);
         }
     }
 
@@ -2270,12 +2333,6 @@ public final class OrderedUiBatcher {
     private static GpuBufferSlice uploadUiBackdrop(float uiMix) {
         float safeUiMix = Float.isFinite(uiMix) ? Math.max(0.0f, Math.min(1.0f, uiMix)) : 0.0f;
         return UI_BACKDROP.vec4("uUiBackdrop", safeUiMix, 0.0f, 0.0f, 0.0f).upload(32);
-    }
-
-    private static Matrix4f orthoProjection(float width, float height) {
-        Projection projection = new Projection();
-        projection.setupOrtho(-1000.0f, 1000.0f, Math.max(1.0f, width), Math.max(1.0f, height), true);
-        return projection.getMatrix(new Matrix4f());
     }
 
     void resetSharedBlur() {

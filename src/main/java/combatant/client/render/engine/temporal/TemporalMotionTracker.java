@@ -18,6 +18,7 @@ import java.util.WeakHashMap;
 final class TemporalMotionTracker {
     private final WeakHashMap<Entity, Entry> entities = new WeakHashMap<>();
     private final WeakHashMap<BlockEntity, Entry> blockEntities = new WeakHashMap<>();
+    private final Matrix4f translationScratch = new Matrix4f();
     private long frameId = Long.MIN_VALUE;
     private long epoch = Long.MIN_VALUE;
 
@@ -31,16 +32,15 @@ final class TemporalMotionTracker {
     }
 
     TemporalMotionState captureEntity(Entity entity, EntityRenderState state) {
-        Matrix4f current = translation(state.x, state.y, state.z);
-        return capture(entities, entity, current, TemporalMotionState.Source.ENTITY,
+        return capture(entities, entity, state.x, state.y, state.z, TemporalMotionState.Source.ENTITY,
                 TemporalMotionState.TransformCompleteness.TRANSLATION_ONLY,
                 TemporalMotionState.DeformationHistory.UNAVAILABLE);
     }
 
     TemporalMotionState captureBlockEntity(BlockEntity blockEntity, BlockEntityRenderState state) {
         var pos = state.blockPos != null ? state.blockPos : blockEntity.getBlockPos();
-        Matrix4f current = translation(pos.getX(), pos.getY(), pos.getZ());
-        return capture(blockEntities, blockEntity, current, TemporalMotionState.Source.BLOCK_ENTITY,
+        return capture(blockEntities, blockEntity, pos.getX(), pos.getY(), pos.getZ(),
+                TemporalMotionState.Source.BLOCK_ENTITY,
                 TemporalMotionState.TransformCompleteness.TRANSLATION_ONLY,
                 TemporalMotionState.DeformationHistory.UNAVAILABLE);
     }
@@ -52,36 +52,47 @@ final class TemporalMotionTracker {
         epoch = Long.MIN_VALUE;
     }
 
+    private static boolean matchesTranslation(Matrix4f matrix, float x, float y, float z) {
+        return matrix != null && matrix.m30() == x && matrix.m31() == y && matrix.m32() == z;
+    }
+
     private <T> TemporalMotionState capture(WeakHashMap<T, Entry> map,
                                             T key,
-                                            Matrix4f current,
+                                            double x, double y, double z,
                                             TemporalMotionState.Source source,
                                             TemporalMotionState.TransformCompleteness completeness,
                                             TemporalMotionState.DeformationHistory deformationHistory) {
         Entry entry = map.computeIfAbsent(key, ignored -> new Entry());
         if (entry.frameId == frameId && entry.frameState != null) return entry.frameState;
 
+        float fx = (float) x;
+        float fy = (float) y;
+        float fz = (float) z;
         boolean previousAvailable = entry.epoch == epoch
                 && entry.frameId != Long.MIN_VALUE
-                && entry.frameId == frameId - 1
-                && entry.current != null;
-        Matrix4f previous = previousAvailable ? new Matrix4f(entry.current) : null;
+                && entry.frameId == frameId - 1;
+        if (previousAvailable && entry.frameState != null
+                && entry.frameState.previousTransformAvailable()
+                && matchesTranslation(entry.frameState.previousTransform(), fx, fy, fz)
+                && matchesTranslation(entry.current, fx, fy, fz)) {
+            entry.frameId = frameId;
+            entry.epoch = epoch;
+            return entry.frameState;
+        }
+        translationScratch.translation(fx, fy, fz);
         TemporalMotionState result = TemporalMotionState.of(
-                current, previous, TemporalMotionState.CoordinateSpace.WORLD, completeness, deformationHistory, source);
+                translationScratch, previousAvailable ? entry.current : null,
+                TemporalMotionState.CoordinateSpace.WORLD, completeness, deformationHistory, source);
 
-        entry.current = new Matrix4f(current);
+        entry.current.translation(fx, fy, fz);
         entry.frameId = frameId;
         entry.epoch = epoch;
         entry.frameState = result;
         return result;
     }
 
-    private static Matrix4f translation(double x, double y, double z) {
-        return new Matrix4f().translation((float) x, (float) y, (float) z);
-    }
-
     private static final class Entry {
-        Matrix4f current;
+        final Matrix4f current = new Matrix4f();
         long frameId = Long.MIN_VALUE;
         long epoch = Long.MIN_VALUE;
         TemporalMotionState frameState;

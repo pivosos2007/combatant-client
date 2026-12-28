@@ -8,6 +8,7 @@
 package combatant.client.render.engine.core.policy;
 
 import net.minecraft.world.phys.AABB;
+import org.jetbrains.annotations.Nullable;
 
 public interface VisibilityProvider {
     VisibilityProvider ALWAYS_VISIBLE = new VisibilityProvider() {
@@ -22,6 +23,13 @@ public interface VisibilityProvider {
         }
 
         @Override
+        public boolean isBoxVisible(double minX, double minY, double minZ,
+                                    double maxX, double maxY, double maxZ,
+                                    @Nullable VisibilityQuery query) {
+            return true;
+        }
+
+        @Override
         public String debugName() {
             return "always_visible";
         }
@@ -31,6 +39,18 @@ public interface VisibilityProvider {
 
     default boolean isBoxVisible(AABB box, VisibilityQuery query) {
         return isBoxVisible(box);
+    }
+
+    /**
+     * Primitive-bounds variant for per-item culling. Providers backed by a primitive-capable
+     * runtime override this to avoid constructing an AABB and query; the default preserves the
+     * existing AABB/query contract for other implementations.
+     */
+    default boolean isBoxVisible(double minX, double minY, double minZ,
+                                 double maxX, double maxY, double maxZ,
+                                 @Nullable VisibilityQuery query) {
+        AABB box = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+        return isBoxVisible(box, query != null ? query : VisibilityQuery.worldOverlay(box));
     }
 
     default String debugName() {

@@ -26,7 +26,6 @@ import combatant.client.features.gui.hud.HudElements;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.nondraggable.StaticHudElementBootstrap;
 import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
-import combatant.client.features.map.heuristic.HeuristicRuntime;
 import combatant.client.features.map.runtime.MapLocationRuntime;
 import combatant.client.features.maplink.runtime.MapLinkRuntime;
 import combatant.client.features.module.ModuleAutoLoader;
@@ -40,7 +39,6 @@ import combatant.client.render.engine.CombatantRenderEngineBootstrap;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.prewarm.RenderPrewarmManager;
-import combatant.client.render.engine.renderer.ui.runtime.script.JavetRuntimeBootstrap;
 import combatant.client.runtime.*;
 import combatant.client.util.aiming.RotationManager;
 import combatant.client.util.block.bed.SelfBedTracker;
@@ -51,7 +49,6 @@ import combatant.client.util.combat.SprintController;
 import combatant.client.util.combat.VulcanReachController;
 import combatant.client.util.combat.protocol.CombatProtocolHeuristics;
 import combatant.client.util.entity.simulation.BoatSimulationCache;
-import combatant.client.util.logging.DebugLog;
 import combatant.client.util.media.MediaSessionService;
 import combatant.client.util.network.BacktrackController;
 import combatant.client.util.network.BlinkManager;
@@ -69,49 +66,12 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 
-import java.util.List;
-import java.util.Objects;
-
 /**
  * Fabric entry point for client services and lifecycle callbacks.
  * Tick listeners remain registered across soft panic. Discord checks the runtime
  * gate on each tick and also receives explicit stop requests during teardown.
  */
 public class Combatant implements ClientModInitializer {
-    private static final java.util.concurrent.atomic.AtomicBoolean CONFIG_SHUTDOWN_HOOK_REGISTERED =
-            new java.util.concurrent.atomic.AtomicBoolean();
-
-    private static void registerConfigShutdownHook() {
-        if (!CONFIG_SHUTDOWN_HOOK_REGISTERED.compareAndSet(false, true)) {
-            return;
-        }
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> runShutdownSteps(List.of(
-                new ShutdownStep("config.shutdownHook.flushServerBindings",
-                        combatant.client.config.profile.ConfigServerBindings.INSTANCE::flushActive),
-                new ShutdownStep("config.shutdownHook.flushScheduled",
-                        combatant.client.config.ConfigSerializer::flushScheduledOnly)
-        )), "Combatant-ConfigShutdownHook"));
-    }
-
-    record ShutdownStep(String name, Runnable action) {
-        ShutdownStep {
-            Objects.requireNonNull(name, "name");
-            Objects.requireNonNull(action, "action");
-        }
-    }
-
-    static void runShutdownSteps(List<ShutdownStep> steps) {
-        for (ShutdownStep step : steps) {
-            try {
-                step.action().run();
-            } catch (Error err) {
-                throw err;
-            } catch (Throwable t) {
-                DebugLog.error("Client shutdown step failed: %s", t, step.name());
-            }
-        }
-    }
-
     /**
      * Binds client subsystems to panic transitions during initialization.
      * Window branding participates in shutdown and resume. Discord requests withdrawal
@@ -265,13 +225,9 @@ public class Combatant implements ClientModInitializer {
         });
     }
 
-    /**
-     * Installs client callbacks and activates the runtime after participant registration.
-     * The stopping callback requests Discord withdrawal before service cleanup.
-     * The daemon may still be closing its connection when this callback returns.
-     */
     @Override
     public void onInitializeClient() {
+        ClientShutdown shutdown = ClientShutdown.install();
         combatant.client.config.ConfigPaths.root();
         CombatantRenderEngineBootstrap.init();
         PostProcessManager.initialize();
@@ -282,34 +238,11 @@ public class Combatant implements ClientModInitializer {
         combatant.client.features.gui.chat.diagnostics.FailureDiagnostics.initialize();
         CommandManager.init();
         MediaSessionService.get().init();
+        shutdown.servicesStarted();
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
             ModulePersistence.activateStartupModules();
             AddonManager.notifyClientReady();
             RenderPrewarmManager.onClientStarted();
-        });
-        registerConfigShutdownHook();
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
-            // Stop all Combatant callbacks before native-backed subsystems begin one-way shutdown.
-            // Minecraft can still extract one final GUI frame while disconnecting.
-            // beginShutdown certifies the owning GPU before stopping GPU-backed services.
-            runShutdownSteps(List.of(
-                    new ShutdownStep("runtime.beginShutdown", () -> ClientRuntime.beginShutdown("client stopping")),
-                    new ShutdownStep("discord.stop", DiscordPresence.INSTANCE::stop),
-                    new ShutdownStep("config.flushServerBindings",
-                            combatant.client.config.profile.ConfigServerBindings.INSTANCE::flushActive),
-                    new ShutdownStep("config.flushPending", combatant.client.config.ConfigSerializer::flushPending),
-                    new ShutdownStep("modules.closeOwnerScopes", ModuleManager::closeOwnerScopes),
-                    new ShutdownStep("events.clear", Events.BUS::clear),
-                    new ShutdownStep("ui.closePbrTextureSets",
-                            combatant.client.render.engine.renderer.ui.UiPbrTextureSets::close),
-                    new ShutdownStep("media.shutdown", () -> MediaSessionService.get().shutdown()),
-                    new ShutdownStep("javet.shutdown", JavetRuntimeBootstrap::shutdown),
-                    new ShutdownStep("mapLocation.shutdown", () -> MapLocationRuntime.get().shutdown()),
-                    new ShutdownStep("heuristic.shutdown", () -> HeuristicRuntime.get().shutdown()),
-                    new ShutdownStep("mapLink.shutdown", () -> MapLinkRuntime.get().shutdown()),
-                    new ShutdownStep("render.shutdown", CombatantRenderSystem::shutdown),
-                    new ShutdownStep("runtime.markDead", () -> ClientRuntime.markDead("client stopped"))
-            ));
         });
 
         combatant.client.runtime.discovery.ClientServices.start();
@@ -385,6 +318,7 @@ public class Combatant implements ClientModInitializer {
         HudRenderContributions.install();
 
         registerRuntimeLifecycle();
+        shutdown.clientReady();
         ClientRuntime.markActive("client initialized");
         RenderPrewarmManager.prewarm("client initialized");
     }

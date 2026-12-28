@@ -87,6 +87,7 @@ public final class ItemBatchRenderer {
     private static int itemAtlasSlotTextureSize;
     private static int itemAtlasTextureSize;
     private static boolean uiItemFrameOpen;
+    private static final ItemResolveProbe ITEM_RESOLVE_PROBE = new ItemResolveProbe();
     private static final Object2ObjectOpenHashMap<ItemResolveKey, TrackingItemStackRenderState> uiResolvedStates =
             new Object2ObjectOpenHashMap<>(128);
     private static final ObjectArrayList<ItemDrawCommand> uiPreparedCommands = new ObjectArrayList<>(256);
@@ -525,9 +526,12 @@ public final class ItemBatchRenderer {
                 }
 
                 command.preparedSlot = null;
-                ItemResolveKey key = new ItemResolveKey(command.player, command.stack, command.seed);
-                TrackingItemStackRenderState renderState = uiResolvedStates.get(key);
+                ItemResolveProbe probe = ITEM_RESOLVE_PROBE;
+                probe.set(command.player, command.stack, command.seed);
+                TrackingItemStackRenderState renderState = uiResolvedStates.get(probe);
+                probe.clear();
                 if (renderState == null) {
+                    ItemResolveKey key = new ItemResolveKey(command.player, command.stack, command.seed);
                     renderState = new TrackingItemStackRenderState();
                     mc.getItemModelResolver().updateForTopItem(
                             renderState,

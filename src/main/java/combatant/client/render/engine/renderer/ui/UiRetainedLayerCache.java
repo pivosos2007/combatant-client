@@ -18,6 +18,11 @@ import java.util.Objects;
  * covered damage; a stale revision resets the slot while keeping its GPU value for reuse.
  */
 final class UiRetainedLayerCache<K, V> {
+    @FunctionalInterface
+    interface KeyMatcher<K> {
+        boolean matches(K stored);
+    }
+
     static final class Layer<K, V> {
         private final int slot;
         private K key;
@@ -66,6 +71,20 @@ final class UiRetainedLayerCache<K, V> {
         for (Layer<K, V> layer : layers) {
             if (layer.key != null && layer.revision == revision
                     && layer.key.equals(key) && covers(layer.damage, requiredDamage)) {
+                layer.lastUse = ++useCounter;
+                return layer;
+            }
+        }
+        return null;
+    }
+
+    @Nullable Layer<K, V> lookup(long revision, int damageX, int damageY,
+                                 int damageWidth, int damageHeight, KeyMatcher<K> matcher) {
+        if (matcher == null) return null;
+        for (Layer<K, V> layer : layers) {
+            if (layer.key != null && layer.revision == revision
+                    && matcher.matches(layer.key)
+                    && covers(layer.damage, damageX, damageY, damageWidth, damageHeight)) {
                 layer.lastUse = ++useCounter;
                 return layer;
             }
@@ -149,12 +168,19 @@ final class UiRetainedLayerCache<K, V> {
     static boolean covers(@Nullable NativeDrawScissor damage, @Nullable NativeDrawScissor required) {
         if (damage == null) return false;
         if (required == null || required.empty()) return true;
+        return covers(damage, required.x(), required.y(), required.width(), required.height());
+    }
+
+    private static boolean covers(@Nullable NativeDrawScissor damage,
+                                  int requiredX, int requiredY, int requiredWidth, int requiredHeight) {
+        if (damage == null) return false;
+        if (requiredWidth <= 0 || requiredHeight <= 0) return true;
         if (damage.empty()) return false;
         long right = (long) damage.x() + damage.width();
         long bottom = (long) damage.y() + damage.height();
-        return damage.x() <= required.x() && damage.y() <= required.y()
-                && right >= (long) required.x() + required.width()
-                && bottom >= (long) required.y() + required.height();
+        return damage.x() <= requiredX && damage.y() <= requiredY
+                && right >= (long) requiredX + requiredWidth
+                && bottom >= (long) requiredY + requiredHeight;
     }
 
     static @Nullable NativeDrawScissor union(@Nullable NativeDrawScissor first,

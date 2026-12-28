@@ -18,6 +18,7 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import combatant.client.features.module.modules.visuals.NameTags;
 import combatant.client.util.resources.asset.AssetAutoLoader;
 import combatant.client.render.engine.postprocess.PostProcessManager;
+import combatant.client.render.engine.blockentity.ModelPartGeometryCache;
 import combatant.client.render.engine.blockentity.StaticModelGeometryCache;
 import combatant.client.render.engine.prewarm.RenderPrewarmManager;
 import combatant.client.render.engine.renderer.ui.UiBlurResources;
@@ -40,11 +41,13 @@ public enum ResourceReloadHooks {
         UiShaderMaterialReload.invalidate();
         UiBlurResources.invalidateRetainedCaches();
         StaticModelGeometryCache.global().clear();
+        ModelPartGeometryCache.global().clear();
         if (RenderSystem.isOnRenderThread()) {
             SeeInvisiblesVisualDepth.releaseResources();
             EntityDepthLayer.releaseResources();
             PreTranslucentDepth.releaseResources();
             WorldSceneDepth.reset();
+            combatant.client.render.engine.visibility.SharedHiZ.get().releaseBackendResources(null);
         }
 
         boolean shaderResourcesPublished = false;

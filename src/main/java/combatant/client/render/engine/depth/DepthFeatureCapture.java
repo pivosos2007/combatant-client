@@ -137,8 +137,10 @@ final class DepthFeatureCapture {
     }
 
     void submitEntities(LevelRendererAccessor renderer, LevelRenderState state, List<EntityRenderState> selected) {
-        withBorrowedStates(state.entityRenderStates, selected,
-                () -> renderer.combatant$invokeSubmitEntities(new PoseStack(), state, submits));
+        try (var ignored = combatant.client.render.visibility.WorldVisibilityService.get().bypassRendering()) {
+            withBorrowedStates(state.entityRenderStates, selected,
+                    () -> renderer.combatant$invokeSubmitEntities(new PoseStack(), state, submits));
+        }
     }
 
     /** Preserve identity, order and duplicates in the borrowed list, even if submission consumes it. */

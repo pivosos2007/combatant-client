@@ -28,7 +28,6 @@ import combatant.client.render.engine.uniform.impl.UIBatchUniforms;
 import combatant.client.render.engine.uniform.impl.UiGlassFrameUniforms;
 import combatant.client.util.logging.DebugLog;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 
@@ -43,6 +42,7 @@ public final class UiPassCompiler {
     private final ArrayList<RhiGraphicsCommand> replayScratch = new ArrayList<>(16);
     private boolean compiling;
     private final UiTransientTargetPlan transientPlan = new UiTransientTargetPlan();
+    private final UiClipDecision.Probe clipDecision = new UiClipDecision.Probe();
 
     private record OrderedSubmission(OrderedUiBatcher batcher, boolean finish) {
     }
@@ -264,7 +264,7 @@ public final class UiPassCompiler {
         try {
             for (Object entry : batcher.order) {
                 if (entry instanceof TextBatch textBatch) {
-                    UiClipDecision.Decision decision = UiClipDecision.choose(textBatch.clipSnapshot,
+                    UiClipDecision.View decision = UiClipDecision.choose(clipDecision, textBatch.clipSnapshot,
                             textBatch.scissorSnapshot, appliedScissor, viewport);
                     if (decision.empty()) {
                         CombatantRenderSystem.ui().frameCost().recordEmptyClipSkip();
@@ -299,7 +299,7 @@ public final class UiPassCompiler {
                 }
 
                 DrawBatch batch = (DrawBatch) entry;
-                UiClipDecision.Decision decision = UiClipDecision.choose(batch.clipSnapshot,
+                UiClipDecision.View decision = UiClipDecision.choose(clipDecision, batch.clipSnapshot,
                         batch.scissorSnapshot, appliedScissor, viewport);
                 if (decision.empty()) {
                     CombatantRenderSystem.ui().frameCost().recordEmptyClipSkip();
@@ -527,16 +527,32 @@ public final class UiPassCompiler {
         );
     }
 
-    private static List<TransientTargetDescriptor> mergedTransientTargets(List<UiBatchPlan.Pass> passes) {
+    static List<TransientTargetDescriptor> mergedTransientTargets(List<UiBatchPlan.Pass> passes) {
         if (passes == null || passes.isEmpty()) return List.of();
-        LinkedHashMap<String, TransientTargetDescriptor> merged = new LinkedHashMap<>();
+        ArrayList<TransientTargetDescriptor> merged = null;
         for (UiBatchPlan.Pass pass : passes) {
             if (pass == null) continue;
-            for (TransientTargetDescriptor descriptor : pass.transientTargets()) {
-                merged.putIfAbsent(descriptor.logicalKey(), descriptor);
+            List<TransientTargetDescriptor> targets = pass.transientTargets();
+            if (targets == null || targets.isEmpty()) continue;
+            if (merged == null) merged = new ArrayList<>(4);
+            for (int index = 0; index < targets.size(); index++) {
+                TransientTargetDescriptor descriptor = targets.get(index);
+                if (!containsLogicalTarget(merged, descriptor)) merged.add(descriptor);
             }
         }
-        return merged.isEmpty() ? List.of() : List.copyOf(merged.values());
+        return merged == null ? List.of() : List.copyOf(merged);
+    }
+
+    private static boolean containsLogicalTarget(List<TransientTargetDescriptor> targets,
+                                                 TransientTargetDescriptor candidate) {
+        for (int index = 0; index < targets.size(); index++) {
+            TransientTargetDescriptor existing = targets.get(index);
+            if (existing.owner().equals(candidate.owner())
+                    && existing.logicalName().equals(candidate.logicalName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Describes potential frame-live resources; the ordered effect sequence acquires them on demand. */
@@ -686,7 +702,7 @@ public final class UiPassCompiler {
     }
 
     private static com.mojang.blaze3d.pipeline.RenderPipeline pipelineFor(DrawBatch batch,
-                                                                                   UiClipDecision.Decision decision) {
+                                                                                   UiClipDecision.View decision) {
         boolean analytic = decision.exactAnalytic();
         if (analytic && !batch.type.supportsAnalyticClip()) {
             throw new IllegalStateException("UI batch " + batch.type
@@ -696,9 +712,11 @@ public final class UiPassCompiler {
     }
 
     private static void applyCommandScissor(List<RhiDrawCommand> draws, int from,
-                                            UiClipDecision.Decision decision, int targetHeight) {
-        if (draws == null || !decision.scissorOnly() || from >= draws.size()) return;
-        var scissor = UiNativeClip.nativeScissor(decision.scissor(), targetHeight);
+                                            UiClipDecision.View decision, int targetHeight) {
+        if (draws == null || decision == null || !decision.scissorOnly() || from >= draws.size()) return;
+        if (!decision.hasScissor()) return;
+        var scissor = UiNativeClip.nativeScissor(decision.scissorX(), decision.scissorY(),
+                decision.scissorWidth(), decision.scissorHeight(), targetHeight);
         if (scissor == null || scissor.empty()) return;
         for (int i = from; i < draws.size(); i++) {
             RhiDrawCommand command = draws.get(i);

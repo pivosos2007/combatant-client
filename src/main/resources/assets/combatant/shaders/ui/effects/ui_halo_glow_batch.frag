@@ -177,8 +177,8 @@ void main() {
     float phase = v_CornerModes.y;
     float variant = v_CornerModes.z;
     float checkedMix = clamp(v_CornerModes.w, 0.0, 1.0);
-    bool translucent = v_CornerExtentX.x > 0.5;
-    bool emphasized = v_CornerExtentX.y > 0.5;
+    float translucent = v_CornerExtentX.x;
+    float emphasis = clamp(v_CornerExtentX.y, 0.0, 1.0);
     int rim = int(clamp(floor(v_CornerExtentX.z + 0.5), 0.0, 2.0));
     bool reducedMotion = v_CornerExtentX.w > 0.5;
 
@@ -273,7 +273,7 @@ void main() {
 
     vec4 under = vec4(0.0);
     bool radialShell = (variant > 1.5 && variant < 3.5) || (variant > 7.5);
-    if (radialShell && translucent) {
+    if (radialShell && translucent > 0.5) {
         float radialOpacity = reducedMotion ? 0.5 * 0.76 : 0.5;
         vec2 bottomCenter = origin + vec2(rectSize.x * 0.5, rectSize.y);
         under = haloRadial(under, p, bottomCenter, rectSize * vec2(0.9, 0.7),
@@ -284,7 +284,8 @@ void main() {
     }
 
     vec4 bands = vec4(0.0);
-    float layerOpacity = translucent ? 0.72 : 0.5;
+    float layerOpacity = mix(translucent > 0.5 ? 0.72 : 0.5,
+            translucent > 0.5 ? 0.92 : 0.78, emphasis);
     if (variant > 7.5) {
         // HaloBadge: primary w-28 h-10 -bottom-2 blur-xl; secondary w-20 h-8 -bottom-1.5 blur-lg;
         // tertiary w-16 h-6 -bottom-1 blur-md.
@@ -294,13 +295,12 @@ void main() {
         bands = haloBandRim(bands, p, origin, rectSize, ls, 80.0, 32.0, -6.0, 16.0, rim, 1);
         float lt = mix(0.25, 0.55, haloEase(phase * 6.0 / 4.0));
         bands = haloBandRim(bands, p, origin, rectSize, lt, 64.0, 24.0, -4.0, 12.0, rim, 2);
-        layerOpacity = translucent ? (emphasized ? 0.92 : 0.72) : (emphasized ? 0.78 : 0.5);
     } else if (variant > 5.5) {
         // HaloProgress: -bottom-3 h-10 w-32 blur-xl, 5.5 s loop, opacity 0.55 / 0.4.
         float lp = mix(-0.08, 0.72, haloEase(phase * 6.0 / 5.5));
         bands = haloBand4(bands, p, origin, rectSize, lp, 128.0, 40.0, -12.0, 24.0,
                 blue, purple, cyan, pink);
-        layerOpacity = translucent ? 0.55 : 0.4;
+        layerOpacity = translucent > 0.5 ? 0.55 : 0.4;
     } else if (variant > 4.5) {
         // HaloSegmented / HaloToggleGroup: two bottom bands (h-14 w-44, h-11 w-36).
         float lp = mix(-0.05, 0.75, haloEase(phase));
@@ -333,7 +333,6 @@ void main() {
         bands = haloBandRim(bands, p, origin, rectSize, ls, 128.0, 48.0, -12.0, 16.0, rim, 1);
         float lt = mix(0.25, 0.55, haloEase(phase * 6.0 / 4.0));
         bands = haloBandRim(bands, p, origin, rectSize, lt, 96.0, 40.0, -8.0, 16.0, rim, 2);
-        layerOpacity = translucent ? (emphasized ? 0.92 : 0.72) : (emphasized ? 0.78 : 0.5);
     }
 
     if (reducedMotion && (variant < 1.5 || variant > 7.5)) {
@@ -342,6 +341,26 @@ void main() {
     float bandsAlpha = bands.a * layerOpacity;
     vec4 dst = under;
     if (bandsAlpha > 0.0001) dst = haloOver(dst, bands.rgb, bandsAlpha);
+
+    if (variant > 0.5 && variant < 1.5 && emphasis > 0.001 && !reducedMotion) {
+        // HaloCard border trail: a feathered comet travels along the rim every 5.25 s.
+        vec2 q = p - center;
+        float angle = atan(q.y, q.x) / 6.28318530718;
+        float head = fract(phase * 6.0 / 5.25);
+        float delta = fract(angle - head + 0.5) - 0.5;
+        float perimeter = 2.0 * (rectSize.x + rectSize.y) - 8.0 * radius + 6.28318530718 * radius;
+        float arcPx = delta * max(perimeter / 6.28318530718, 1.0);
+        float coreAlong = exp(-pow(arcPx / 72.0, 2.0));
+        float ambientAlong = exp(-pow(arcPx / 118.0, 2.0));
+        float coreAcross = exp(-pow(abs(d) / 2.2, 2.0));
+        float ambientAcross = exp(-pow(abs(d) / 10.0, 2.0));
+        float trailT = clamp(0.5 + delta * 2.4, 0.0, 1.0);
+        vec3 trailColor = haloRamp4(pink, purple, cyan, blue, trailT);
+        float trailAlpha = emphasis * coverage * v_Color.a
+                * (coreAlong * coreAcross * 0.95 + ambientAlong * ambientAcross * 0.28);
+        if (trailAlpha > 0.0001) dst = haloOver(dst, trailColor, trailAlpha);
+    }
+
     if (dst.a <= 0.0005) discard;
     applyClipAndWrite(vec4(clamp(dst.rgb, 0.0, 1.0), clamp(dst.a * coverage * v_Color.a, 0.0, 1.0)));
 }

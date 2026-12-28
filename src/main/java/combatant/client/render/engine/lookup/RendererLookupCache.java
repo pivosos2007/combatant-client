@@ -18,9 +18,9 @@ import java.util.Map;
 public final class RendererLookupCache<K, V> {
     public static final int DEFAULT_MAX_ENTRIES = 1024;
 
-    private record Entry<V>(V value) {}
+    private static final Object ABSENT = new Object();
 
-    private final IdentityHashMap<K, Entry<V>> cache = new IdentityHashMap<>();
+    private final IdentityHashMap<K, Object> cache = new IdentityHashMap<>();
     private final int maxEntries;
     private Map<K, V> source;
     private int sourceSize = -1;
@@ -34,6 +34,7 @@ public final class RendererLookupCache<K, V> {
         this.maxEntries = maxEntries;
     }
 
+    @SuppressWarnings("unchecked")
     public V get(K key, Map<K, V> source) {
         if (source == null || key == null) return null;
         if (source != this.source || source.size() != sourceSize) {
@@ -41,11 +42,13 @@ public final class RendererLookupCache<K, V> {
             this.source = source;
             sourceSize = source.size();
         }
-        Entry<V> cached = cache.get(key);
-        if (cached != null) return cached.value();
+        Object cached = cache.get(key);
+        if (cached != null) {
+            return cached == ABSENT ? null : (V) cached;
+        }
         V value = source.get(key);
         if (cache.size() >= maxEntries) cache.clear();
-        cache.put(key, new Entry<>(value));
+        cache.put(key, value == null ? ABSENT : value);
         return value;
     }
 

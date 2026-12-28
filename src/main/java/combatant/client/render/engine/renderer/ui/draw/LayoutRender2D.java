@@ -28,9 +28,7 @@ import combatant.client.render.engine.ui.material.LiquidGlassPreset;
 import combatant.client.render.engine.ui.material.UiGlowSpec;
 import combatant.client.render.helpers.ScissorFunction;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 public enum LayoutRender2D {
     ;
@@ -207,21 +205,14 @@ public enum LayoutRender2D {
         return Math.min(c, 255);
     }
 
-    private static final java.util.ArrayList<TextBatchItem> TEXT_BATCH = new java.util.ArrayList<>();
     private static final int TEXT_WIDTH_CACHE_LIMIT = 4096;
     private static final int TEXT_HEIGHT_CACHE_LIMIT = 256;
-    private static final Map<TextMeasureKey, Float> TEXT_WIDTH_CACHE = new LinkedHashMap<>(512, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<TextMeasureKey, Float> eldest) {
-            return size() > TEXT_WIDTH_CACHE_LIMIT;
-        }
-    };
-    private static final Map<TextHeightKey, Float> TEXT_HEIGHT_CACHE = new LinkedHashMap<>(64, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<TextHeightKey, Float> eldest) {
-            return size() > TEXT_HEIGHT_CACHE_LIMIT;
-        }
-    };
+    private static final int TEXT_BATCH_CALL_POOL_LIMIT = 4096;
+    private static final UiTextMeasureCache TEXT_WIDTH_CACHE = new UiTextMeasureCache(TEXT_WIDTH_CACHE_LIMIT);
+    private static final UiTextMeasureCache TEXT_HEIGHT_CACHE = new UiTextMeasureCache(TEXT_HEIGHT_CACHE_LIMIT);
+    private static final ArrayList<TextBatchCall> TEXT_BATCH_CALL_POOL = new ArrayList<>();
+    private static final ArrayList<TextBatchGroup> TEXT_BATCH_GROUPS = new ArrayList<>();
+    private static int textBatchGroupCount;
 
     private static float renderAlphaMultiplier = 1.0f;
     private static boolean verticalAlphaFadeEnabled;
@@ -307,14 +298,14 @@ public enum LayoutRender2D {
     public static float textWidth(TextRenderer tr, String text, float size) {
         if (tr == null || text == null || text.isEmpty()) return 0f;
         checkFontGeneration();
-        TextMeasureKey key = new TextMeasureKey(tr, Float.floatToIntBits(size), text);
-        Float cached = TEXT_WIDTH_CACHE.get(key);
-        if (cached != null) return cached;
+        int sizeBits = Float.floatToIntBits(size);
+        float cached = TEXT_WIDTH_CACHE.get(tr, sizeBits, text, Float.NaN);
+        if (!Float.isNaN(cached)) return cached;
         float scale = scaleForSize(size);
         tr.begin(scale, true, false);
         try {
             float width = (float) tr.getWidth(text, false);
-            TEXT_WIDTH_CACHE.put(key, width);
+            TEXT_WIDTH_CACHE.put(tr, sizeBits, text, width);
             return width;
         } finally {
             tr.end();
@@ -324,14 +315,14 @@ public enum LayoutRender2D {
     public static float textHeight(TextRenderer tr, float size) {
         if (tr == null) return 0f;
         checkFontGeneration();
-        TextHeightKey key = new TextHeightKey(tr, Float.floatToIntBits(size));
-        Float cached = TEXT_HEIGHT_CACHE.get(key);
-        if (cached != null) return cached;
+        int sizeBits = Float.floatToIntBits(size);
+        float cached = TEXT_HEIGHT_CACHE.get(tr, sizeBits, null, Float.NaN);
+        if (!Float.isNaN(cached)) return cached;
         float scale = scaleForSize(size);
         tr.begin(scale, true, false);
         try {
             float height = (float) tr.getHeight(false);
-            TEXT_HEIGHT_CACHE.put(key, height);
+            TEXT_HEIGHT_CACHE.put(tr, sizeBits, null, height);
             return height;
         } finally {
             tr.end();
@@ -341,39 +332,31 @@ public enum LayoutRender2D {
     public static void beginTextBatch() {
         if (textBatchActive) return;
         textBatchActive = true;
-        TEXT_BATCH.clear();
+        releaseTextBatchGroups();
     }
 
     public static void endTextBatch() {
         if (!textBatchActive) return;
         textBatchActive = false;
-        if (TEXT_BATCH.isEmpty()) return;
-
-        java.util.LinkedHashMap<TextBatchKey, java.util.ArrayList<TextBatchItem>> groups = new java.util.LinkedHashMap<>();
-        for (TextBatchItem item : TEXT_BATCH) {
-            TextBatchKey key = new TextBatchKey(item.renderer, Float.floatToIntBits(item.size), item.shadow);
-            java.util.ArrayList<TextBatchItem> list = groups.get(key);
-            if (list == null) {
-                list = new java.util.ArrayList<>();
-                groups.put(key, list);
+        int groups = textBatchGroupCount;
+        try {
+            for (int g = 0; g < groups; g++) {
+                TextBatchGroup group = TEXT_BATCH_GROUPS.get(g);
+                TextRenderer tr = group.renderer;
+                if (tr == null) continue;
+                float scale = scaleForSize(Float.intBitsToFloat(group.sizeBits));
+                tr.begin(scale, false, false);
+                ArrayList<TextBatchCall> calls = group.calls;
+                for (int i = 0; i < calls.size(); i++) {
+                    TextBatchCall call = calls.get(i);
+                    renderText(tr, call.text, call.x, call.y, call.argb, call.shadow,
+                            call.fadeEnabled, call.fadeStart, call.fadeEnd);
+                }
+                tr.end();
             }
-            list.add(item);
+        } finally {
+            releaseTextBatchGroups();
         }
-
-        for (var entry : groups.entrySet()) {
-            TextBatchKey key = entry.getKey();
-            TextRenderer tr = key.renderer;
-            if (tr == null) continue;
-            float size = Float.intBitsToFloat(key.sizeBits);
-            float scale = scaleForSize(size);
-            tr.begin(scale, false, false);
-            for (TextBatchItem item : entry.getValue()) {
-                renderTextItem(tr, item);
-            }
-            tr.end();
-        }
-
-        TEXT_BATCH.clear();
     }
 
     public static void drawText(TextRenderer tr, String text, float x, float y, float size, int argb, boolean shadow) {
@@ -381,19 +364,27 @@ public enum LayoutRender2D {
         argb = applyAlpha(argb);
         if (((argb >>> 24) & 0xFF) <= 0) return;
         if (textBatchActive) {
-            TEXT_BATCH.add(new TextBatchItem(
-                    tr, text, x, y, size, argb, shadow,
-                    verticalAlphaFadeEnabled, verticalAlphaFadeStart, verticalAlphaFadeEnd
-            ));
+            TextBatchGroup group = textBatchGroup(tr, Float.floatToIntBits(size), shadow);
+            TextBatchCall call = obtainTextBatchCall();
+            call.text = text;
+            call.x = x;
+            call.y = y;
+            call.argb = argb;
+            call.shadow = shadow;
+            call.fadeEnabled = verticalAlphaFadeEnabled;
+            call.fadeStart = verticalAlphaFadeStart;
+            call.fadeEnd = verticalAlphaFadeEnd;
+            group.calls.add(call);
             return;
         }
         float scale = scaleForSize(size);
         tr.begin(scale, false, false);
-        renderTextItem(tr, new TextBatchItem(
-                tr, text, x, y, size, argb, shadow,
-                verticalAlphaFadeEnabled, verticalAlphaFadeStart, verticalAlphaFadeEnd
-        ));
-        tr.end();
+        try {
+            renderText(tr, text, x, y, argb, shadow,
+                    verticalAlphaFadeEnabled, verticalAlphaFadeStart, verticalAlphaFadeEnd);
+        } finally {
+            tr.end();
+        }
     }
 
     public static void drawMarqueeText(TextRenderer tr, String text, float x, float y,
@@ -455,19 +446,67 @@ public enum LayoutRender2D {
         return Math.min(l, r);
     }
 
-    private static void renderTextItem(TextRenderer tr, TextBatchItem item) {
-        if (!item.fadeEnabled) {
-            tr.render(item.text, item.x, item.y, new RenderColor(item.argb), item.shadow);
+    private static void renderText(TextRenderer tr, String text, float x, float y,
+                                   int argb, boolean shadow,
+                                   boolean fadeEnabled, float fadeStart, float fadeEnd) {
+        if (!fadeEnabled) {
+            tr.render(text, x, y, new RenderColor(argb), shadow);
             return;
         }
-        tr.renderQuadGradient(item.text, item.x, item.y, (index, codePoint, x0, y0, x1, y1, out) -> {
-            int top = multiplyAlpha(item.argb, verticalAlphaAt((float) y0, true, item.fadeStart, item.fadeEnd));
-            int bottom = multiplyAlpha(item.argb, verticalAlphaAt((float) y1, true, item.fadeStart, item.fadeEnd));
+        tr.renderQuadGradient(text, x, y, (index, codePoint, x0, y0, x1, y1, out) -> {
+            int top = multiplyAlpha(argb, verticalAlphaAt((float) y0, true, fadeStart, fadeEnd));
+            int bottom = multiplyAlpha(argb, verticalAlphaAt((float) y1, true, fadeStart, fadeEnd));
             out[0] = top;
             out[1] = bottom;
             out[2] = bottom;
             out[3] = top;
-        }, item.shadow);
+        }, shadow);
+    }
+
+    private static TextBatchGroup textBatchGroup(TextRenderer renderer, int sizeBits, boolean shadow) {
+        for (int i = 0; i < textBatchGroupCount; i++) {
+            TextBatchGroup group = TEXT_BATCH_GROUPS.get(i);
+            if (group.sizeBits == sizeBits && group.shadow == shadow
+                    && (group.renderer == renderer
+                    || (group.renderer != null && group.renderer.equals(renderer)))) {
+                return group;
+            }
+        }
+        TextBatchGroup group;
+        if (textBatchGroupCount < TEXT_BATCH_GROUPS.size()) {
+            group = TEXT_BATCH_GROUPS.get(textBatchGroupCount);
+        } else {
+            group = new TextBatchGroup();
+            TEXT_BATCH_GROUPS.add(group);
+        }
+        textBatchGroupCount++;
+        group.renderer = renderer;
+        group.sizeBits = sizeBits;
+        group.shadow = shadow;
+        group.calls.clear();
+        return group;
+    }
+
+    private static TextBatchCall obtainTextBatchCall() {
+        int last = TEXT_BATCH_CALL_POOL.size() - 1;
+        return last >= 0 ? TEXT_BATCH_CALL_POOL.remove(last) : new TextBatchCall();
+    }
+
+    private static void releaseTextBatchGroups() {
+        for (int g = 0; g < textBatchGroupCount; g++) {
+            TextBatchGroup group = TEXT_BATCH_GROUPS.get(g);
+            ArrayList<TextBatchCall> calls = group.calls;
+            for (int i = 0; i < calls.size(); i++) {
+                TextBatchCall call = calls.get(i);
+                call.text = null;
+                if (TEXT_BATCH_CALL_POOL.size() < TEXT_BATCH_CALL_POOL_LIMIT) {
+                    TEXT_BATCH_CALL_POOL.add(call);
+                }
+            }
+            calls.clear();
+            group.renderer = null;
+        }
+        textBatchGroupCount = 0;
     }
 
     public static String fitText(TextRenderer tr, String text, float size, float maxWidth) {
@@ -778,8 +817,9 @@ public enum LayoutRender2D {
         textFontGeneration = Long.MIN_VALUE;
         TEXT_WIDTH_CACHE.clear();
         TEXT_HEIGHT_CACHE.clear();
-        TEXT_BATCH.clear();
         textBatchActive = false;
+        releaseTextBatchGroups();
+        TEXT_BATCH_CALL_POOL.clear();
     }
 
     public static final class VerticalAlphaFadeScope implements AutoCloseable {
@@ -804,17 +844,22 @@ public enum LayoutRender2D {
         }
     }
 
-    private record TextBatchItem(TextRenderer renderer, String text, float x, float y, float size, int argb,
-                                 boolean shadow, boolean fadeEnabled, float fadeStart, float fadeEnd) {
+    private static final class TextBatchCall {
+        private String text;
+        private float x;
+        private float y;
+        private int argb;
+        private boolean shadow;
+        private boolean fadeEnabled;
+        private float fadeStart;
+        private float fadeEnd;
     }
 
-    private record TextBatchKey(TextRenderer renderer, int sizeBits, boolean shadow) {
-    }
-
-    private record TextMeasureKey(TextRenderer renderer, int sizeBits, String text) {
-    }
-
-    private record TextHeightKey(TextRenderer renderer, int sizeBits) {
+    private static final class TextBatchGroup {
+        private final ArrayList<TextBatchCall> calls = new ArrayList<>();
+        private TextRenderer renderer;
+        private int sizeBits;
+        private boolean shadow;
     }
 
 }

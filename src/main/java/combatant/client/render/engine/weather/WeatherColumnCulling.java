@@ -7,8 +7,8 @@
 
 package combatant.client.render.engine.weather;
 
+import combatant.client.render.engine.math.FrustumCulling;
 import net.minecraft.client.renderer.culling.Frustum;
-import net.minecraft.world.phys.AABB;
 
 /**
  * Conservative frustum rejection for vertical weather columns. Bounds cover the complete
@@ -27,7 +27,7 @@ public final class WeatherColumnCulling {
             minY = maxY;
             maxY = swap;
         }
-        return !frustum.isVisible(new AABB(x, minY, z, x + 1.0, maxY, z + 1.0));
+        return !FrustumCulling.isVisible(frustum, x, minY, z, x + 1.0, maxY, z + 1.0);
     }
 
     public static boolean shouldCull(Frustum frustum, int x, int z, int cameraY, int radius) {

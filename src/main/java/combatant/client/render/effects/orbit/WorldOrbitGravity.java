@@ -27,7 +27,6 @@ import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.uniform.impl.JumpShockwaveUniforms;
 import net.minecraft.util.Mth;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
@@ -62,11 +61,14 @@ public final class WorldOrbitGravity implements PostProcessRegionedPass {
                                       boolean depthTest) {
         if (center == null || horizonRadius <= 0.001f || lensRadius <= horizonRadius || strength <= 0.0001f) return;
         double extent = lensRadius;
-        AABB bounds = new AABB(
-                center.x - extent, center.y - extent, center.z - extent,
-                center.x + extent, center.y + extent, center.z + extent
-        );
-        if (!Renderer3D.Culling.isInFrustum(bounds) || !Renderer3D.Culling.isSectionVisible(bounds)) return;
+        double minX = center.x - extent;
+        double minY = center.y - extent;
+        double minZ = center.z - extent;
+        double maxX = center.x + extent;
+        double maxY = center.y + extent;
+        double maxZ = center.z + extent;
+        if (!Renderer3D.Culling.isInFrustum(minX, minY, minZ, maxX, maxY, maxZ)
+                || !Renderer3D.Culling.isSectionVisible(minX, minY, minZ, maxX, maxY, maxZ)) return;
 
         long frameId = currentFrameId();
         pendingFrameId = frameId;
@@ -121,11 +123,10 @@ public final class WorldOrbitGravity implements PostProcessRegionedPass {
         NativeDrawScissor region = null;
         if (allowLocalRegion && matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) {
             double extent = request.lensRadius() * 1.02 + 0.05;
-            AABB bounds = new AABB(
-                    request.center().x - extent, request.center().y - extent, request.center().z - extent,
-                    request.center().x + extent, request.center().y + extent, request.center().z + extent
-            );
-            region = WorldPostProcessRegion.project(viewProjection, camera, bounds, width, height, 2.0);
+            double cx = request.center().x, cy = request.center().y, cz = request.center().z;
+            region = WorldPostProcessRegion.project(viewProjection, camera,
+                    cx - extent, cy - extent, cz - extent,
+                    cx + extent, cy + extent, cz + extent, width, height, 2.0);
             if (region != null && region.empty()) return PostProcessRenderResult.NONE;
             if (WorldPostProcessRegion.coversTarget(region, width, height)) region = null;
         }

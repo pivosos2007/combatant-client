@@ -998,14 +998,26 @@ public class TargetESP extends Module implements WorldRenderContributions.PostEf
             if (edgeMesh != null) {
                 edgeMesh.ensureCapacity(crystalList.size() * TargetCrystalGeometry.EDGE_VERTICES_PER_CRYSTAL,
                         crystalList.size() * TargetCrystalGeometry.EDGE_INDICES_PER_CRYSTAL);
+                float projectionYScale = RenderState.worldProjection.m11();
+                int viewportHeight = renderViewportHeight();
                 for (int i = 0; i < crystalList.size(); i++) {
                     TargetCrystalGeometry.Instance crystal = crystalList.get(i);
                     int baseColor = getCrystalColor(i * 8, red);
                     TargetCrystalGeometry.appendEdgeRibbons(edgeMesh, targetPos, crystal, orbitYawRad,
-                            time, scale, cameraPos, baseColor, red, finish, intensity);
+                            time, scale, cameraPos, baseColor, red, finish, intensity,
+                            projectionYScale, viewportHeight);
                 }
             }
         }
+    }
+
+    private int renderViewportHeight() {
+        if (mc != null && mc.gameRenderer != null) {
+            var target = mc.gameRenderer.mainRenderTarget();
+            if (target != null && target.height > 0) return target.height;
+            if (mc.getWindow() != null) return Math.max(1, mc.getWindow().getHeight());
+        }
+        return 1080;
     }
 
     private int getCrystalColor(int index, float redFactor) {

@@ -97,4 +97,56 @@ class SceneInstanceRegistryTest {
         assertEquals(2, registry.statsSnapshot().spatialUpdates());
         assertEquals(1, registry.statsSnapshot().discontinuities());
     }
+
+    @Test
+    void transformCopyAccessorsWriteIntoCallerScratchWithoutAliasing() {
+        var spatial = new SceneSpatialRegistry(1);
+        var registry = new SceneInstanceRegistry(spatial, new SceneVisibilityService(spatial));
+        var initial = new Matrix4f().translation(32, 4, -8);
+        var instance = registry.register(new Object(), new AABB(32, 4, -8, 33, 5, -7), initial);
+        Matrix4f destination = new Matrix4f().scaling(3);
+
+        assertSame(destination, instance.copyCurrentWorldTransform(destination));
+        assertEquals(initial, destination);
+        destination.translation(100, 100, 100);
+        assertEquals(initial, instance.currentWorldTransform(),
+                "mutating caller scratch must not alter instance history");
+        assertThrows(NullPointerException.class, () -> instance.copyCurrentWorldTransform(null));
+
+        registry.beginFrame(1);
+        registry.endFrame(1);
+        assertTrue(instance.setWorldTransform(new Matrix4f().translation(48, 4, -8)));
+        registry.beginFrame(2);
+        Matrix4f current = new Matrix4f();
+        assertSame(current, instance.copyCurrentWorldTransform(current));
+        assertEquals(new Matrix4f().translation(48, 4, -8), current);
+        Matrix4f previous = new Matrix4f();
+        assertSame(previous, instance.copyPreviousWorldTransform(previous));
+        assertEquals(initial, previous);
+        assertThrows(NullPointerException.class, () -> instance.copyPreviousWorldTransform(null));
+    }
+
+    @Test
+    void nullTransformSelectsIdentityAndRepeatedUpdatesStayStable() {
+        var spatial = new SceneSpatialRegistry(1);
+        var registry = new SceneInstanceRegistry(spatial, new SceneVisibilityService(spatial));
+        var initial = new Matrix4f().translation(32, 0, 0);
+        var instance = registry.register(new Object(), new AABB(1, 1, 1, 2, 2, 2), initial);
+        assertEquals(33.0, instance.worldBounds().minX);
+        assertEquals(initial, instance.currentWorldTransform());
+        assertTrue(instance.mirroredTransform() == false);
+
+        assertTrue(instance.setWorldTransform(null));
+        assertEquals(new Matrix4f(), instance.currentWorldTransform());
+        assertEquals(1.0, instance.worldBounds().minX);
+        assertEquals(1.0, spatial.record(instance.spatialHandle()).bounds().minX);
+        assertEquals(1, registry.statsSnapshot().transformUpdates());
+        assertFalse(instance.setWorldTransform(null));
+        assertFalse(instance.teleport(null));
+        assertEquals(1, registry.statsSnapshot().transformUpdates());
+        assertThrows(IllegalArgumentException.class,
+                () -> instance.setWorldTransform(new Matrix4f().translation(Float.NaN, 0.0f, 0.0f)));
+        assertEquals(new Matrix4f(), instance.currentWorldTransform());
+        assertEquals(1.0, instance.worldBounds().minX);
+    }
 }

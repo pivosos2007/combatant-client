@@ -630,6 +630,8 @@ export type UiShapeNode = UiNode & {
     | "rounded-conic-gradient"
     | "rounded-stroke-gradient"
     | "rounded-stroke-angular"
+    | "grid-beam"
+    | "metal-fx"
     | "rounded-soft-shadow"
     | "rounded-shadow"
     | "rounded-glow"

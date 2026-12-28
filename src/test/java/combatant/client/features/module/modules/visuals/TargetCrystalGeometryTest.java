@@ -255,6 +255,19 @@ final class TargetCrystalGeometryTest {
     }
 
     @Test
+    void fresnelEdgeRibbonWidthStaysInScreenPixelsAcrossZoomAndResolution() {
+        float scale = 0.23f;
+        float distance = 8.0f;
+        float normal = TargetCrystalGeometry.edgeHalfWidth(scale, distance, 1.4f, 1080);
+        float zoomed = TargetCrystalGeometry.edgeHalfWidth(scale, distance, 5.6f, 1080);
+        float highResolution = TargetCrystalGeometry.edgeHalfWidth(scale, distance, 1.4f, 2160);
+        assertEquals(4.0f, normal / zoomed, 1.0e-4f);
+        assertEquals(2.0f, normal / highResolution, 1.0e-4f);
+        float pixels = normal * 1.4f * 1080.0f / (2.0f * distance);
+        assertEquals(3.2f + 18.0f * scale, pixels, 1.0e-3f);
+    }
+
+    @Test
     void emissiveHaloBillboardIsElongatedAndBoundedAroundCrystalAxis() {
         var crystal = instances(9, 0.6f, 1.8f).getFirst();
         Vec3 cameraPos = new Vec3(2.0, 2.0, -5.0);

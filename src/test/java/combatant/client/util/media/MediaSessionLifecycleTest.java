@@ -43,6 +43,30 @@ final class MediaSessionLifecycleTest {
     }
 
     @Test
+    void pollingOnlyShutdownClosesOnceOnNativeOwnerBeforeFullShutdown() throws Exception {
+        CountDownLatch polled = new CountDownLatch(1);
+        AtomicReference<Thread> owner = new AtomicReference<>();
+        List<Thread> closed = new CopyOnWriteArrayList<>();
+        MediaSessionService service = new MediaSessionService(() -> new MediaPlayerInfo() {
+            @Override public List<IMediaSession> getMediaSessions() {
+                owner.set(Thread.currentThread());
+                polled.countDown();
+                return List.of();
+            }
+
+            @Override public void close() {
+                closed.add(Thread.currentThread());
+            }
+        });
+        service.init();
+        assertTrue(polled.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        service.stopPolling();
+        assertEquals(List.of(owner.get()), closed);
+        service.shutdown();
+        assertEquals(1, closed.size());
+    }
+
+    @Test
     void shutdownClosesBackendAndReinitCreatesFreshBackend() throws Exception {
         List<FakeBackend> created = new CopyOnWriteArrayList<>();
         MediaSessionService service = new MediaSessionService(() -> {

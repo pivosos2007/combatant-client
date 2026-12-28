@@ -105,15 +105,15 @@ public final class MediaSessionService {
     }
 
     public synchronized void shutdown() {
+        stopPolling();
+        clearArtwork();
+    }
+
+    /** The polling thread owns WinRT teardown. Artwork belongs to the render thread. */
+    public synchronized void stopPolling() {
         PollRun run = pollRun;
         pollRun = null;
-        if (run == null) {
-            clearSessionState();
-            mediaSessions = List.of();
-            snapshot = Snapshot.empty(isMediaAvailable());
-            refreshDeadlineMs = 0L;
-            return;
-        }
+        if (run == null) return;
         run.running = false;
         Thread thread = run.thread;
         if (thread != null && thread != Thread.currentThread()) {
@@ -129,8 +129,8 @@ public final class MediaSessionService {
         } else if (thread == null) {
             closeMediaBackend(run);
         }
-        clearSessionState();
         mediaSessions = List.of();
+        clearSessionState();
         snapshot = Snapshot.empty(isMediaAvailable());
         refreshDeadlineMs = 0L;
     }
@@ -423,7 +423,6 @@ public final class MediaSessionService {
         lastRawPlaying = false;
         lastRawUpdateMs = 0L;
         lastDebugLogKey = null;
-        clearArtwork();
     }
 
     private void pollMediaSessions(PollRun run) {
