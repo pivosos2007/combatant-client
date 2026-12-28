@@ -23,16 +23,31 @@ public final class ItemResolveKey {
         // until the real UI frame boundary, so copying it again here is redundant and costly.
         this.stack = stack;
         this.seed = seed;
-        this.hash = 31 * (31 * ItemStack.hashItemAndComponents(this.stack) + seed) + System.identityHashCode(player);
+        this.hash = hash(player, stack, seed);
+    }
+
+    static int hash(@Nullable LocalPlayer player, ItemStack stack, int seed) {
+        return 31 * (31 * ItemStack.hashItemAndComponents(stack) + seed) + System.identityHashCode(player);
+    }
+
+    boolean matches(ItemResolveKey other) {
+        return other != null && seed == other.seed
+                && player == other.player
+                && ItemStack.isSameItemSameComponents(stack, other.stack);
+    }
+
+    boolean matches(ItemResolveProbe probe) {
+        return probe != null && seed == probe.seed
+                && player == probe.player
+                && ItemStack.isSameItemSameComponents(stack, probe.stack);
     }
 
     @Override
     public boolean equals(Object obj) {
         if (this == obj) return true;
-        if (!(obj instanceof ItemResolveKey other)) return false;
-        return this.seed == other.seed
-                && this.player == other.player
-                && ItemStack.isSameItemSameComponents(this.stack, other.stack);
+        if (obj instanceof ItemResolveKey other) return matches(other);
+        if (obj instanceof ItemResolveProbe probe) return matches(probe);
+        return false;
     }
 
     @Override

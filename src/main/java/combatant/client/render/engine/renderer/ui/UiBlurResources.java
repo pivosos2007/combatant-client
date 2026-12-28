@@ -25,9 +25,8 @@ import combatant.client.render.engine.rhi.shader.RhiResourceBarrier;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.vertex.CombatantVertexFormats;
+import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 
@@ -55,16 +54,15 @@ public final class UiBlurResources {
     private static int compositeWidth = -1;
     private static int compositeHeight = -1;
     static final int BLUR_REGION_MESH_CACHE_LIMIT = 16;
-    private record BlurRegionMeshKey(int width, int height, UiBlurRegion region) { }
-    private static final LinkedHashMap<BlurRegionMeshKey, MeshBuilder> BLUR_REGION_MESHES =
-            new LinkedHashMap<>(32, 0.75f, true) {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<BlurRegionMeshKey, MeshBuilder> eldest) {
-                    if (size() <= BLUR_REGION_MESH_CACHE_LIMIT) return false;
-                    eldest.getValue().close();
-                    return true;
-                }
-            };
+    private static final Object BLUR_REGION_MESH_LOCK = new Object();
+    private static final ArrayList<BlurRegionMeshEntry> BLUR_REGION_MESHES = new ArrayList<>();
+    private static long blurRegionMeshUseCounter;
+    private static final class BlurRegionMeshEntry {
+        int width, height;
+        int x, y, regionWidth, regionHeight;
+        long lastUse;
+        MeshBuilder mesh;
+    }
     private static boolean worldSourceReady;
     private static volatile long retainedGeneration;
     private static final long WORLD_SOURCE_DEMAND_HOLD_FRAMES = 2;
@@ -391,11 +389,52 @@ public final class UiBlurResources {
 
     static MeshBuilder ensureBlurRegionMesh(int targetWidth, int targetHeight, UiBlurRegion region) {
         if (targetWidth <= 0 || targetHeight <= 0 || region == null) return null;
-        UiBlurRegion clipped = region.scaleTo(targetWidth, targetHeight, targetWidth, targetHeight);
-        var key = new BlurRegionMeshKey(targetWidth, targetHeight, clipped);
-        synchronized (BLUR_REGION_MESHES) {
-            MeshBuilder cached = BLUR_REGION_MESHES.get(key);
-            if (cached != null) return cached;
+        return ensureBlurRegionMesh(targetWidth, targetHeight,
+                region.x(), region.y(), region.width(), region.height());
+    }
+
+    static MeshBuilder ensureBlurRegionMesh(int targetWidth, int targetHeight, int[] scaledRegion) {
+        if (targetWidth <= 0 || targetHeight <= 0
+                || scaledRegion == null || scaledRegion.length < 4) return null;
+        return ensureBlurRegionMesh(targetWidth, targetHeight,
+                scaledRegion[0], scaledRegion[1], scaledRegion[2], scaledRegion[3]);
+    }
+
+    private static MeshBuilder ensureBlurRegionMesh(int targetWidth, int targetHeight,
+                                                    int regionX, int regionY,
+                                                    int regionWidth, int regionHeight) {
+        int x0 = Math.min(Math.max(regionX, 0), targetWidth - 1);
+        int y0 = Math.min(Math.max(regionY, 0), targetHeight - 1);
+        long rawRight = (long) regionX + regionWidth;
+        long rawTop = (long) regionY + regionHeight;
+        int x1 = (int) Math.max((long) x0 + 1L, Math.min(targetWidth, rawRight));
+        int y1 = (int) Math.max((long) y0 + 1L, Math.min(targetHeight, rawTop));
+        synchronized (BLUR_REGION_MESH_LOCK) {
+            for (int index = 0; index < BLUR_REGION_MESHES.size(); index++) {
+                BlurRegionMeshEntry entry = BLUR_REGION_MESHES.get(index);
+                if (entry.width == targetWidth && entry.height == targetHeight
+                        && entry.x == x0 && entry.y == y0
+                        && entry.regionWidth == x1 - x0 && entry.regionHeight == y1 - y0) {
+                    entry.lastUse = ++blurRegionMeshUseCounter;
+                    return entry.mesh;
+                }
+            }
+            BlurRegionMeshEntry slot = null;
+            if (BLUR_REGION_MESHES.size() >= BLUR_REGION_MESH_CACHE_LIMIT) {
+                int oldestIndex = 0;
+                long oldestUse = Long.MAX_VALUE;
+                for (int index = 0; index < BLUR_REGION_MESHES.size(); index++) {
+                    long use = BLUR_REGION_MESHES.get(index).lastUse;
+                    if (use < oldestUse) {
+                        oldestUse = use;
+                        oldestIndex = index;
+                    }
+                }
+                slot = BLUR_REGION_MESHES.remove(oldestIndex);
+                MeshBuilder evicted = slot.mesh;
+                slot.mesh = null;
+                if (evicted != null) evicted.close();
+            }
 
             MeshBuilder mesh = new MeshBuilder(
                     CombatantVertexFormats.POS2_TEXTURE_COLOR,
@@ -405,21 +444,30 @@ public final class UiBlurResources {
             );
             try {
                 mesh.begin();
-                float left = clipped.x();
-                float right = clipped.x() + clipped.width();
-                float top = targetHeight - (clipped.y() + clipped.height());
-                float bottom = targetHeight - clipped.y();
+                float left = x0;
+                float right = x1;
+                float top = targetHeight - y1;
+                float bottom = targetHeight - y0;
                 float u0 = left / targetWidth;
                 float u1 = right / targetWidth;
-                float v0 = clipped.y() / (float) targetHeight;
-                float v1 = (clipped.y() + clipped.height()) / (float) targetHeight;
+                float v0 = y0 / (float) targetHeight;
+                float v1 = y1 / (float) targetHeight;
                 int i1 = mesh.vec2(left, top).raw2(u0, v1).color(255, 255, 255, 255).next();
                 int i2 = mesh.vec2(left, bottom).raw2(u0, v0).color(255, 255, 255, 255).next();
                 int i3 = mesh.vec2(right, bottom).raw2(u1, v0).color(255, 255, 255, 255).next();
                 int i4 = mesh.vec2(right, top).raw2(u1, v1).color(255, 255, 255, 255).next();
                 mesh.quad(i1, i2, i3, i4);
                 mesh.end();
-                BLUR_REGION_MESHES.put(key, mesh);
+                if (slot == null) slot = new BlurRegionMeshEntry();
+                slot.width = targetWidth;
+                slot.height = targetHeight;
+                slot.x = x0;
+                slot.y = y0;
+                slot.regionWidth = x1 - x0;
+                slot.regionHeight = y1 - y0;
+                slot.lastUse = ++blurRegionMeshUseCounter;
+                slot.mesh = mesh;
+                BLUR_REGION_MESHES.add(slot);
                 return mesh;
             } catch (RuntimeException | Error failure) {
                 mesh.close();
@@ -429,7 +477,7 @@ public final class UiBlurResources {
     }
 
     static int blurRegionMeshCacheSize() {
-        synchronized (BLUR_REGION_MESHES) {
+        synchronized (BLUR_REGION_MESH_LOCK) {
             return BLUR_REGION_MESHES.size();
         }
     }
@@ -664,9 +712,12 @@ public final class UiBlurResources {
     }
 
     private static void clearBlurRegionMeshes() {
-        synchronized (BLUR_REGION_MESHES) {
+        synchronized (BLUR_REGION_MESH_LOCK) {
             if (BLUR_REGION_MESHES.isEmpty()) return;
-            var builders = new java.util.ArrayList<>(BLUR_REGION_MESHES.values());
+            var builders = new ArrayList<MeshBuilder>(BLUR_REGION_MESHES.size());
+            for (BlurRegionMeshEntry entry : BLUR_REGION_MESHES) {
+                if (entry.mesh != null) builders.add(entry.mesh);
+            }
             BLUR_REGION_MESHES.clear();
             RuntimeException failure = null;
             for (MeshBuilder builder : builders) {

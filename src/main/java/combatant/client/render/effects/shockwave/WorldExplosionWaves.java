@@ -22,10 +22,10 @@ import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
+import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 @PostProcessRegister
@@ -65,6 +65,31 @@ public final class WorldExplosionWaves implements PostProcessRegionedPass {
     @Override public boolean isActive() { return !shells.isEmpty() && frame == frameId(); }
     @Override public int getPriority() { return 2; }
 
+    static @Nullable NativeDrawScissor regionForShells(@Nullable Matrix4f viewProjection,
+                                                       @Nullable Vec3 camera,
+                                                       @Nullable List<Shell> batch,
+                                                       int width,
+                                                       int height) {
+        if (viewProjection == null || camera == null || batch == null || batch.isEmpty()
+                || width <= 0 || height <= 0) return null;
+        NativeDrawScissor union = null;
+        for (Shell shell : batch) {
+            if (shell == null || shell.center() == null) return null;
+            double extent = (double) shell.radius() + shell.thickness();
+            if (!Double.isFinite(extent) || extent < 0.0) return null;
+            double cx = shell.center().x, cy = shell.center().y, cz = shell.center().z;
+            NativeDrawScissor piece = WorldPostProcessRegion.project(
+                    viewProjection, camera,
+                    cx - extent, cy - extent, cz - extent,
+                    cx + extent, cy + extent, cz + extent, width, height, 2.0);
+            if (piece == null) return null;
+            union = union == null ? piece : WorldPostProcessRegion.union(union, piece);
+            if (union == null) return null;
+        }
+        if (union == null || WorldPostProcessRegion.coversTarget(union, width, height)) return null;
+        return union;
+    }
+
     @Override
     public PostProcessRenderResult renderRegioned(PostProcessExecutionContext execution, boolean allowLocalRegion) {
         if (!isActive()) return PostProcessRenderResult.NONE;
@@ -90,33 +115,10 @@ public final class WorldExplosionWaves implements PostProcessRegionedPass {
         for (Shell shell : batch) globalFlash = Math.max(globalFlash, shell.flash());
         NativeDrawScissor region = null;
         if (allowLocalRegion && globalFlash <= 0.0001f) {
-            boolean bounded = true;
-            NativeDrawScissor union = null;
-            for (Shell shell : batch) {
-                double extent = (double) shell.radius() + shell.thickness();
-                if (!Double.isFinite(extent) || extent < 0.0) {
-                    bounded = false;
-                    break;
-                }
-                AABB bounds = new AABB(
-                        shell.center().x - extent, shell.center().y - extent, shell.center().z - extent,
-                        shell.center().x + extent, shell.center().y + extent, shell.center().z + extent
-                );
-                NativeDrawScissor piece = WorldPostProcessRegion.project(
-                        viewProjection, camera, bounds, width, height, 2.0);
-                if (piece == null) {
-                    bounded = false;
-                    break;
-                }
-                union = union == null ? piece : WorldPostProcessRegion.union(union, piece);
-                if (union == null) {
-                    bounded = false;
-                    break;
-                }
-            }
-            if (bounded && union != null) {
-                if (union.empty()) return PostProcessRenderResult.NONE;
-                if (!WorldPostProcessRegion.coversTarget(union, width, height)) region = union;
+            NativeDrawScissor computed = regionForShells(viewProjection, camera, batch, width, height);
+            if (computed != null && computed.empty()) return PostProcessRenderResult.NONE;
+            if (computed != null && !WorldPostProcessRegion.coversTarget(computed, width, height)) {
+                region = computed;
             }
         }
         WRITER.mat4("u_InvViewProj", 0, inverse)

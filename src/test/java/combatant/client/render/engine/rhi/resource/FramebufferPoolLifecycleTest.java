@@ -252,6 +252,197 @@ final class FramebufferPoolLifecycleTest {
         assertEquals(0, leaks.liveCount());
     }
 
+    @Test
+    void frameTransientsSeparateOwnersAndShareCompatibilityBuckets() {
+        var targets = new TargetList();
+        var leaks = new ResourceLeakTracker();
+        var queue = new FrameResourceRetirementQueue();
+        var pool = new FramebufferPool(leaks, queue, targets);
+        var ownerA = new TransientTargetDescriptor("shared", 8, 8, false,
+                GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, "ownerA");
+        var ownerB = new TransientTargetDescriptor("shared", 8, 8, false,
+                GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, "ownerB");
+        FakeTextureTarget first = (FakeTextureTarget) pool.acquireFrameTransient(ownerA);
+        FakeTextureTarget second = (FakeTextureTarget) pool.acquireFrameTransient(ownerB);
+        assertNotSame(first, second);
+        assertEquals(2, pool.activeFrameTransientCount());
+        assertEquals(2, pool.peakFrameTransients());
+        assertSame(first, pool.acquireFrameTransient(new TransientTargetDescriptor("shared", 8, 8, false,
+                GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, "ownerA")));
+        assertEquals(2, pool.transientAcquires());
+        assertThrows(IllegalStateException.class, () -> pool.acquireFrameTransient(
+                new TransientTargetDescriptor("shared", 8, 8, true,
+                        GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, "ownerA")));
+
+        var gpu = new TestFence();
+        gpu.completed = true;
+        Blaze3dFrameFence fence = gpu.wrap();
+        pool.sealFrameTargets(fence);
+        fence.release();
+        pool.reclaimFrameTransients();
+        assertEquals(2, pool.memorySnapshot().reusable().targets());
+
+        pool.beginFrame();
+        assertEquals(0, pool.activeFrameTransientCount());
+        FakeTextureTarget shared = (FakeTextureTarget) pool.acquireFrameTransient(
+                new TransientTargetDescriptor("other", 8, 8, false,
+                        GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, "ownerC"));
+        assertTrue(shared == first || shared == second);
+        assertEquals(2, pool.creates());
+        assertEquals(1, pool.transientReuses());
+        FakeTextureTarget differentExtent = (FakeTextureTarget) pool.acquireFrameTransient(
+                new TransientTargetDescriptor("extent", 4, 8, false,
+                        GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, "ownerC"));
+        FakeTextureTarget differentDepth = (FakeTextureTarget) pool.acquireFrameTransient(
+                new TransientTargetDescriptor("depth", 4, 8, true,
+                        GpuFormat.RGBA8_UNORM, TransientTargetDescriptor.Lifetime.FRAME, "ownerC"));
+        assertNotSame(shared, differentExtent);
+        assertNotSame(differentExtent, differentDepth);
+        assertEquals(4, pool.creates());
+        assertEquals(3, pool.activeFrameTransientCount());
+        assertEquals(4, pool.temporaryCount());
+
+        pool.close();
+        queue.drainAll();
+        assertEquals(4, targets.created.size());
+        for (FakeTextureTarget target : targets.created) assertEquals(1, target.destroys);
+        assertEquals(0, pool.memorySnapshot().reservedTargets());
+        assertEquals(0, leaks.liveCount());
+    }
+
+    @Test
+    void transientTrimEvictsOldestTargetAndReusesCompatibilityQueue() {
+        var targets = new TargetList();
+        var leaks = new ResourceLeakTracker();
+        var queue = new FrameResourceRetirementQueue();
+        var pool = new FramebufferPool(leaks, queue, targets);
+        int count = 65;
+        List<FakeTextureTarget> acquired = new ArrayList<>();
+        for (int index = 0; index < count; index++) {
+            acquired.add((FakeTextureTarget) pool.acquireFrameTransient(
+                    TransientTargetDescriptor.frame("t" + index, 8, 8, false, "owner")));
+        }
+        assertEquals(count, pool.activeFrameTransientCount());
+        assertEquals(count, pool.creates());
+
+        var gpu = new TestFence();
+        gpu.completed = true;
+        Blaze3dFrameFence fence = gpu.wrap();
+        pool.sealFrameTargets(fence);
+        fence.release();
+        pool.reclaimFrameTransients();
+        assertEquals(1, pool.transientEvictions());
+        assertEquals(count - 1, pool.temporaryCount());
+        assertEquals(count - 1, pool.memorySnapshot().reusable().targets());
+        assertEquals(1, pool.memorySnapshot().retired().targets());
+        assertEquals(1, queue.queued());
+        for (FakeTextureTarget target : acquired) assertEquals(0, target.destroys);
+        assertEquals((count - 1) * 256L, pool.idleTransientBytes());
+
+        pool.beginFrame();
+        FakeTextureTarget reused = (FakeTextureTarget) pool.acquireFrameTransient(
+                TransientTargetDescriptor.frame("reused", 8, 8, false, "other"));
+        assertTrue(acquired.contains(reused));
+        assertEquals(1, pool.transientReuses());
+        assertEquals(count, pool.creates());
+        assertEquals((count - 2) * 256L, pool.idleTransientBytes());
+
+        pool.close();
+        queue.drainAll();
+        assertEquals(count, targets.created.size());
+        for (FakeTextureTarget target : targets.created) assertEquals(1, target.destroys);
+        assertEquals(0, pool.memorySnapshot().reservedTargets());
+        assertEquals(0, leaks.liveCount());
+    }
+
+    @Test
+    void persistentPoolSeparatesOwnerNameFormatDepthAndPersistentVariant() {
+        var targets = new TargetList();
+        var leaks = new ResourceLeakTracker();
+        var queue = new FrameResourceRetirementQueue();
+        var pool = new FramebufferPool(leaks, queue, targets);
+        var base = FramebufferDescriptor.persistent("shared", 8, 8, false, "owner");
+        FakeTextureTarget first = (FakeTextureTarget) pool.persistent(base);
+        FakeTextureTarget otherOwner = (FakeTextureTarget) pool.persistent(
+                FramebufferDescriptor.persistent("shared", 8, 8, false, "owner2"));
+        FakeTextureTarget otherName = (FakeTextureTarget) pool.persistent(
+                FramebufferDescriptor.persistent("other", 8, 8, false, "owner"));
+        FakeTextureTarget depth = (FakeTextureTarget) pool.persistent(
+                FramebufferDescriptor.persistent("shared", 8, 8, true, "owner"));
+        FakeTextureTarget hdr = (FakeTextureTarget) pool.persistent(
+                FramebufferDescriptor.persistent("shared", 8, 8, false, GpuFormat.RGBA16_FLOAT, "owner"));
+        FakeTextureTarget temporaryNamed = (FakeTextureTarget) pool.persistent(
+                FramebufferDescriptor.temporary("shared", 8, 8, false, "owner"));
+
+        assertNotSame(first, otherOwner);
+        assertNotSame(first, otherName);
+        assertNotSame(first, depth);
+        assertNotSame(first, hdr);
+        assertNotSame(first, temporaryNamed);
+        assertEquals(6, pool.persistentCount());
+        assertEquals(6, pool.creates());
+        assertSame(first, pool.persistent(FramebufferDescriptor.persistent("shared", 8, 8, false, "owner")));
+        assertEquals(6, pool.persistentCount());
+        assertEquals(6, pool.creates());
+
+        FakeTextureTarget resized = (FakeTextureTarget) pool.persistent(
+                FramebufferDescriptor.persistent("shared", 16, 8, false, "owner"));
+        assertNotSame(first, resized);
+        assertEquals(7, pool.creates());
+        assertEquals(1, pool.resizes());
+        assertEquals(6, pool.persistentCount());
+        assertSame(resized, pool.persistent(FramebufferDescriptor.persistent("shared", 16, 8, false, "owner")));
+        assertEquals(1, pool.memorySnapshot().retired().targets());
+        assertEquals(6, pool.memorySnapshot().active().targets());
+        assertEquals(1, queue.queued());
+
+        pool.close();
+        queue.drainAll();
+        assertEquals(7, targets.created.size());
+        for (FakeTextureTarget target : targets.created) assertEquals(1, target.destroys);
+        assertEquals(0, pool.persistentCount());
+        assertEquals(0, pool.memorySnapshot().reservedTargets());
+        assertEquals(0, leaks.liveCount());
+    }
+
+    @Test
+    void primitivePersistentLookupNormalizesAndMatchesDescriptorPaths() {
+        var targets = new TargetList();
+        var leaks = new ResourceLeakTracker();
+        var queue = new FrameResourceRetirementQueue();
+        var pool = new FramebufferPool(leaks, queue, targets);
+        FakeTextureTarget normalized = (FakeTextureTarget) pool.persistent(" ", 0, -3, false, null);
+        assertEquals(1, normalized.width);
+        assertEquals(1, normalized.height);
+        assertSame(normalized, pool.persistent(FramebufferDescriptor.persistent(null, 1, 1, false, "unknown")));
+        FakeTextureTarget hdr = (FakeTextureTarget) pool.persistent("", 1, 1, false,
+                GpuFormat.RGBA16_FLOAT, "unknown");
+        assertNotSame(normalized, hdr);
+        var temporaryNamed = (FakeTextureTarget) pool.persistent(
+                FramebufferDescriptor.temporary("combatant-framebuffer", 1, 1, false, "unknown"));
+        assertNotSame(normalized, temporaryNamed);
+        assertEquals(3, pool.persistentCount());
+        assertEquals(3, pool.creates());
+        assertThrows(IllegalArgumentException.class,
+                () -> pool.persistent("bad", 1, 1, false, GpuFormat.RGBA8_SNORM, "owner"));
+        assertEquals(3, pool.creates());
+        assertThrows(IllegalArgumentException.class, () -> pool.persistent((FramebufferDescriptor) null));
+
+        FakeTextureTarget resized = (FakeTextureTarget) pool.persistent(" ", 2, 1, false, null);
+        assertNotSame(normalized, resized);
+        assertEquals(4, pool.creates());
+        assertEquals(1, pool.resizes());
+        assertEquals(1, pool.memorySnapshot().retired().targets());
+        assertEquals(3, pool.persistentCount());
+
+        pool.close();
+        queue.drainAll();
+        assertEquals(4, targets.created.size());
+        for (FakeTextureTarget target : targets.created) assertEquals(1, target.destroys);
+        assertEquals(0, pool.memorySnapshot().reservedTargets());
+        assertEquals(0, leaks.liveCount());
+    }
+
     private static final Unsafe UNSAFE;
 
     static {

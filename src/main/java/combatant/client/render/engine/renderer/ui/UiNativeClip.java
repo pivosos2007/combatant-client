@@ -798,9 +798,12 @@ final class UiNativeClip {
 
     static NativeDrawScissor nativeScissor(GlobalScissorState.Snapshot snapshot, int height) {
         if (snapshot == null) return null;
+        return nativeScissor(snapshot.x(), snapshot.y(), snapshot.width(), snapshot.height(), height);
+    }
+
+    static NativeDrawScissor nativeScissor(int x, int y, int width, int height, int targetHeight) {
         // Global scissor is already in framebuffer bottom-left coordinates.
-        return new NativeDrawScissor(snapshot.x(), height - snapshot.y() - snapshot.height(),
-                snapshot.width(), snapshot.height());
+        return new NativeDrawScissor(x, targetHeight - y - height, width, height);
     }
 
     static boolean glslAtLeast(String version, int required) {

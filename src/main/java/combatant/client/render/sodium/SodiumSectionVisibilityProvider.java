@@ -10,6 +10,7 @@ package combatant.client.render.sodium;
 import net.minecraft.world.phys.AABB;
 import combatant.client.render.engine.core.policy.VisibilityProvider;
 import combatant.client.render.engine.core.policy.VisibilityQuery;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * World-overlay visibility provider backed by Sodium's section visibility graph.
@@ -31,7 +32,14 @@ public final class SodiumSectionVisibilityProvider implements VisibilityProvider
 
     @Override
     public boolean isBoxVisible(AABB box, VisibilityQuery query) {
-        return bridge.isSectionBoxVisible(box, query != null ? query : VisibilityQuery.worldOverlay(box));
+        return bridge.isSectionBoxVisible(box, query);
+    }
+
+    @Override
+    public boolean isBoxVisible(double minX, double minY, double minZ,
+                                double maxX, double maxY, double maxZ,
+                                @Nullable VisibilityQuery query) {
+        return bridge.isSectionBoxVisible(minX, minY, minZ, maxX, maxY, maxZ, query);
     }
 
     @Override

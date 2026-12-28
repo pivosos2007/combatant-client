@@ -51,6 +51,18 @@ final class ParticleLightCacheTest {
     }
 
     @Test
+    void updatingAtCapacityDoesNotEvictOtherEntries() {
+        var cache = new ParticleLightCache(2);
+        Object level = new Object();
+        cache.put(level, 1L, 10);
+        cache.put(level, 2L, 20);
+        cache.put(level, 2L, 21);
+        assertEquals(10, cache.get(level, 1L));
+        assertEquals(21, cache.get(level, 2L));
+        assertEquals(2, cache.size());
+    }
+
+    @Test
     void boundedCacheClearsInsteadOfGrowingPastCapacity() {
         var cache = new ParticleLightCache(2);
         Object level = new Object();

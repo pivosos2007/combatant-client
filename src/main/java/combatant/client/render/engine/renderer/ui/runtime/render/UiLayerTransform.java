@@ -87,9 +87,9 @@ public final class UiLayerTransform {
     public static NodeTransform resolve(UiNode node, UiBounds bounds, long nowNanos) {
         UiStyle style = node.style();
         UiProps props = node.props();
-        float tx = style.translateX();
-        float ty = style.translateY();
-        float scale = style.scale();
+        float tx = style.translateX() + props.number("paintTranslateX", 0.0f);
+        float ty = style.translateY() + props.number("paintTranslateY", 0.0f);
+        float scale = style.scale() * props.number("paintScale", 1.0f);
         Object txTo = props.get("translateXTo");
         if (txTo != null) tx += props.number("translateXTo", 0.0f) * signal(node, "translateXSignal", nowNanos);
         Object tyTo = props.get("translateYTo");

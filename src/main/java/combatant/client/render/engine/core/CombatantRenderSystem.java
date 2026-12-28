@@ -166,6 +166,9 @@ public enum CombatantRenderSystem {
                 combatant.client.render.engine.rhi.RhiDrawSupport.step(
                         "PostProcessManager", () -> PostProcessManager.releaseBackendResources(previous)),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                        "SharedHiZ", () -> combatant.client.render.engine.visibility.SharedHiZ.get()
+                                .releaseBackendResources(previous)),
+                combatant.client.render.engine.rhi.RhiDrawSupport.step(
                         "ModelGpuResidencyManager", () -> ModelGpuResidencyManager.global().releaseBackend(previous)),
                 combatant.client.render.engine.rhi.RhiDrawSupport.step(
                         "RigGpuMeshCache", () -> combatant.client.render.engine.rig.gpu.RigGpuMeshCache.global().releaseBackend(previous)),
@@ -537,6 +540,9 @@ public enum CombatantRenderSystem {
                     combatant.client.render.engine.rhi.RhiDrawSupport.step(
                             "WorldSceneDepth", WorldSceneDepth::reset),
                     combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "WorldVisibilityService",
+                            () -> combatant.client.render.visibility.WorldVisibilityService.get().shutdown()),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
                             "ItemBatchRenderer", () -> ItemBatchRenderer.releaseBackendResources(activeRhi.resources())),
                     combatant.client.render.engine.rhi.RhiDrawSupport.step(
                             "TextRenderSystem", TextRenderSystem::releaseShapingStorage),
@@ -546,6 +552,9 @@ public enum CombatantRenderSystem {
                             "UiBlurResources", UiBlurResources::onBackendChanged),
                     combatant.client.render.engine.rhi.RhiDrawSupport.step(
                             "PostProcessManager", () -> PostProcessManager.releaseBackendResources(activeRhi)),
+                    combatant.client.render.engine.rhi.RhiDrawSupport.step(
+                            "SharedHiZ", () -> combatant.client.render.engine.visibility.SharedHiZ.get()
+                                    .releaseBackendResources(activeRhi)),
                     combatant.client.render.engine.rhi.RhiDrawSupport.step(
                             "ModelGpuResidencyManager", () -> ModelGpuResidencyManager.global().releaseBackend(activeRhi)),
                     combatant.client.render.engine.rhi.RhiDrawSupport.step(

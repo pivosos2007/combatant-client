@@ -37,7 +37,6 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -166,8 +165,8 @@ public final class LootView extends Module implements WorldRenderContributions.C
                 double distanceSquared = camera.distanceToSqr(pos);
                 if (distanceSquared >= range * range) continue;
                 double radius = 0.55 * silhouetteScale + Math.sqrt(distanceSquared) * 0.004;
-                if (!Renderer3D.Culling.isInFrustum(new AABB(pos.x - radius, pos.y - 0.05, pos.z - radius,
-                        pos.x + radius, pos.y + height * 2.0 + 0.1, pos.z + radius))) continue;
+                if (!Renderer3D.Culling.isInFrustum(pos.x - radius, pos.y - 0.05, pos.z - radius,
+                        pos.x + radius, pos.y + height * 2.0 + 0.1, pos.z + radius)) continue;
                 entry.position = pos;
                 entry.distanceSquared = distanceSquared;
                 visible.add(entry);

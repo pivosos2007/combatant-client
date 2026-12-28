@@ -24,7 +24,6 @@ The versions below are the current integration targets. Use the Minecraft 26.3 F
 | --- | --- | --- |
 | Iris | 1.11.7+26.3-fabric | Shaderpacks and shaderpack rendering integration |
 | ViaFabricPlus | 5.1.1 | Protocol-aware combat and interactions |
-| Entity Culling | 1.11.3 | Visibility compatibility for shader ESP |
 | Xaero's Minimap | 26.6.0 | Minimap, waypoints, and map UI |
 | Xaero's World Map | 1.47.0 for Fabric 26.3 | World-map UI and waypoint integration |
 | XaeroLib | As required by the installed Xaero mods | Shared Xaero UI integration |
@@ -142,7 +141,7 @@ The versions below are the current integration targets. Use the Minecraft 26.3 F
 ### Compatibility and internal changes
 
 - Updated **Javet** from `5.0.9` to `6.0.3` and added Android ARM64 V8 native packaging and Android-specific runtime selection.
-- Updated **Entity Culling** from `1.10.5` to `1.11.3` and adjusted **More Culling** compatibility hooks for changed method signatures.
+- Adjusted **More Culling** compatibility hooks for changed method signatures.
 - Changed shader and native-buffer cleanup during resource reloads and module shutdown.
 - Reduced duplicate HUD layout and text measurements, repeated world-projection calculations, transient render allocations, and unused full-frame backdrop copies.
 - Updated cleanup of queued packets, pending inventory actions, and automation controls after disconnects and module shutdown.

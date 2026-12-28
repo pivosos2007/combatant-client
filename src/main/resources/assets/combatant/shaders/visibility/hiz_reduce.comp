@@ -1,0 +1,38 @@
+#version 430 core
+
+/*
+ * This file is part of the Combatant Client distribution.
+ * Copyright (c) 2026 pivosos2007.
+ *
+ * Licensed under the GNU General Public License v3.0.
+ */
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(binding = 0, r32f) readonly uniform image2D u_Source;
+layout(binding = 1, r32f) writeonly uniform image2D u_Destination;
+
+float sanitizeDepth(float depth) {
+    // Reversed-Z: zero is clear/far; any gap pulls the parent tile toward fail-open visibility.
+    if (isnan(depth) || isinf(depth) || depth < 0.0 || depth > 1.0) return 0.0;
+    return depth;
+}
+
+void main() {
+    ivec2 destination = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 destinationSize = imageSize(u_Destination);
+    if (any(greaterThanEqual(destination, destinationSize))) return;
+
+    ivec2 sourceSize = imageSize(u_Source);
+    int x0 = destination.x * 2;
+    int x1 = destination.x == destinationSize.x - 1 ? sourceSize.x - 1 : min(sourceSize.x - 1, x0 + 1);
+    int y0 = destination.y * 2;
+    int y1 = destination.y == destinationSize.y - 1 ? sourceSize.y - 1 : min(sourceSize.y - 1, y0 + 1);
+    float farDepth = 1.0;
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            farDepth = min(farDepth, sanitizeDepth(imageLoad(u_Source, ivec2(x, y)).r));
+        }
+    }
+    imageStore(u_Destination, destination, vec4(farDepth, 0.0, 0.0, 1.0));
+}

@@ -20,4 +20,10 @@ public interface EntityRendererAccessor {
 
     @Invoker("extractRenderState")
     void combatant$invokeUpdateRenderState(Entity entity, EntityRenderState state, float tickProgress);
+
+    @Invoker("submitNameDisplay")
+    void combatant$invokeSubmitNameDisplay(EntityRenderState state,
+                                           com.mojang.blaze3d.vertex.PoseStack poseStack,
+                                           net.minecraft.client.renderer.SubmitNodeCollector collector,
+                                           net.minecraft.client.renderer.state.level.CameraRenderState cameraState);
 }

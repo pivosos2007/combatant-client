@@ -21,7 +21,6 @@ import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import java.util.List;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
@@ -95,12 +94,12 @@ public record DistortionRippleBatch(List<Ripple> ripples, Settings settings) {
                     bounded = false;
                     break;
                 }
-                AABB bounds = new AABB(
-                        ripple.center().x - horizontal, bottom, ripple.center().z - horizontal,
-                        ripple.center().x + horizontal, top, ripple.center().z + horizontal
-                );
+                double cx = ripple.center().x, cz = ripple.center().z;
                 NativeDrawScissor piece = WorldPostProcessRegion.project(
-                        VIEW_PROJECTION, camera, bounds, width, height, 2.0);
+                        VIEW_PROJECTION, camera,
+                        cx - horizontal, bottom, cz - horizontal,
+                        cx + horizontal, top, cz + horizontal,
+                        width, height, 2.0);
                 if (piece == null) {
                     bounded = false;
                     break;

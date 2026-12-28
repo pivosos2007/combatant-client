@@ -15,6 +15,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.CombatantWorldMatrices;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
+import combatant.client.render.engine.postprocess.EffectResolutionPolicy;
 import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessRenderResult;
@@ -23,7 +24,6 @@ import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import java.util.List;
@@ -33,6 +33,8 @@ public record RiftBatch(List<Rift> rifts, Settings settings) {
     private static final Matrix4f VIEW_PROJECTION = new Matrix4f();
     public static final int MAX_RIFTS = 16;
     private static final int HALF = MAX_RIFTS / 2;
+    private static final EffectResolutionPolicy GLOW_RESOLUTION = new EffectResolutionPolicy(
+            EffectResolutionPolicy.Scale.QUARTER, EffectResolutionPolicy.Reconstruction.DEPTH_AWARE_BILINEAR);
     private static final int VECTORS_PER_HALF = HALF * RiftGeometry.MAX_BRANCHES * RiftGeometry.VECTORS_PER_BRANCH;
     private static final ShaderUniformBindings.Block FRAME = ShaderUniformBindings.block("JumpRifts");
     private static final ShaderUniformBindings.Block PATHS_A = ShaderUniformBindings.block("RiftPathsA");
@@ -90,12 +92,12 @@ public record RiftBatch(List<Rift> rifts, Settings settings) {
                     bounded = false;
                     break;
                 }
-                AABB bounds = new AABB(
-                        rift.center().x - horizontal, rift.center().y - 0.5, rift.center().z - horizontal,
-                        rift.center().x + horizontal, rift.center().y + heightExtent, rift.center().z + horizontal
-                );
+                double cx = rift.center().x, cy = rift.center().y, cz = rift.center().z;
                 NativeDrawScissor piece = WorldPostProcessRegion.project(
-                        VIEW_PROJECTION, camera, bounds, width, height, 2.0);
+                        VIEW_PROJECTION, camera,
+                        cx - horizontal, cy - 0.5, cz - horizontal,
+                        cx + horizontal, cy + heightExtent, cz + horizontal,
+                        width, height, 2.0);
                 if (piece == null) {
                     bounded = false;
                     break;
@@ -139,12 +141,12 @@ public record RiftBatch(List<Rift> rifts, Settings settings) {
         NativeDrawScissor glowRegion = null;
         if (settings.glow > 0 && settings.height > 0) {
             var target = CombatantRenderSystem.resources().frameTransient(new TransientTargetDescriptor(
-                    "combatant-jump-rift-glow", Math.max(1, (width + 3) / 4), Math.max(1, (height + 3) / 4),
+                    "combatant-jump-rift-glow", GLOW_RESOLUTION.reducedExtent(width),
+                    GLOW_RESOLUTION.reducedExtent(height),
                     false, execution.destination().texture().getFormat(), TransientTargetDescriptor.Lifetime.FRAME, "WorldJumpShockwaves"));
             if (target != null) glow = target.getColorTextureView();
             if (glow != null && region != null) {
-                glowRegion = WorldPostProcessRegion.scaleTo(region, width, height,
-                        glow.getWidth(0), glow.getHeight(0), 1);
+                glowRegion = WorldPostProcessRegion.scaleTo(region, width, height, GLOW_RESOLUTION, 1);
                 if (glowRegion == null || glowRegion.empty()) {
                     region = null;
                     glowRegion = null;

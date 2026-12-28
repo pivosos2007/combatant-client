@@ -14,7 +14,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.BlockDestructionProgress;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -67,7 +66,12 @@ public class BlockHighlight extends Module implements WorldRenderContributions.T
             new NumberValue<Float>("glow_speed", 1.0f, 0.1f, 5.0f).visibleWhen(() -> glowAnimation.get() != GlowSurfaces.Animation.STATIC);
     @SettingId private final NumberValue<Float> glowAccent =
             new NumberValue<Float>("glow_accent", 0.75f, 0.0f, 1.0f);
-
+    @SettingId private final NumberValue<Float> glowPulseWidth =
+            new NumberValue<Float>("glow_pulse_width", 1.2f, 0.2f, 3.0f).visibleWhen(this::usesPulseWidth);
+    @SettingId private final BooleanValue glowDistortion =
+            new BooleanValue("glow_distortion", true).visibleWhen(this::usesGlowDistortion);
+    @SettingId private final BooleanValue glowChromatic =
+            new BooleanValue("glow_chromatic", true).visibleWhen(this::usesGlowChromatic);
     @SettingId private final RGBAColorValue outlineColor =
             new RGBAColorValue("outline_color", "#66FFFFFF").visibleWhen(this::hasTargetGlow);
     @CommonSetting({"render.color_mode", "color_mode"}) @SettingId("outline_color_mode") private final EnumValue<ColorMode> outlineColorMode =
@@ -176,7 +180,8 @@ public class BlockHighlight extends Module implements WorldRenderContributions.T
     /** Surface and luminous edge ribbons share a single world_glow_surface GPU mesh batch. */
     private void renderGlowShape(Renderer3D renderer, VoxelShape worldShape) {
         GlowSurfaces.Batch batch = GlowSurfaces.begin(
-                renderer, outlineDepthTest.get(), glowAnimation.get(), glowSpeed.get(), glowAccent.get());
+                renderer, outlineDepthTest.get(), glowAnimation.get(), glowSpeed.get(), glowAccent.get(),
+                glowPulseWidth.get(), glowDistortion.get(), glowChromatic.get());
         if (batch == null) return;
 
         if (surfaceEnabled.get()) {
@@ -206,9 +211,13 @@ public class BlockHighlight extends Module implements WorldRenderContributions.T
     }
 
     private int surfaceAnimatedColor(AABB box, double x, double y, double z) {
-        int palette = getOutlineColor(x, y, z);
-        int bottomAlpha = alpha(surfaceColor.getArgb());
-        int topAlpha = surfaceGradient.get() ? alpha(surfaceColor2.getArgb()) : bottomAlpha;
+        int primary = surfaceColor.getArgb();
+        int secondary = surfaceGradient.get() ? surfaceColor2.getArgb() : primary;
+        int palette = AnimatedRenderColors.resolve(
+                animatedOutlineColorMode(), outlineColorSpeed.get(), spatialIndex(x, y, z),
+                primary, secondary, true);
+        int bottomAlpha = alpha(primary);
+        int topAlpha = alpha(secondary);
         float t = (float) ((y - box.minY) / Math.max(1.0e-6, box.maxY - box.minY));
         return withAlpha(palette, interpolateChannel(bottomAlpha, topAlpha, Math.clamp(t, 0.0f, 1.0f)));
     }
@@ -266,7 +275,9 @@ public class BlockHighlight extends Module implements WorldRenderContributions.T
             if (isRenderable(box)) {
                 float rim = Math.clamp(alpha(argb) / 255.0f * 2.0f, 0.25f, 1.0f);
                 GlowSurfaces.box(renderer, box, argb, argb, rim,
-                        glowAnimation.get(), glowSpeed.get(), glowAccent.get(), false, true, false);
+                        glowAnimation.get(), glowSpeed.get(), glowAccent.get(),
+                        glowPulseWidth.get(), glowDistortion.get(), glowChromatic.get(),
+                        false, true, false);
             }
         });
     }
@@ -316,6 +327,21 @@ public class BlockHighlight extends Module implements WorldRenderContributions.T
         int ys = (int) Math.round(y * (RAINBOW_SPATIAL_SCALE - 2.0));
         int zs = (int) Math.round(z * (RAINBOW_SPATIAL_SCALE + 3.0));
         return Math.floorMod(xs + ys + zs, 3600);
+    }
+
+    private boolean usesPulseWidth() {
+        return glowAnimation.get() == GlowSurfaces.Animation.PULSE_WAVE;
+    }
+
+    private boolean usesGlowDistortion() {
+        return switch (glowAnimation.get()) {
+            case PULSE_WAVE, COSMOS, RAINBOW_WAVE, CYBER_GRID -> true;
+            default -> false;
+        };
+    }
+
+    private boolean usesGlowChromatic() {
+        return glowAnimation.get() == GlowSurfaces.Animation.PULSE_WAVE;
     }
 
     private boolean usesSecondaryOutlineColor() {

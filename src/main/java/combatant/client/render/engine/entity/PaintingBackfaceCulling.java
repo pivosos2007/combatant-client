@@ -31,13 +31,33 @@ public final class PaintingBackfaceCulling {
         return behindState.getFaceOcclusionShape(facing) == Shapes.block();
     }
 
+    @FunctionalInterface
+    public interface StateSampler {
+        net.minecraft.world.level.block.state.BlockState stateAt(int x, int y, int z);
+    }
+
     public static boolean[] computeHiddenBackFaces(Direction facing, double entityX, double entityY, double entityZ,
                                                    int blockX, int blockZ, int width, int height,
                                                    Function<BlockPos, BlockState> stateAt) {
+        if (stateAt == null) return new boolean[0];
+        return computeHiddenBackFaces(facing, entityX, entityY, entityZ, blockX, blockZ,
+                width, height, (x, y, z) -> stateAt.apply(new BlockPos(x, y, z)), null);
+    }
+
+    /**
+     * Writes the per-cell wall mask into {@code destination} when it already has the exact
+     * size, avoiding a new array per extraction frame. The sampler may receive primitive
+     * coordinates and can reuse its own mutable cursor.
+     */
+    public static boolean[] computeHiddenBackFaces(Direction facing, double entityX, double entityY, double entityZ,
+                                                   int blockX, int blockZ, int width, int height,
+                                                   StateSampler stateAt, boolean[] destination) {
         if (facing == null || facing.getAxis().isVertical() || width <= 0 || height <= 0 || stateAt == null) {
             return new boolean[0];
         }
-        boolean[] hidden = new boolean[width * height];
+        int cellCount = width * height;
+        boolean[] hidden = destination != null && destination.length == cellCount
+                ? destination : new boolean[cellCount];
         float halfW = -width / 2.0f;
         float halfH = -height / 2.0f;
         for (int y = 0; y < height; y++) {
@@ -55,8 +75,12 @@ public final class PaintingBackfaceCulling {
                         return new boolean[0];
                     }
                 }
-                BlockPos behind = new BlockPos(cellX, cellY, cellZ).relative(facing.getOpposite());
-                hidden[x + y * width] = shouldHideBack(stateAt.apply(behind), facing);
+                Direction opposite = facing.getOpposite();
+                hidden[x + y * width] = shouldHideBack(
+                        stateAt.stateAt(cellX + opposite.getStepX(),
+                                cellY + opposite.getStepY(),
+                                cellZ + opposite.getStepZ()),
+                        facing);
             }
         }
         return hidden;

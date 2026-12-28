@@ -18,7 +18,6 @@ import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import net.minecraft.util.Mth;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -340,11 +339,14 @@ public final class TransientAttackKernels {
     private static boolean visible(Vec3 center, float radius) {
         if (center == null) return false;
         double extent = Math.max(0.18, radius);
-        AABB box = new AABB(
-                center.x - extent, center.y - extent, center.z - extent,
-                center.x + extent, center.y + extent, center.z + extent
-        );
-        return Renderer3D.Culling.isInFrustum(box) && Renderer3D.Culling.isSectionVisible(box);
+        double minX = center.x - extent;
+        double minY = center.y - extent;
+        double minZ = center.z - extent;
+        double maxX = center.x + extent;
+        double maxY = center.y + extent;
+        double maxZ = center.z + extent;
+        return Renderer3D.Culling.isInFrustum(minX, minY, minZ, maxX, maxY, maxZ)
+                && Renderer3D.Culling.isSectionVisible(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
     private static void addBillboard(MeshBuilder mesh, Vec3 center, float size, Quaternionf camera, int argb) {

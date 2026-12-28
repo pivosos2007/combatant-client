@@ -144,16 +144,18 @@ public enum ClientRuntime {
     }
 
     public static void beginShutdown(String reason) {
-        // The Fabric client-stopping hook runs on the render thread before device destruction.
-        // Prepare even on a repeated stop; a failed prior wait must never authorize cleanup.
-        CombatantRenderSystem.prepareForShutdown();
+        beginShutdown(reason, CombatantRenderSystem::prepareForShutdown);
+    }
+
+    static void beginShutdown(String reason, Runnable prepareDevice) {
         synchronized (TRANSITION_LOCK) {
             ClientRuntimeState current = STATE.get();
-            if (current == ClientRuntimeState.SHUTDOWN_PENDING || current == ClientRuntimeState.DEAD) {
-                return;
-            }
-            STATE.set(ClientRuntimeState.SHUTDOWN_PENDING);
+            if (current != ClientRuntimeState.DEAD) STATE.set(ClientRuntimeState.SHUTDOWN_PENDING);
+            // A failed device wait must leave callbacks gated and must not authorize service cleanup.
+            prepareDevice.run();
+            if (current == ClientRuntimeState.DEAD) return;
             stopIndexedServices();
+            if (current == ClientRuntimeState.SHUTDOWN_PENDING) return;
             DebugLog.info("Runtime state %s -> SHUTDOWN_PENDING (%s)", current, safeReason(reason));
         }
     }

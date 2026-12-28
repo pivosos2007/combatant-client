@@ -46,7 +46,7 @@ record UiSpatialClip(UiClipSnapshot shape, @Nullable GlobalScissorState.Snapshot
     }
 
     static TransientTargetDescriptor descriptor(int width, int height) {
-        return TransientTargetDescriptor.frame("ui-final-spatial-clip", width, height, false, "UiSpatialClip");
+        return UiTransientTargetDescriptors.spatialClip(width, height);
     }
 
     void withUnclipped(Runnable action) {
