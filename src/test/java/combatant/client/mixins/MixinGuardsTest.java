@@ -9,25 +9,13 @@ package combatant.client.mixins;
 
 import combatant.client.runtime.ClientRuntime;
 import combatant.client.runtime.ClientRuntimeState;
-import combatant.client.runtime.ClientRuntimeTestSupport;
+import combatant.client.runtime.IsolatedClientRuntime;
 import combatant.client.runtime.RuntimeGate;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-final class MixinGuardsTest {
-
-    @BeforeEach
-    void setUp() {
-        ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
-    }
-
-    @AfterEach
-    void tearDown() {
-        ClientRuntimeTestSupport.resetFully();
-    }
+final class MixinGuardsTest extends IsolatedClientRuntime {
 
     @Test
     void connectionMixinShouldInterceptClientPacketsAcrossRuntimeStates() {
@@ -48,7 +36,7 @@ final class MixinGuardsTest {
         // Back to ACTIVE -> SHUTDOWN_PENDING
         assertTrue(ClientRuntime.exitSoftPanic("resume"));
         assertTrue(RuntimeGate.shouldInterceptClientPackets(true, false));
-        ClientRuntime.beginShutdown("test shutdown");
+        beginShutdownWithoutDevice();
         assertFalse(RuntimeGate.shouldInterceptClientPackets(true, false));
     }
 

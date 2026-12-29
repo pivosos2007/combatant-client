@@ -16,7 +16,7 @@ import combatant.client.config.values.ConfigValue;
 import combatant.client.features.food.FoodDisplay;
 import combatant.client.features.gui.settings.FoodSettingsContributor;
 import combatant.client.runtime.ClientRuntime;
-import combatant.client.runtime.ClientRuntimeTestSupport;
+import combatant.client.runtime.IsolatedClientRuntime;
 import combatant.client.runtime.error.FailureIsolation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-final class Ret03ContractTest {
+final class Ret03ContractTest extends IsolatedClientRuntime {
     @TempDir
     Path directory;
 
@@ -72,11 +72,10 @@ final class Ret03ContractTest {
                 assertFalse(config.showFoodValuesInTooltip());
                 assertFalse(config.showSaturationHudOverlay());
 
-                ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
+                resetRuntime();
                 assertFalse(FoodDisplay.isEnabled());
             } finally {
                 restore(defs, original);
-                ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
                 FailureIsolation.clearSession();
             }
         }
@@ -111,7 +110,7 @@ final class Ret03ContractTest {
                 assertFalse(mapped.showTotals());
                 assertTrue(mapped.hideUnchanged());
 
-                ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
+                resetRuntime();
                 GearDiffOptions gated = settings.options();
                 assertFalse(gated.enabled());
                 assertTrue(gated.requireShift());
@@ -119,7 +118,6 @@ final class Ret03ContractTest {
                 assertTrue(gated.hideUnchanged());
             } finally {
                 restore(defs, original);
-                ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
                 FailureIsolation.clearSession();
             }
         }

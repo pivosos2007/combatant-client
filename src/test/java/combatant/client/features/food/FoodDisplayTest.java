@@ -8,14 +8,14 @@
 package combatant.client.features.food;
 
 import combatant.client.runtime.ClientRuntimeState;
-import combatant.client.runtime.ClientRuntimeTestSupport;
+import combatant.client.runtime.IsolatedClientRuntime;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-class FoodDisplayTest {
+class FoodDisplayTest extends IsolatedClientRuntime {
     @Test
     void panicAndShutdownAlwaysForbidDisplay() {
         for (ClientRuntimeState state : ClientRuntimeState.values()) {
@@ -49,14 +49,8 @@ class FoodDisplayTest {
         assertEquals(10f, new FoodDisplay.HealthPreview(25f, 0.25f).restoredHealth(10f, 20f), 1e-6f);
         assertEquals(0f, new FoodDisplay.HealthPreview(18f, 0.25f).restoredHealth(19f, 20f), 1e-6f);
 
-        ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
-        try {
-            assertFalse(FoodDisplay.isEnabled());
-            assertEquals(FoodDisplay.HealthPreview.NONE,
-                    FoodDisplay.healthPreview(null));
-        } finally {
-            ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
-        }
+        assertFalse(FoodDisplay.isEnabled());
+        assertEquals(FoodDisplay.HealthPreview.NONE, FoodDisplay.healthPreview(null));
     }
 
     @Test

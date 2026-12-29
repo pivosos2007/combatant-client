@@ -13,7 +13,7 @@ import combatant.client.config.SettingDef;
 import combatant.client.config.subsystem.GearDiffSettings;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.runtime.ClientRuntime;
-import combatant.client.runtime.ClientRuntimeTestSupport;
+import combatant.client.runtime.IsolatedClientRuntime;
 import combatant.client.runtime.error.FailureIsolation;
 import combatant.client.util.item.GearAttributeMath;
 import combatant.client.util.item.GearAttributes;
@@ -54,7 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-final class GearOptionsTest {
+final class GearOptionsTest extends IsolatedClientRuntime {
     @TempDir
     Path directory;
 
@@ -98,7 +98,6 @@ final class GearOptionsTest {
                 assertTrue(defs.stream().allMatch(def -> def.value().isVisible()));
             } finally {
                 restore(defs, original);
-                ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
                 FailureIsolation.clearSession();
             }
         }

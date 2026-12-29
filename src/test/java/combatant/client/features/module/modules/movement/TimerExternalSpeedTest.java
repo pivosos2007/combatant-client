@@ -9,7 +9,7 @@ package combatant.client.features.module.modules.movement;
 
 import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.runtime.ClientRuntime;
-import combatant.client.runtime.ClientRuntimeTestSupport;
+import combatant.client.runtime.IsolatedClientRuntime;
 import combatant.client.util.time.TimerController;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,10 +17,9 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-class TimerExternalSpeedTest {
+class TimerExternalSpeedTest extends IsolatedClientRuntime {
     @BeforeEach
     void setUp() {
-        ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
         ClientRuntime.markActive("TimerExternalSpeedTest setup");
         TimerController.INSTANCE.reset();
     }
@@ -28,7 +27,6 @@ class TimerExternalSpeedTest {
     @AfterEach
     void tearDown() {
         TimerController.INSTANCE.reset();
-        ClientRuntimeTestSupport.resetFully();
     }
 
     @Test

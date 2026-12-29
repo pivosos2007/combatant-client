@@ -9,20 +9,19 @@ package combatant.client.util.time;
 
 import combatant.client.events.impl.WorldChangeEvent;
 import combatant.client.runtime.ClientRuntime;
-import combatant.client.runtime.ClientRuntimeTestSupport;
+import combatant.client.runtime.IsolatedClientRuntime;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-class TimerControllerTest {
+class TimerControllerTest extends IsolatedClientRuntime {
     private static final TimerController CONTROLLER = TimerController.INSTANCE;
     private TimerController controller;
 
     @BeforeEach
     void setUp() {
-        ClientRuntimeTestSupport.resetToBootingWithNoOpServices();
         ClientRuntime.markActive("TimerControllerTest setup");
         controller = TimerController.INSTANCE;
         controller.reset();
@@ -31,7 +30,6 @@ class TimerControllerTest {
     @AfterEach
     void tearDown() {
         controller.reset();
-        ClientRuntimeTestSupport.resetFully();
     }
 
     @Test
