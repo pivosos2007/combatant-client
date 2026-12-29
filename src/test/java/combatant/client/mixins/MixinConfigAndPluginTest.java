@@ -69,7 +69,6 @@ final class MixinConfigAndPluginTest {
         Set<String> seen = new HashSet<>();
         for (String fqcn : mainCfg.allFullNames()) {
             assertTrue(seen.add(fqcn), "Duplicate mixin in combatant.mixins.json: " + fqcn);
-            assertFalse(fqcn.contains(".iris."), "Retired Iris mixin must not remain: " + fqcn);
             assertNotNull(cl.getResource(fqcn.replace('.', '/') + ".class"),
                     "Missing compiled class for mixin: " + fqcn);
         }

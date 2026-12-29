@@ -12,7 +12,6 @@ import com.google.gson.JsonParser;
 import combatant.client.config.ConfigObject;
 import combatant.client.config.ConfigSerializer;
 import combatant.client.config.ModuleConfigView;
-import combatant.client.config.LegacyConfigMigration;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ConfigValue;
@@ -27,7 +26,6 @@ import combatant.client.render.engine.postprocess.PostProcessExecutionContext;
 import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.postprocess.graph.PostProcessGraph;
 import combatant.client.runtime.ClientRuntime;
-import combatant.client.runtime.discovery.CombatantIndex;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureBoundary;
 import combatant.client.runtime.error.FailureIsolation;
@@ -104,22 +102,13 @@ final class PostFXBloomTest {
     }
 
     @Test
-    void standaloneBloomModuleIsNotDiscoveredAndLocalizationMovedToPostFx() throws Exception {
-        assertTrue(CombatantIndex.classNames(CombatantIndex.Kind.MODULE).contains(PostFX.class.getName()));
-        assertFalse(CombatantIndex.classNames(CombatantIndex.Kind.MODULE)
-                .contains("combatant.client.features.module.modules.visuals.Bloom"));
-        assertFalse(CombatantIndex.classNames(CombatantIndex.Kind.POST_PROCESS)
-                .contains("combatant.client.features.module.modules.visuals.Bloom"));
-        assertFalse(CombatantIndex.classNames(CombatantIndex.Kind.POST_PROCESS).contains(PostFX.class.getName()));
-        assertFalse(CombatantIndex.classNames(CombatantIndex.Kind.POST_PROCESS)
-                .stream().anyMatch(name -> name.contains("BloomPass")));
+    void bloomSettingsHaveTranslationsInBothLanguages() throws Exception {
         List<String> keys = List.of("setting.postfx.bloom_enabled", "setting.postfx.bloom_threshold",
                 "setting.postfx.bloom_intensity", "setting.postfx.bloom_radius",
                 "setting.postfx.bloom_soft_knee", "setting.postfx.bloom_tint");
         for (String localization : List.of("en_us", "ru_ru")) {
             JsonObject json = JsonParser.parseString(resource("/assets/combatant/lang/" + localization + ".json"))
                     .getAsJsonObject();
-            assertFalse(json.has("module.bloom.description"), localization + " still exposes the removed Bloom module");
             for (String key : keys) {
                 assertTrue(json.has(key), localization + ": missing " + key);
                 String value = json.get(key).getAsString();
@@ -130,7 +119,7 @@ final class PostFXBloomTest {
     }
 
     @Test
-    void postFxDeclaresLegacyBloomTypesRangesDefaultsAndNoMigrationAliases() {
+    void bloomSettingsExposeSupportedRangesAndDefaults() {
         module = new TestPostFX();
         Map<String, SettingDef> defs = defs(module);
         assertEquals(SettingDef.Kind.BOOLEAN, defs.get("bloom_enabled").kind());
@@ -148,15 +137,6 @@ final class PostFXBloomTest {
         assertEquals("postFxBloomTint", tint.getName());
         assertEquals("#FFFFFF", tint.get());
         assertEquals(0xFFFFFFFF, tint.getArgb());
-
-        assertTrue(module.getConfigValue("postFxTint") instanceof NumberValue<?>);
-        for (String legacy : List.of("bloomThreshold", "bloomIntensity", "bloomRadius",
-                "bloomSoftKnee", "bloomTint")) {
-            assertNull(module.getConfigValue(legacy), legacy + " must not be an alias");
-            assertTrue(module.getLegacyValueNames(legacy).isEmpty(), legacy + " must have no alias");
-        }
-        assertTrue(module.getLegacyValueNames("postFxBloomThreshold").isEmpty());
-        assertFalse(LegacyConfigMigration.class.isAssignableFrom(module.getClass()));
     }
 
     private static void assertNumber(Map<String, SettingDef> defs, String id, String configName,

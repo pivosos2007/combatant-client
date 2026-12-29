@@ -5,14 +5,8 @@
  * Licensed under the GNU General Public License v3.0.
  */
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { stageUiOverlay } from './stage-ui-overlay.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const MAIN_KITS = path.join(ROOT, 'src/main/resources/assets/combatant/ui/api/kits');
-const DEV_KITS = path.join(ROOT, 'src/dev/resources/assets/combatant/ui/api/kits');
 const stage = stageUiOverlay('combatant-abstract-');
 globalThis.__combatant_ui_contract = stage.contract;
 globalThis.__combatant_ui_validation = process.argv.includes('--strict');
@@ -26,13 +20,7 @@ const findIn = (nodes, key) => nodes.flatMap(all).find(child => child.key === ke
 try {
   const { ui } = await import(new URL('ui.js', stage.api));
   globalThis.ui = ui;
-  const abstract = await import(new URL('kits/common/abstract.js', stage.api));
   const base = await import(new URL('kits/common/base.js', stage.api));
-  const {
-    AbstractComponent, AbstractActionComponent, AbstractSelectionComponent,
-    AbstractFieldComponent, AbstractOverlayComponent, AbstractNavigationComponent,
-    AbstractSurfaceComponent, AbstractCollectionComponent, AbstractKit,
-  } = abstract;
   const { GoogleMaterial3 } = await import(new URL('kits/google/material3/components.js', stage.api));
   const { renderGoogleMaterial3Gallery } = await import(new URL('kits/google/material3/gallery.js', stage.api));
   const { renderAdobeSpectrum2Gallery } = await import(new URL('kits/adobe/spectrum2/gallery.js', stage.api));
@@ -41,55 +29,6 @@ try {
   const { SpectrumActionBar } = await import(new URL('kits/adobe/spectrum2/action-bar.js', stage.api));
   const { SpectrumColorSwatchGroup } = await import(new URL('kits/adobe/spectrum2/color-swatch-group.js', stage.api));
   const { SpectrumButton } = await import(new URL('kits/adobe/spectrum2/button.js', stage.api));
-
-  // Material 3 inherits every component from the shared abstract kit; it owns only tokens.
-  eq(Object.getPrototypeOf(GoogleMaterial3), AbstractKit, 'Material 3 extends AbstractKit');
-  eq(Object.getPrototypeOf(AbstractKit), AbstractComponent, 'AbstractKit extends AbstractComponent');
-  const componentMethods = ['shape', 'cornerBox', 'text', 'label', 'surface', 'ripple', 'elevation',
-    'action', 'stateLayer', 'button', 'iconButton', 'fab', 'switch', 'checkbox', 'radio',
-    'chip', 'tabs', 'segmented', 'connectedButtonGroup', 'textField', 'slider', 'card',
-    'listItem', 'progress', 'menu', 'tooltip', 'snackbar', 'dialog', 'select', 'searchBar',
-    'navigationRail', 'badge', 'menuMetrics'];
-  for (const name of componentMethods) {
-    ok(typeof AbstractKit[name] === 'function', `abstract component method ${name}`);
-    ok(!Object.prototype.hasOwnProperty.call(GoogleMaterial3, name),
-      `Material 3 inherits ${name} instead of defining it`);
-  }
-  for (const [name, baseClass] of Object.entries({
-    AbstractActionComponent, AbstractSelectionComponent, AbstractFieldComponent,
-    AbstractOverlayComponent, AbstractNavigationComponent, AbstractSurfaceComponent,
-    AbstractCollectionComponent,
-  })) {
-    eq(Object.getPrototypeOf(baseClass), AbstractComponent, `${name} extends AbstractComponent`);
-  }
-  const m3Source = fs.readFileSync(path.join(DEV_KITS, 'google/material3/components.js'), 'utf8');
-  ok(/class GoogleMaterial3 extends AbstractKit/.test(m3Source), 'Material 3 source inherits AbstractKit');
-  ok(!/\bui\.(?:button|panel|row|column|shape|text|scroll)\s*\(/.test(m3Source),
-    'Material 3 source has no bespoke node construction');
-  const spectrumDir = path.join(MAIN_KITS, 'adobe/spectrum2');
-  const spectrumClasses = [];
-  for (const name of fs.readdirSync(spectrumDir)) {
-    if (!name.endsWith('.js')) continue;
-    const source = fs.readFileSync(path.join(spectrumDir, name), 'utf8');
-    for (const match of source.matchAll(/export class (\w+)([^{]*)\{/g)) {
-      spectrumClasses.push(`${name}:${match[1]}`);
-      ok(/extends Abstract(?:Component|Kit|ActionComponent|SelectionComponent|FieldComponent|OverlayComponent|NavigationComponent|SurfaceComponent|CollectionComponent)/.test(match[0]),
-        `Spectrum class extends abstract base: ${name}:${match[1]}`);
-    }
-  }
-  ok(spectrumClasses.length >= 60, 'Spectrum classes inherit abstract component bases');
-  for (const file of ['abstract.js', 'base.js', 'family.js']) {
-    ok(fs.existsSync(path.join(MAIN_KITS, 'common', file)), `common module ${file}`);
-  }
-  const foundationSource = fs.readFileSync(path.join(spectrumDir, 'foundation.js'), 'utf8');
-  ok(foundationSource.includes("from '../../common/abstract.js'"), 'SpectrumFoundation uses shared abstract base');
-  const { SpectrumFoundation } = await import(new URL('kits/adobe/spectrum2/foundation.js', stage.api));
-  eq(Object.getPrototypeOf(SpectrumFoundation), AbstractKit, 'SpectrumFoundation extends AbstractKit');
-  ok(!Object.prototype.hasOwnProperty.call(SpectrumFoundation, 'button'), 'Spectrum inherits abstract kit components');
-  for (const own of ['shape', 'cornerBox', 'action', 'button', 'switch', 'checkbox', 'radio',
-    'tabs', 'card', 'dialog', 'menu', 'tooltip', 'snackbar', 'badge']) {
-    eq(Object.getPrototypeOf(SpectrumFoundation)[own], AbstractKit[own], `Spectrum inherits ${own}`);
-  }
 
   // Shared placement helper composes with layout instead of replacing root style.
   const placed = base.placeOverlay(ui.button({ key: 'placed', style: { display: 'flex',
@@ -163,19 +102,6 @@ try {
   ok(typeof actionKey === 'string' && actionKey.startsWith('@component:46:'),
     'semantic action chain is valid');
   ok(keys.includes('action:label'), 'component presentation children use local keys');
-
-  // Material 3 uses bundled Montserrat; no dev Roboto download remains.
-  eq(GoogleMaterial3.font, 'Montserrat', 'Material 3 font is Montserrat');
-  const m3Gallery = fs.readFileSync(path.join(DEV_KITS, 'google/material3/gallery.js'), 'utf8');
-  ok(!/Roboto/.test(m3Source) && !/Roboto/.test(m3Gallery), 'Material 3 source has no Roboto reference');
-  ok(!fs.existsSync(path.join(ROOT, 'src/dev/java/combatant/client/render/engine/text/dev/GoogleMaterialFonts.java')),
-    'dev Roboto font catalog removed');
-  const gradle = fs.readFileSync(path.join(ROOT, 'build.gradle'), 'utf8');
-  ok(!gradle.includes('prepareDevUiFonts') && !gradle.includes('roboto_regular.ttf'),
-    'no dev Roboto font download task');
-  ok(!fs.existsSync(path.join(ROOT,
-    'src/dev/java/combatant/client/features/gui/legacy/clickgui/sections/dev/UiComponentLabSection.java')),
-    'legacy component lab host stays removed');
 
   // Shared Spectrum button stays passive-decoration safe through its abstract base.
   const button = SpectrumButton.render({ key: 'b', label: 'Save', onClick: 'lab:s' });

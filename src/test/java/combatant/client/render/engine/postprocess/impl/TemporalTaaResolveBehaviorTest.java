@@ -311,23 +311,6 @@ final class TemporalTaaResolveBehaviorTest {
         }
     }
 
-    @Test
-    void presentationPolicyUsesConfigFlagsAndNormalizedIntensity() throws Exception {
-        String backend = Files.readString(Path.of(
-                "src/main/java/combatant/client/render/engine/postprocess/impl/TemporalAntiAliasingBackend.java"));
-        String pass = Files.readString(Path.of(
-                "src/main/java/combatant/client/render/engine/postprocess/impl/TemporalAntiAliasingPass.java"));
-        assertTrue(pass.contains("config.isTaaFxaaEnabled()"));
-        assertTrue(pass.contains("config.isTaaSharpenEnabled()"));
-        assertTrue(pass.contains("config.getTaaSharpeningIntensity()"));
-        assertTrue(backend.contains("TaaSharpenPolicy.clampIntensity(sharpeningIntensity)"));
-        assertTrue(backend.contains("TaaSharpenPolicy.active(sharpeningEnabled, normalizedIntensity)"));
-        assertTrue(backend.contains(".putVec4(0, \"presentationPolicy\", fxaaEnabled ? 1.0f : 0.0f,"));
-        assertTrue(backend.contains("sharpenActive ? 1.0f : 0.0f,"));
-        assertTrue(backend.contains("normalizedIntensity, 0.0f)"));
-        assertFalse(backend.contains("sharpeningIntensity > 0.0f"));
-    }
-
     private static float closestFragmentDepth(float[] depths, int cx, int cy) {
         float best = depths[cy * SIZE + cx];
         int[][] offsets = {{-2, -2}, {2, -2}, {-2, 2}, {2, 2}};

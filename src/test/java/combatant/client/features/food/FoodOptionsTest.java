@@ -11,6 +11,8 @@ import combatant.client.config.ConfigTestSupport;
 import combatant.client.config.SettingDef;
 import combatant.client.config.subsystem.FoodConfig;
 import combatant.client.config.values.ConfigValue;
+import combatant.client.runtime.ClientRuntime;
+import combatant.client.runtime.IsolatedClientRuntime;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -23,19 +25,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-final class FoodOptionsTest {
+final class FoodOptionsTest extends IsolatedClientRuntime {
     @TempDir
     Path directory;
 
     @Test
-    void onlyWorkingCoreFoodOptionsAreExposed() throws Exception {
+    void changingFoodOptionsUpdatesTooltipAndOverlayFlags() throws Exception {
         try (ConfigTestSupport ignored = ConfigTestSupport.useRoot(directory.resolve("combatant"))) {
             FoodConfig config = FoodConfig.get();
             List<SettingDef> defs = config.getSettingDefs();
-            assertEquals(List.of("enabled", "showSaturationHudOverlay", "showFoodValuesHudOverlay",
-                            "showFoodExhaustionHudUnderlay", "showFoodHealthHudOverlay",
-                            "showFoodValuesInTooltip"),
-                    defs.stream().map(SettingDef::id).toList());
             Map<String, Object> original = snapshot(defs);
             try {
                 assertTrue(defs.stream().allMatch(def -> def.value().isVisible()));
@@ -62,7 +60,9 @@ final class FoodOptionsTest {
             List<SettingDef> defs = config.getSettingDefs();
             Map<String, Object> original = snapshot(defs);
             try {
+                ClientRuntime.markActive("food options");
                 set(defs, "enabled", false);
+                assertFalse(FoodDisplay.isEnabled());
                 assertTrue(visible(defs, "enabled"));
                 for (String id : List.of("showSaturationHudOverlay", "showFoodValuesHudOverlay",
                         "showFoodExhaustionHudUnderlay", "showFoodHealthHudOverlay",
@@ -70,6 +70,7 @@ final class FoodOptionsTest {
                     assertFalse(visible(defs, id), "child visible while disabled: " + id);
                 }
                 set(defs, "enabled", true);
+                assertTrue(FoodDisplay.isEnabled());
                 assertTrue(defs.stream().allMatch(def -> def.value().isVisible()));
             } finally {
                 restore(defs, original);

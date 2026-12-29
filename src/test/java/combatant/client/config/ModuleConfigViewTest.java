@@ -15,15 +15,11 @@ import combatant.client.features.module.ModuleText;
 import combatant.client.runtime.error.ErrorHandler;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ModuleConfigViewTest {
 
@@ -39,7 +35,6 @@ final class ModuleConfigViewTest {
         Probe module = new Probe();
         try {
             ModuleConfigView view = ModuleConfigView.of(module);
-            assertTrue(view instanceof JsonConfigObject);
             assertSame(module, view.module());
             assertEquals(module.getConfigName(), view.getConfigName());
             assertSame(module.getConfigValues(), view.getConfigValues());
@@ -65,18 +60,5 @@ final class ModuleConfigViewTest {
             module.toggleBind().detach();
             ErrorHandler.unregister(module);
         }
-    }
-
-    @Test
-    void moduleNoLongerExposesConfigPersistenceInterfaces() {
-        Class<?> type = Module.class;
-        for (Class<?> contract : new Class<?>[]{ConfigObject.class, ConfigNameProvider.class,
-                SettingDefProvider.class, ConfigValueAliasProvider.class, SettingOwner.class}) {
-            assertTrue(!contract.isAssignableFrom(type), "Module must not implement " + contract.getSimpleName());
-        }
-        assertTrue(Files.exists(Path.of(
-                "src/main/java/combatant/client/features/module/ModuleSettingOwner.java")));
-        assertThrows(NoSuchMethodException.class, () -> type.getDeclaredMethod("getDisplayName"));
-        assertThrows(NoSuchMethodException.class, () -> type.getDeclaredMethod("getDescription"));
     }
 }

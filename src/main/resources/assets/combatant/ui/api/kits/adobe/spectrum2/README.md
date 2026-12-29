@@ -146,14 +146,14 @@ host supplies the component lab and action routing.
 ## Validation
 
 - `node tools/ui-script-compiler/kit-base.test.mjs` (shared base/family)
-- `node tools/ui-script-compiler/kit-source-audit.test.mjs` (legacy/class marker and source dependency audit)
+- `node tools/ui-script-compiler/kit-source-audit.test.mjs` (runtime dependencies and attribution)
 - `node tools/ui-script-compiler/kits-gallery-smoke.test.mjs` (all Spectrum and
   Material 3 catalog pages + overlay modes, strict/release)
 - Component regressions: `action-group`, `message`, `label-presentation`,
   `collection-view`, `collection-actions`, `tree-action-admission`,
   `tag-action-admission`, `navigation-expansion`, `navigation-route`,
   `anchored-select`, `spectrum-calendar`, `spectrum-*-admission`,
-  `config-assignments-authoring`, `config-directory-semantic`, `table-view`,
+  `gui-workspace`, `table-view`,
   `range-consumers`, `range-values`, `progress`, `color-values`, `avatar`,
   `menu` tests under `tools/ui-script-compiler/`.
 

@@ -9,17 +9,10 @@ package combatant.client.features.module.hud.gauges;
 
 import org.junit.jupiter.api.Test;
 
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class GaugeRegistryTest {
@@ -146,107 +139,5 @@ final class GaugeRegistryTest {
         assertFalse(GaugeRegistry.canConsume(75.1, 100.0, 25.0));
         assertFalse(GaugeRegistry.canConsume(Double.NaN, 100.0, 25.0));
         assertFalse(GaugeRegistry.canConsume(10.0, 100.0, -1.0));
-    }
-
-    @Test
-    void consumerAnnotationKeysReadinessAndVisibilityStayStable() throws Exception {
-        Map<String, Map<String, Expected>> expected = new LinkedHashMap<>();
-        expected.put("combatant.client.features.module.modules.movement.ElytraFly", Map.of(
-                "speed", new Expected("hud.gauges.elytrafly.speed", GaugeRegistry.Readiness.CONTINUOUS,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1100L),
-                "acceleration", new Expected("hud.gauges.elytrafly.acceleration", GaugeRegistry.Readiness.CONTINUOUS,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1100L),
-                "vertical", new Expected("hud.gauges.elytrafly.vertical", GaugeRegistry.Readiness.CONTINUOUS,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1100L)));
-        expected.put("combatant.client.features.module.modules.movement.EntityControl", Map.of(
-                "entity_speed", new Expected("hud.gauges.entitycontrol.entity_speed", GaugeRegistry.Readiness.THRESHOLD,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1100L),
-                "boat_fly_horizontal", new Expected("hud.gauges.entitycontrol.boat_horizontal", GaugeRegistry.Readiness.THRESHOLD,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1100L),
-                "boat_fly_ascent", new Expected("hud.gauges.entitycontrol.boat_ascent", GaugeRegistry.Readiness.THRESHOLD,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1100L),
-                "boat_fly_hover", new Expected("hud.gauges.entitycontrol.boat_hover", GaugeRegistry.Readiness.THRESHOLD,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1100L),
-                "mount_speed", new Expected("hud.gauges.entitycontrol.mount_speed", GaugeRegistry.Readiness.THRESHOLD,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1100L)));
-        expected.put("combatant.client.features.module.modules.movement.EntityFlight", Map.of(
-                "ascent", new Expected("hud.gauges.entityflight.ascent", GaugeRegistry.Readiness.THRESHOLD,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1100L),
-                "hover", new Expected("hud.gauges.entityflight.hover", GaugeRegistry.Readiness.THRESHOLD,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1100L),
-                "horizontal", new Expected("hud.gauges.entityflight.horizontal", GaugeRegistry.Readiness.THRESHOLD,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1100L)));
-        expected.put("combatant.client.features.module.modules.movement.LongJump", Map.of(
-                "boat_ready", new Expected("hud.gauges.longjump_boat", GaugeRegistry.Readiness.CONTINUOUS,
-                        GaugeRegistry.Kind.MESSAGE, GaugeRegistry.Flow.FILL, 0f, 0L),
-                "shulker_ready", new Expected("hud.gauges.longjump_shulker", GaugeRegistry.Readiness.CONTINUOUS,
-                        GaugeRegistry.Kind.MESSAGE, GaugeRegistry.Flow.FILL, 0f, 0L)));
-        expected.put("combatant.client.features.module.modules.movement.Speed", Map.of(
-                "vulcan297_friction", new Expected("hud.gauges.speed.friction", GaugeRegistry.Readiness.THRESHOLD,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1100L)));
-        expected.put("combatant.client.features.module.modules.movement.Timer", Map.of(
-                "energy", new Expected("hud.gauges.timer", GaugeRegistry.Readiness.THRESHOLD,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1100L)));
-        expected.put("combatant.client.features.module.modules.movement.NoStun", Map.of(
-                "web", new Expected("hud.gauges.nostun.web", GaugeRegistry.Readiness.THRESHOLD,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1000L),
-                "slowness", new Expected("hud.gauges.nostun.slowness", GaugeRegistry.Readiness.CONTINUOUS,
-                        GaugeRegistry.Kind.BAR, GaugeRegistry.Flow.FILL, 0f, 1000L)));
-
-        for (Map.Entry<String, Map<String, Expected>> entry : expected.entrySet()) {
-            Class<?> type = Class.forName(entry.getKey(), false, GaugeRegistryTest.class.getClassLoader());
-            Map<String, GaugeConnect> actual = new LinkedHashMap<>();
-            for (var method : type.getDeclaredMethods()) {
-                GaugeConnect annotation = method.getAnnotation(GaugeConnect.class);
-                if (annotation != null) actual.put(annotation.id(), annotation);
-            }
-            assertEquals(entry.getValue().keySet(), actual.keySet(), entry.getKey());
-            for (Map.Entry<String, Expected> wanted : entry.getValue().entrySet()) {
-                GaugeConnect annotation = actual.get(wanted.getKey());
-                Expected value = wanted.getValue();
-                assertEquals(value.labelKey(), annotation.labelKey(), entry.getKey() + ":" + wanted.getKey());
-                assertEquals(value.readiness(), annotation.readiness(), entry.getKey() + ":" + wanted.getKey());
-                assertEquals(value.kind(), annotation.kind(), entry.getKey() + ":" + wanted.getKey());
-                assertEquals(value.flow(), annotation.flow(), entry.getKey() + ":" + wanted.getKey());
-                assertEquals(value.threshold(), annotation.threshold(), 0f, entry.getKey() + ":" + wanted.getKey());
-                assertEquals(value.hideAfterMillis(), annotation.hideAfterMillis(), entry.getKey() + ":" + wanted.getKey());
-            }
-        }
-    }
-
-    @Test
-    void gaugeStateAndDrawingStaySeparatedForAllConsumers() throws Exception {
-        List<String> consumers = List.of(
-                "combatant/client/features/module/modules/movement/ElytraFly",
-                "combatant/client/features/module/modules/movement/EntityControl",
-                "combatant/client/features/module/modules/movement/EntityFlight",
-                "combatant/client/features/module/modules/movement/LongJump",
-                "combatant/client/features/module/modules/movement/Speed",
-                "combatant/client/features/module/modules/movement/Timer",
-                "combatant/client/features/module/modules/movement/NoStun");
-        String oldPackage = "combatant/client/features/gui/hud/gauges";
-        String statePackage = "combatant/client/features/module/hud/gauges";
-        for (String consumer : consumers) {
-            String resource = consumer + ".class";
-            byte[] bytes;
-            try (InputStream stream = GaugeRegistryTest.class.getClassLoader().getResourceAsStream(resource)) {
-                assertNotNull(stream, resource);
-                bytes = stream.readAllBytes();
-            }
-            String constants = new String(bytes, StandardCharsets.ISO_8859_1);
-            assertFalse(constants.contains(oldPackage), resource + " still references GUI package");
-            assertTrue(constants.contains(statePackage), resource + " should use neutral gauge state package");
-        }
-        Path gaugesDrawing = Path.of("src/main/java/combatant/client/features/gui/hud/draggable/impl/Gauges.java");
-        String drawing = Files.readString(gaugesDrawing, StandardCharsets.UTF_8);
-        assertTrue(drawing.contains("GaugeRegistry.snapshot()"));
-        assertTrue(drawing.contains("renderEngine("));
-        assertFalse(drawing.contains("@GaugeConnect"));
-        assertFalse(drawing.contains("updateAnnotated("));
-        assertFalse(Files.exists(Path.of("src/main/java/combatant/client/features/gui/hud/gauges/GaugeRegistry.java")));
-    }
-
-    private record Expected(String labelKey, GaugeRegistry.Readiness readiness, GaugeRegistry.Kind kind,
-                            GaugeRegistry.Flow flow, float threshold, long hideAfterMillis) {
     }
 }

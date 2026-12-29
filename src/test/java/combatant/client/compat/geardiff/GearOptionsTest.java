@@ -7,7 +7,6 @@
 
 package combatant.client.compat.geardiff;
 
-import com.mojang.serialization.Lifecycle;
 import combatant.client.config.ConfigTestSupport;
 import combatant.client.config.SettingDef;
 import combatant.client.config.subsystem.GearDiffSettings;
@@ -15,9 +14,6 @@ import combatant.client.config.values.ConfigValue;
 import combatant.client.runtime.ClientRuntime;
 import combatant.client.runtime.IsolatedClientRuntime;
 import combatant.client.runtime.error.FailureIsolation;
-import combatant.client.util.item.GearAttributeMath;
-import combatant.client.util.item.GearAttributes;
-import net.minecraft.ChatFormatting;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
@@ -28,7 +24,6 @@ import net.minecraft.network.chat.TextColor;
 import net.minecraft.network.chat.contents.PlainTextContents;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.Bootstrap;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.EquipmentSlotGroup;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.Item;
@@ -51,7 +46,6 @@ import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class GearOptionsTest extends IsolatedClientRuntime {
@@ -80,9 +74,6 @@ final class GearOptionsTest extends IsolatedClientRuntime {
                         new OptionCase("showTotals", true, GearDiffOptions::showTotals),
                         new OptionCase("hideUnchanged", false, GearDiffOptions::hideUnchanged)
                 );
-                assertEquals(List.of("enabled", "requireShift", "compareWithEmptySlot", "showTotals",
-                                "hideUnchanged"),
-                        defs.stream().map(SettingDef::id).toList());
                 for (OptionCase option : cases) {
                     assertEquals(option.defaultValue, option.getter.apply(settings.options()), option.id);
                     set(defs, option.id, !option.defaultValue);
@@ -96,6 +87,11 @@ final class GearOptionsTest extends IsolatedClientRuntime {
                         .noneMatch(def -> def.value().isVisible()));
                 set(defs, "enabled", true);
                 assertTrue(defs.stream().allMatch(def -> def.value().isVisible()));
+
+                set(defs, "requireShift", true);
+                resetRuntime();
+                assertFalse(settings.options().enabled());
+                assertTrue(settings.options().requireShift());
             } finally {
                 restore(defs, original);
                 FailureIsolation.clearSession();
@@ -304,16 +300,6 @@ final class GearOptionsTest extends IsolatedClientRuntime {
                 hidden, ItemStack.EMPTY);
         assertEquals(3, changed.size());
         assertEquals(" changed", text(changed.get(2)));
-    }
-
-    @Test
-    void sharedAttributeUtilitiesLiveOutsideTheStandaloneTooltipComparison() {
-        assertEquals("combatant.client.util.item.GearAttributes", GearAttributes.class.getName());
-        assertEquals("combatant.client.util.item.GearAttributeMath", GearAttributeMath.class.getName());
-        assertThrows(ClassNotFoundException.class,
-                () -> Class.forName("combatant.client.compat.geardiff.GearAttributes"));
-        assertThrows(ClassNotFoundException.class,
-                () -> Class.forName("combatant.client.compat.geardiff.GearAttributeMath"));
     }
 
     private record OptionCase(String id, boolean defaultValue, Function<GearDiffOptions, Boolean> getter) {

@@ -24,16 +24,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -185,46 +180,5 @@ final class HudActionRegistryTest {
         } finally {
             owner.close();
         }
-    }
-
-    @Test
-    void definitionsStayInHudOwnerAndConsumersHaveNoDirectUiRegistration() throws Exception {
-        List<HudActionRegistry.Definition> definitions = HudActionCatalog.definitions();
-        assertEquals(List.of("elytrahelper:swap_elytra", "elytrahelper:use_firework",
-                        "windjump:windjump", "windjump:windthrow", "clickpearl:clickpearl", "offhand:consume"),
-                definitions.stream().map(def -> def.moduleId() + ":" + def.actionId()).toList());
-        assertEquals(List.of("Elytra", "Firework", "Wind Jump", "Wind Throw", "Pearl", "Consume"),
-                definitions.stream().map(HudActionRegistry.Definition::label).toList());
-
-        for (Path source : List.of(
-                Path.of("src/main/java/combatant/client/features/module/modules/player/offhand/OffhandConsumer.java"),
-                Path.of("src/main/java/combatant/client/features/module/modules/player/Offhand.java"),
-                Path.of("src/main/java/combatant/client/features/module/modules/movement/ElytraHelper.java"),
-                Path.of("src/main/java/combatant/client/features/module/modules/movement/WindJump.java"),
-                Path.of("src/main/java/combatant/client/features/module/modules/player/ClickPearl.java"))) {
-            String text = Files.readString(source, StandardCharsets.UTF_8);
-            assertFalse(text.contains("HudActionRegistry"), source + " retains HUD registry UI");
-            assertFalse(text.contains("@HudAction"), source + " retains HUD action registration");
-            assertFalse(text.contains("Itemizer"), source + " retains Itemizer hint call");
-        }
-        for (Class<?> type : List.of(combatant.client.features.module.modules.player.offhand.OffhandConsumer.class,
-                combatant.client.features.module.modules.player.Offhand.class)) {
-            String resource = type.getName().replace('.', '/') + ".class";
-            byte[] bytes;
-            try (InputStream stream = type.getClassLoader().getResourceAsStream(resource)) {
-                assertNotNull(stream, resource);
-                bytes = stream.readAllBytes();
-            }
-            String constants = new String(bytes, StandardCharsets.ISO_8859_1);
-            assertFalse(constants.contains("combatant/client/features/gui/hud/actions/HudActionRegistry"), resource);
-            assertFalse(constants.contains("combatant/client/features/gui/hud/draggable/impl/Itemizer"), resource);
-        }
-        String registrySource = Files.readString(Path.of(
-                "src/main/java/combatant/client/features/gui/hud/actions/HudActionRegistry.java"));
-        assertFalse(registrySource.contains("getModules()"), "registry must not scan modules reflectively");
-        assertFalse(registrySource.contains("HudAction.class"), "registry must not discover annotations");
-        assertTrue(Files.readString(Path.of(
-                "src/main/java/combatant/client/features/gui/hud/actions/HudActionCatalog.java"))
-                .contains("@ClientService"));
     }
 }

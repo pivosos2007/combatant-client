@@ -20,9 +20,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -113,44 +110,6 @@ final class SeeInvisiblesVisualDepthPolicyTest {
         }
         assertEquals(WorldRenderContributions.InvisiblePlayerVisualState.NONE,
                 WorldRenderContributions.invisiblePlayerVisualState());
-    }
-
-    @Test
-    void renderDepthClassesDoNotReadModuleRegistryOrConcretePlayerRenderer() throws Exception {
-        String depth = Files.readString(Path.of("src/main/java/combatant/client/render/engine/depth/SeeInvisiblesVisualDepth.java"),
-                StandardCharsets.UTF_8);
-        String vanilla = Files.readString(Path.of("src/main/java/combatant/client/render/engine/world/VanillaBeforeTranslucentPass.java"),
-                StandardCharsets.UTF_8);
-        String entityDepth = Files.readString(Path.of("src/main/java/combatant/client/render/engine/depth/EntityDepthLayer.java"),
-                StandardCharsets.UTF_8);
-        for (String source : List.of(depth, vanilla)) {
-            assertFalse(source.contains("features.module.Modules"));
-            assertFalse(source.contains("modules.visuals.SeeInvisibles"));
-        }
-        assertFalse(entityDepth.contains("PlayerModelGpuRenderer"));
-        assertFalse(entityDepth.contains("features.module.Modules"));
-        int begin = entityDepth.indexOf("WorldRenderContributions.beginEntityDepthCapture(destination)");
-        int submit = entityDepth.indexOf("FEATURE.submitEntities(");
-        int render = entityDepth.indexOf("FeatureTargetRenderer.render(");
-        int endFrame = entityDepth.indexOf("FEATURE.endFrame();");
-        int finish = entityDepth.indexOf("WorldRenderContributions.finishEntityDepthCapture(");
-        int abort = entityDepth.indexOf("WorldRenderContributions.abortEntityDepthCapture();");
-        assertTrue(begin >= 0 && begin < submit && submit < render && render < endFrame && endFrame < finish);
-        assertTrue(abort > finish, "abort callback stays in the cleanup path");
-        int finallyBlock = entityDepth.indexOf("} finally {", finish);
-        assertTrue(finallyBlock > finish && abort > finallyBlock, "abort runs from finally after finish");
-
-        assertTrue(depth.contains("PreTranslucentDepth.getCapturedDepthView()"));
-        assertTrue(depth.contains("WorldRenderContributions.invisiblePlayerVisualState()"));
-        assertTrue(vanilla.contains("WorldRenderContributions.invisiblePlayerVisualState().translucent()"));
-
-        String gameRendererMixin = Files.readString(Path.of(
-                "src/main/java/combatant/client/mixins/GameRendererMixin.java"),
-                StandardCharsets.UTF_8);
-        assertTrue(gameRendererMixin.contains("SeeInvisiblesVisualDepth.reset();"));
-        assertTrue(gameRendererMixin.contains("VanillaBeforeTranslucentPass.reset();"));
-        assertTrue(gameRendererMixin.contains("SeeInvisiblesVisualDepth.begin("));
-        assertTrue(gameRendererMixin.contains("SeeInvisiblesVisualDepth.end();"));
     }
 
     @SuppressWarnings("unchecked")

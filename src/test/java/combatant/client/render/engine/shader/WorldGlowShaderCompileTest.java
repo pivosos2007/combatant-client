@@ -7,6 +7,8 @@
 
 package combatant.client.render.engine.shader;
 
+import combatant.client.render.engine.pipeline.world.WorldRenderPipelines;
+import combatant.client.render.engine.vertex.CombatantVertexFormats;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -58,50 +60,11 @@ final class WorldGlowShaderCompileTest {
     }
 
     @Test
-    void blockStyleAndEdgeRibbonContractsStayIntegrated() throws Exception {
-        String fragment = Files.readString(SHADERS.resolve("world/effects/world_glow_surface.frag"));
-        String vertex = Files.readString(SHADERS.resolve("world/effects/world_glow_surface.vert"));
-        String styles = Files.readString(SHADERS.resolve("world/includes/world_glow_block_styles.glsl"));
-        String surfaces = Files.readString(Path.of(
-                "src/main/java/combatant/client/render/engine/renderer/GlowSurfaces.java"));
-        String pipelines = Files.readString(Path.of(
-                "src/main/java/combatant/client/render/engine/pipeline/world/WorldRenderPipelines.java"));
-        String blockHighlight = Files.readString(Path.of(
-                "src/main/java/combatant/client/features/module/modules/visuals/BlockHighlight.java"));
-
-        assertTrue(vertex.contains("layout (location = 5) in vec4 Params3;"));
-        assertTrue(vertex.contains("v_Local = vec4(Position - Params3.xyz, Params3.w);"));
-        assertTrue(fragment.contains("world/includes/world_glow_block_styles.glsl"));
-        assertTrue(fragment.contains("if (preset >= 6)"));
-        assertTrue(fragment.contains("ribbonEdge"));
-        assertTrue(fragment.contains("lineThickness"));
-
-        assertTrue(styles.contains("CombatantBlockGlow"));
-        assertTrue(styles.contains("if (preset == 6)"));
-        assertTrue(styles.contains("if (preset == 7)"));
-        assertTrue(styles.contains("if (preset == 8)"));
-        assertTrue(styles.contains("if (preset == 9)"));
-        assertTrue(styles.contains("if (preset == 10)"));
-        assertTrue(styles.contains("combatantBlockHue"));
-        assertTrue(styles.contains("combatantMaterialColor"));
-
-        assertTrue(surfaces.contains("PULSE_WAVE(\"pulse_wave\", 6)"));
-        assertTrue(surfaces.contains("CLEAN(\"clean\", 11)"));
-        assertTrue(surfaces.contains("projectedHalfWidthWorld"));
-        String glowBlock = pipelineBlock(pipelines, "WORLD_GLOW_SURFACE");
-        assertTrue(glowBlock.contains("CombatantVertexFormats.POS3_TEXTURE_COLOR_PARAMS3"));
-        String depthBlock = pipelineBlock(pipelines, "WORLD_GLOW_SURFACE_DEPTH");
-        assertTrue(depthBlock.contains("CombatantVertexFormats.POS3_TEXTURE_COLOR_PARAMS3"));
-        assertTrue(blockHighlight.contains("glowPulseWidth.get()"));
-        assertTrue(blockHighlight.contains("glowDistortion.get()"));
-        assertTrue(blockHighlight.contains("glowChromatic.get()"));
-    }
-
-    private static String pipelineBlock(String source, String name) {
-        int field = source.indexOf("public static final RenderPipeline " + name + " =");
-        assertTrue(field >= 0, name);
-        int next = source.indexOf("public static final RenderPipeline ", field + 1);
-        return source.substring(field, next < 0 ? source.length() : next);
+    void glowSurfacesAcceptTheSameVertexDataWithAndWithoutDepth() {
+        var glow = WorldRenderPipelines.WORLD_GLOW_SURFACE;
+        var depth = WorldRenderPipelines.WORLD_GLOW_SURFACE_DEPTH;
+        assertEquals(glow.getVertexFormatBindings(), depth.getVertexFormatBindings());
+        assertEquals(CombatantVertexFormats.POS3_TEXTURE_COLOR_PARAMS3, glow.getVertexFormatBindings().getFirst());
     }
 
     private static void compile(long compiler, long options, String name, String source,

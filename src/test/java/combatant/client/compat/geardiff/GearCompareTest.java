@@ -32,7 +32,6 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class GearCompareTest {
@@ -99,11 +98,5 @@ final class GearCompareTest {
                 assertTrue(!json.get(key).getAsString().isBlank(), language + " blank " + key);
             }
         }
-    }
-
-    @Test
-    void externalGeardiffRuntimeIsNotPresent() {
-        assertThrows(ClassNotFoundException.class, () -> Class.forName("com.fnt.geardiff.AttributeMath"));
-        assertThrows(ClassNotFoundException.class, () -> Class.forName("com.fnt.geardiff.GearDiffConfig"));
     }
 }

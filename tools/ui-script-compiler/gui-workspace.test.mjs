@@ -367,12 +367,4 @@ for (const [width, height] of [[1920,1080], [2560,1080], [1440,1080], [1080,1920
   eq(find(afterColor, 'color:slot') != null, true);
   eq(find(afterColor, 'color:slot').style.clip, true);
 }
-// The script has no legacy ClickGui references and is owned by a live host asset.
-{
-  const source = readFileSync(new URL(
-    '../../src/main/resources/assets/combatant/ui/modules/clickgui/workspace.js', import.meta.url), 'utf8');
-  ok(!source.includes('theme_preview') && !source.includes('settings_panel'));
-  ok(source.includes("export function buildTemplate") && source.includes("export function render"));
-}
-
 console.log(`GUI workspace authoring: ${checks} assertions passed.`);

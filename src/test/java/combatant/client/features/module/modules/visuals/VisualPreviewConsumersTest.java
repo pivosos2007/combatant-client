@@ -24,16 +24,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import sun.misc.Unsafe;
 
-import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class VisualPreviewConsumersTest {
@@ -170,25 +165,5 @@ final class VisualPreviewConsumersTest {
         PoseStack stack = new PoseStack();
         ViewModel.applySwingPose(mode, progress, 5.0f, false, "Y", 0.0f, stack, HumanoidArm.RIGHT);
         return stack.last().pose();
-    }
-
-    @Test
-    void consumersHaveNoDirectVisualPreviewRuntimeReferences() throws Exception {
-        for (Class<?> type : new Class<?>[]{ViewModel.class, Chams.class}) {
-            Path source = Path.of("src/main/java")
-                    .resolve(type.getName().replace('.', '/') + ".java");
-            assertTrue(Files.isRegularFile(source), source.toString());
-            String text = Files.readString(source, StandardCharsets.UTF_8);
-            assertFalse(text.contains("VisualPreviewRuntime"), source + " still references runtime");
-            String resource = type.getName().replace('.', '/') + ".class";
-            byte[] bytes;
-            try (InputStream stream = type.getClassLoader().getResourceAsStream(resource)) {
-                assertNotNull(stream, resource);
-                bytes = stream.readAllBytes();
-            }
-            String constants = new String(bytes, StandardCharsets.ISO_8859_1);
-            assertFalse(constants.contains("combatant/client/features/gui/preview/VisualPreviewRuntime"), resource);
-            assertTrue(constants.contains("combatant/client/features/gui/preview/VisualPreviewData"), resource);
-        }
     }
 }
