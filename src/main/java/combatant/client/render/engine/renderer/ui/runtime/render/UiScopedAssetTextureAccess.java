@@ -122,7 +122,7 @@ public final class UiScopedAssetTextureAccess implements UiAssetTextureAccess {
         @Override public RenderResourceManager resources() { return resources; }
         @Override public GpuTextureView view() { return delegate.view(); }
         @Override public GpuSampler sampler() { return delegate.sampler(); }
-        @Override public RhiSamplerSpec nativeSampling() { return delegate.nativeSampling(); }
+        @Override public RhiSamplerSpec samplerSpec() { return delegate.samplerSpec(); }
         @Override public boolean isCurrent() {
             // Owner activation can publish a replacement. Check content after that callback.
             return !closed && resources.frameId() == frame

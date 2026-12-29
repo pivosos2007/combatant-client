@@ -35,7 +35,7 @@ const kits = [
   ],render:renderAdobeSpectrum2Gallery,overlay:renderAdobeSpectrum2Overlay},
   {id:'cult',label:'Cult UI',groups:[
     ['Actions', [['actions','Buttons & Cards'],['controls','Animated Controls']]],
-    ['Effects', [['effects','Effects & Motion']]], ['Forms', [['forms','Inputs & Fields']]],
+    ['Effects', [['effects','Effects & Motion']]], ['Forms', [['forms','Inputs & Fields'],['color-picker','Color Picker']]],
     ['Search', [['search','Search']]], ['Upload', [['dropzone','Dropzone']]],
     ['Selection', [['selection','Selection']]], ['Display', [['display','Badges & Progress']]],
     ['Overlays', [['overlays','Notifications & Toasts']]], ['Navigation', [['navigation','Tabs']]]

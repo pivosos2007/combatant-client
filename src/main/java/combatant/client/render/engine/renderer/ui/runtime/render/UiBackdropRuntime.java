@@ -79,6 +79,9 @@ final class UiBackdropRuntime {
                 ? props.number("glassThemeBlend", 0.0f) : 0.0f);
         UiLiquidGlassMaterial material = new UiLiquidGlassMaterial(
                 optics, frostedJitter, innerGlow, innerGlowSize, innerGlowColor);
+        if (props != null) {
+            material = material.withTintStrength(props.number("glassTintStrength", material.tintStrength()));
+        }
         if (props != null && (props.bool("glassIce", false)
                 || "ice".equalsIgnoreCase(props.string("glassMaterial", ""))
                 || "ice".equalsIgnoreCase(props.string("materialMode", "")))) {
@@ -133,6 +136,12 @@ final class UiBackdropRuntime {
                 : "auto";
         String modeName = configured == null ? "auto" : configured.trim().toLowerCase(Locale.ROOT);
         Runnable glassDraw = () -> renderer.backdrop().withLiquidGlassMaterial(resolvedMaterial, draw);
+        float blurScale = props == null ? 0f : props.number("glassBlurScale", 0f);
+        if (blurScale > 0) {
+            Runnable sourceDraw = glassDraw;
+            glassDraw = () -> renderer.backdrop().withLiquidGlassBlurProfile(
+                    UiBlurQuality.LIQUID_GLASS, blurScale, sourceDraw);
+        }
         if (props != null && props.bool("glassStacked", false)) {
             // Ordered CURRENT_TARGET snapshot: lower UI/glass layers are refracted, no feedback.
             Runnable sourceDraw = glassDraw;

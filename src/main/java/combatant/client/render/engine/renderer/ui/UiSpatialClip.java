@@ -30,7 +30,7 @@ record UiSpatialClip(UiClipSnapshot shape, @Nullable GlobalScissorState.Snapshot
         if (!UiPassCompiler.matchesScissor(ScissorFunction.currentSnapshot(), scissor)
                 || (scissor == null && GlobalScissorState.logicalSnapshot() != null))
             throw new IllegalStateException("Spatial composition requires an applied parent scissor");
-        var viewport = shape.active() || scissor != null ? UiNativeClip.compatibleViewport() : null;
+        var viewport = shape.active() || scissor != null ? UiDrawTransport.compatibleViewport() : null;
         if ((shape.active() || scissor != null) && (viewport == null
                 || !Float.isFinite(viewport.width()) || !Float.isFinite(viewport.height())
                 || viewport.width() <= 0f || viewport.height() <= 0f))
@@ -77,7 +77,7 @@ record UiSpatialClip(UiClipSnapshot shape, @Nullable GlobalScissorState.Snapshot
         requireViewport(current);
         if (!active()) throw new IllegalStateException("No final clip");
         if (!intersects(scissor, mask.getWidth(0), mask.getHeight(0))) return;
-        if (!UiNativeClip.compatibleTarget(mask, current, null))
+        if (!UiDrawTransport.compatibleTarget(mask, current, null))
             throw new IllegalArgumentException("Incompatible final clip attachment");
         var pipeline = shape.active() ? UiGeometryPipelines.UI_COLORED_ANALYTIC_CLIP : UiGeometryPipelines.UI_COLORED;
         try (var mesh = new MeshBuilder(pipeline)) {

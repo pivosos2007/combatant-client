@@ -283,6 +283,36 @@ public interface TextRenderer {
         }
     }
 
+    /** Horizontal alpha fade composed with a per-glyph color gradient, clipped to the viewport. */
+    default double renderHorizontalFadeGradientClipped(String text, double x, double y,
+                                                       Font.GlyphQuadGradient gradient,
+                                                       double clipLeft, double clipRight,
+                                                       double fadeLeft, double fadeRight,
+                                                       boolean shadow) {
+        if (text == null || text.isEmpty() || gradient == null) return x;
+        Font.GlyphQuadGradient faded = (index, cp, x0, y0, x1, y1, out) -> {
+            gradient.colors(index, cp, x0, y0, x1, y1, out);
+            double leftAlpha = fadeAlphaAt(x0, clipLeft, clipRight, fadeLeft, fadeRight);
+            double rightAlpha = fadeAlphaAt(x1, clipLeft, clipRight, fadeLeft, fadeRight);
+            out[0] = scaleArgbAlpha(out[0], leftAlpha);
+            out[1] = scaleArgbAlpha(out[1], leftAlpha);
+            out[2] = scaleArgbAlpha(out[2], rightAlpha);
+            out[3] = scaleArgbAlpha(out[3], rightAlpha);
+        };
+        boolean wasBuilding = isBuilding();
+        if (!wasBuilding) begin();
+        boolean clipped = false;
+        try {
+            double clipWidth = Math.max(0.0, clipRight - clipLeft);
+            double clipHeight = Math.max(0.0, getHeight(shadow));
+            clipped = ScissorFunction.pushRaw((float) clipLeft, (float) y, (float) clipWidth, (float) clipHeight);
+            return renderQuadGradient(text, x, y, faded, shadow);
+        } finally {
+            if (clipped) ScissorFunction.pop();
+            if (!wasBuilding) end();
+        }
+    }
+
     default double renderInlineSvg(UiDrawContext context,
                                    String text,
                                    double x,

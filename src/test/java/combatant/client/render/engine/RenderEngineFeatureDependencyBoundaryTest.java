@@ -90,22 +90,17 @@ final class RenderEngineFeatureDependencyBoundaryTest {
     @Test
     void featureAdaptersOwnTheirConcreteDependencies() throws Exception {
         Path sourceRoot = Path.of("src/main/java/combatant/client");
-        Path clickGui = sourceRoot.resolve("features/gui/clickgui/prewarm/ClickGuiRenderPrewarmAdapter.java");
         Path hud = sourceRoot.resolve("features/gui/hud/prewarm/HudRenderPrewarmAdapter.java");
         Path module = sourceRoot.resolve("features/module/ModuleRenderPrewarmAdapter.java");
         Path xaero = sourceRoot.resolve("compat/xaero/XaeroWaypointHudAdapter.java");
         Path playerLocation = sourceRoot.resolve("render/map/PlayerLocationHudAdapter.java");
 
-        assertAdapter(clickGui, List.of("ClickGuiRenderer", "ClickGuiSectionManager",
-                "PickerCatalogFactory", "PickerMode", "ModulesMenuCategory", "MenuScreen"));
         assertAdapter(hud, List.of("HudScriptLayouts", "StaticHudElementRegistry",
                 "DraggableHudElementRegistry", "SwapTooltip"));
         assertAdapter(module, List.of("ModuleStateEvents"));
         assertAdapter(xaero, List.of("XaeroWaypointHudOverlay", "FabricLoader"));
         assertAdapter(playerLocation, List.of("PlayerLocationHudOverlay"));
 
-        assertTrue(ClientServiceProvider.class.isAssignableFrom(
-                Class.forName("combatant.client.features.gui.clickgui.prewarm.ClickGuiRenderPrewarmAdapter")));
         assertTrue(ClientServiceProvider.class.isAssignableFrom(
                 Class.forName("combatant.client.features.gui.hud.prewarm.HudRenderPrewarmAdapter")));
         assertTrue(ClientServiceProvider.class.isAssignableFrom(

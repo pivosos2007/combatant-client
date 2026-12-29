@@ -53,6 +53,24 @@ public record UiCoverageFilter(float radius, float spread) {
                 checked(spread * sx, MAX_PHYSICAL_SPREAD), checked(spread * sy, MAX_PHYSICAL_SPREAD));
     }
 
+    /** Writes the four resolved support components directly into caller-owned storage. */
+    public static void resolveSupport(float radius, float spread,
+                                      int width, int height,
+                                      float logicalWidth, float logicalHeight,
+                                      float[] out, int offset) {
+        if (!Float.isFinite(radius) || radius < 0f || !Float.isFinite(spread))
+            throw new IllegalArgumentException("Invalid coverage filter radius or spread");
+        if (width <= 0 || height <= 0 || !Float.isFinite(logicalWidth) || !Float.isFinite(logicalHeight)
+                || logicalWidth <= 0f || logicalHeight <= 0f)
+            throw new IllegalArgumentException("Invalid coverage filter extent");
+        double sx = width / (double) logicalWidth;
+        double sy = height / (double) logicalHeight;
+        out[offset] = checked(radius * sx, MAX_PHYSICAL_RADIUS);
+        out[offset + 1] = checked(radius * sy, MAX_PHYSICAL_RADIUS);
+        out[offset + 2] = checked(spread * sx, MAX_PHYSICAL_SPREAD);
+        out[offset + 3] = checked(spread * sy, MAX_PHYSICAL_SPREAD);
+    }
+
     private static float checked(double support, int limit) {
         if (!Double.isFinite(support) || Math.abs(support) > limit)
             throw new IllegalArgumentException("Coverage filter support " + support + " exceeds " + limit + " physical pixels");

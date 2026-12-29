@@ -97,6 +97,46 @@ final class BlockEntityRenderStateCacheTest {
     }
 
     @Test
+    void recyclesEvictedAndStaleEntriesWithoutGrowingPoolBeyondCapacity() {
+        var cache = new BlockEntityRenderStateCache<String>(2);
+        var first = new Object();
+        var second = new Object();
+        var third = new Object();
+        var level = new Object();
+        var otherLevel = new Object();
+        var blockState = new Object();
+        var renderer = new Object();
+
+        cache.put(first, level, blockState, renderer, "first");
+        cache.put(second, level, blockState, renderer, "second");
+        assertEquals(0, cache.pooledEntries());
+
+        assertNull(cache.get(first, otherLevel, blockState, renderer));
+        assertEquals(1, cache.pooledEntries());
+        assertEquals(1, cache.size());
+
+        cache.put(third, level, blockState, renderer, "third");
+        assertEquals(0, cache.pooledEntries());
+        assertEquals(2, cache.size());
+
+        cache.put(first, level, blockState, renderer, "first-again");
+        assertEquals(0, cache.pooledEntries());
+        assertEquals(2, cache.size());
+        assertNull(cache.get(second, level, blockState, renderer));
+        assertEquals(2, cache.size());
+
+        assertNull(cache.get(third, level, otherLevel, renderer));
+        assertEquals(1, cache.pooledEntries());
+        cache.clear();
+        assertEquals(1, cache.pooledEntries());
+        assertEquals(0, cache.size());
+
+        cache.put(first, level, blockState, renderer, "reused");
+        assertEquals(0, cache.pooledEntries());
+        assertEquals("reused", cache.get(first, level, blockState, renderer));
+    }
+
+    @Test
     void ignoresInvalidInputsAndNeverCachesNullState() {
         var cache = new BlockEntityRenderStateCache<String>();
         var entity = new Object();

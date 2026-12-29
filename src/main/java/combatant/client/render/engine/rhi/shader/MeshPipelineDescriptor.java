@@ -33,7 +33,7 @@ public record MeshPipelineDescriptor(String label, Identifier vertexShader, Iden
                                      VertexLayoutSpec vertexLayout, ShaderResourceLayout resources,
                                      AdvancedBlendMode blendMode, AdvancedDepthMode depthMode,
                                      AdvancedCullMode cullMode, List<GpuFormat> colorFormats,
-                                     @Nullable GpuFormat depthFormat) implements NativeGraphicsDescriptor {
+                                     @Nullable GpuFormat depthFormat) implements GraphicsPipelineDescriptor {
     /**
      * Snapshots color formats and normalizes optional state. Does not check format aspects
      * or shader compatibility.
@@ -42,7 +42,7 @@ public record MeshPipelineDescriptor(String label, Identifier vertexShader, Iden
      *         color formats are absent or contain null, or depth is enabled without a depth format
      */
     public MeshPipelineDescriptor {
-        if (vertexShader == null || fragmentShader == null || vertexLayout == null || vertexLayout.nativeFormat() == null)
+        if (vertexShader == null || fragmentShader == null || vertexLayout == null || vertexLayout.vertexFormat() == null)
             throw new IllegalArgumentException("Native mesh pipeline requires vertex/fragment and vertex layout");
         if (colorFormats == null || colorFormats.isEmpty() || colorFormats.stream().anyMatch(java.util.Objects::isNull))
             throw new IllegalArgumentException("Native mesh pipeline requires color formats");

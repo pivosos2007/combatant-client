@@ -10,7 +10,6 @@ package combatant.client.mixins;
 import combatant.client.features.gui.chat.BetterChatRenderer;
 import combatant.client.features.gui.chat.BetterChatSearch;
 import combatant.client.features.gui.chat.BetterChatStoreManager;
-import combatant.client.features.gui.clickgui.*;
 import combatant.client.features.gui.hud.draggable.impl.BetterChat;
 import combatant.client.features.gui.preview.VisualPreviewScreen;
 import combatant.client.features.module.ModuleManager;
@@ -44,17 +43,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(KeyboardHandler.class)
 public class KeyboardMixin {
 
-
-    @Unique
-    private static void releaseMovementKeys(Options options) {
-        options.keyUp.setDown(false);
-        options.keyDown.setDown(false);
-        options.keyLeft.setDown(false);
-        options.keyRight.setDown(false);
-        options.keyJump.setDown(false);
-        options.keyShift.setDown(false);
-        options.keySprint.setDown(false);
-    }
 
     @Inject(method = "charTyped", at = @At("HEAD"), cancellable = true)
     private void combatant$onChar(long window, CharacterEvent input, CallbackInfo ci) {
@@ -150,18 +138,6 @@ public class KeyboardMixin {
             return;
         }
 
-        if (RuntimeGate.canRunClientLogic()
-                && ModuleManager.isEnabled("clickgui")
-                && (ClientScreen.current() instanceof ClickGuiScreen
-                || ClientScreen.current() instanceof ClickGuiPickerScreen
-                || ClientScreen.current() instanceof ClickGuiEditorScreen)
-        ) {
-            if (ClickGuiRenderer.isBlockingModuleKeybinds()) {
-                releaseMovementKeys(mc.options);
-            } else {
-                MinecraftInputAdapter.forwardMovementKey(mc.options, input, event.action() != InputAction.RELEASE);
-            }
-        }
         if (RuntimeGate.canRunHud()
                 && ClientScreen.current() instanceof ChatScreen
                 && BetterChat.isActive()

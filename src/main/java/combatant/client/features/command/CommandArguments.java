@@ -7,6 +7,8 @@
 
 package combatant.client.features.command;
 
+import combatant.client.features.module.ModuleText;
+
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -144,7 +146,7 @@ public final class CommandArguments {
     }
 
     private static boolean matchesModule(Module module, String query) {
-        if (module.name().equalsIgnoreCase(query) || module.getDisplayName().equalsIgnoreCase(query)) return true;
+        if (module.name().equalsIgnoreCase(query) || ModuleText.displayName(module).equalsIgnoreCase(query)) return true;
         for (String alias : module.getAliases()) {
             if (alias.equalsIgnoreCase(query)) return true;
         }

@@ -55,7 +55,7 @@ public final class UiClimateField {
     }
 
     public static void prewarm(CombatantRhi rhi) {
-        if (rhi == null || !rhi.capabilities().nativeComputeSubmission()
+        if (rhi == null || !rhi.capabilities().computeSubmission()
                 || !rhi.capabilities().imageLoadStore()) return;
         if (INSTANCE.owner != rhi) {
             INSTANCE.closeResources();
@@ -82,7 +82,7 @@ public final class UiClimateField {
             closeResources();
             owner = rhi;
         }
-        if (rhi == null || !rhi.capabilities().nativeComputeSubmission() || !rhi.capabilities().imageLoadStore()) {
+        if (rhi == null || !rhi.capabilities().computeSubmission() || !rhi.capabilities().imageLoadStore()) {
             throw new IllegalStateException("Climate GPU layer requires native compute and storage images");
         }
         int desiredW = Math.max(1, Math.round(fbWidth * 0.5f));

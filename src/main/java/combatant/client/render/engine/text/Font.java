@@ -271,7 +271,7 @@ public class Font implements GlyphFont {
             if (closed || !atlasPage.isLive()) return null;
             if (!RenderSystem.isOnRenderThread()) {
                 for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
-                    if (!glyphIds.containsKey(run.glyphId(glyphIndex))) return null;
+                    if (!glyphIds.containsKey(run.rawGlyphId(glyphIndex))) return null;
                 }
                 accepted = true;
                 return run;
@@ -279,7 +279,7 @@ public class Font implements GlyphFont {
             int previousGlyphs = glyphIds.size();
             boolean complete = true;
             for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
-                int id = run.glyphId(glyphIndex);
+                int id = run.rawGlyphId(glyphIndex);
                 if (id <= 0 || unpackableGlyphIds.contains(id)) {
                     complete = false;
                     continue;
@@ -401,7 +401,7 @@ public class Font implements GlyphFont {
         if (string == null || length <= 0) return 0.0;
         int end = RuntimeTextLayout.safeUtf16End(string, length);
         if (end == 0) return 0.0;
-        try (OpenTypeShaper.ShapedRun run = shaped(string.substring(0, end))) {
+        try (OpenTypeShaper.ShapedRun run = shaped(end == string.length() ? string : string.substring(0, end))) {
             if (run != null) return run.advance() * shapedEmScale;
         }
         return unshapedWidth(string, end, null);
@@ -629,12 +629,13 @@ public class Font implements GlyphFont {
                               GlyphConsumer consumer) {
         double factor = shapedEmScale * scale;
         double baseline = y + ascent * this.scale * scale;
-        for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
-            CharData c = glyphIds.get(run.glyphId(glyphIndex));
+        int count = run.glyphCount();
+        for (int glyphIndex = 0; glyphIndex < count; glyphIndex++) {
+            CharData c = glyphIds.get(run.rawGlyphId(glyphIndex));
             if (c == null || !c.visible) continue;
-            double gx = x + run.x(glyphIndex) * factor;
-            double gy = baseline + run.y(glyphIndex) * factor;
-            consumer.accept(run.codePointIndex(glyphIndex), run.codePoint(glyphIndex), gx + c.x0 * scale, gy + c.y0 * scale,
+            double gx = x + run.rawX(glyphIndex) * factor;
+            double gy = baseline + run.rawY(glyphIndex) * factor;
+            consumer.accept(run.rawCodePointIndex(glyphIndex), run.rawCodePoint(glyphIndex), gx + c.x0 * scale, gy + c.y0 * scale,
                     gx + c.x1 * scale, gy + c.y1 * scale,
                     c.u0, c.v0, c.u1, c.v1);
         }
@@ -644,26 +645,27 @@ public class Font implements GlyphFont {
     private double renderShaped(MeshBuilder mesh, OpenTypeShaper.ShapedRun run,
                                 double x, double y, RenderColor color, double scale,
                                 GlyphGradient gradient, GlyphQuadGradient quadGradient) {
-        mesh.ensureCapacity(run.glyphCount() * 4, run.glyphCount() * 6);
+        int count = run.glyphCount();
+        mesh.ensureCapacity(count * 4, count * 6);
         double factor = shapedEmScale * scale;
         double baseline = y + ascent * this.scale * scale;
         int[] pair = gradient == null ? null : new int[2];
         int[] quad = quadGradient == null ? null : new int[4];
-        for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
-            CharData c = glyphIds.get(run.glyphId(glyphIndex));
+        for (int glyphIndex = 0; glyphIndex < count; glyphIndex++) {
+            CharData c = glyphIds.get(run.rawGlyphId(glyphIndex));
             if (c != null && c.visible) {
-                double gx = x + run.x(glyphIndex) * factor;
-                double gy = baseline + run.y(glyphIndex) * factor;
+                double gx = x + run.rawX(glyphIndex) * factor;
+                double gy = baseline + run.rawY(glyphIndex) * factor;
                 double x0 = gx + c.x0 * scale;
                 double x1 = gx + c.x1 * scale;
                 double y0 = gy + c.y0 * scale;
                 double y1 = gy + c.y1 * scale;
                 int tl, bl, br, tr;
                 if (quad != null) {
-                    quadGradient.colors(run.codePointIndex(glyphIndex), run.codePoint(glyphIndex), x0, y0, x1, y1, quad);
+                    quadGradient.colors(run.rawCodePointIndex(glyphIndex), run.rawCodePoint(glyphIndex), x0, y0, x1, y1, quad);
                     tl = quad[0]; bl = quad[1]; br = quad[2]; tr = quad[3];
                 } else if (pair != null) {
-                    gradient.colors(run.codePointIndex(glyphIndex), run.codePoint(glyphIndex), gx, pair);
+                    gradient.colors(run.rawCodePointIndex(glyphIndex), run.rawCodePoint(glyphIndex), gx, pair);
                     tl = bl = pair[0]; br = tr = pair[1];
                 } else {
                     tl = bl = br = tr = color.argb();

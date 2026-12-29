@@ -14,15 +14,15 @@ import java.util.Set;
 
 /** Frame-scoped UI cost counters used for reproducible menu, Modules and replay comparisons. */
 public final class UiFrameCostStats {
-    public record Snapshot(long frameId, int recordedCommands, int nativeClipCommands,
-                           int tableUploads, int distinctNativeClipDescriptors,
+    public record Snapshot(long frameId, int recordedCommands, int transportCommands,
+                           int tableUploads, int distinctTransportDescriptors,
                            int nonemptyFlushes, int emptyClipSkips) {}
 
     private long frameId;
     private int recordedCommands;
-    private int nativeClipCommands;
+    private int transportCommands;
     private int tableUploads;
-    private final Set<MeshPipelineDescriptor> nativeClipDescriptors = new HashSet<>();
+    private final Set<MeshPipelineDescriptor> transportDescriptors = new HashSet<>();
     private int nonemptyFlushes;
     private int emptyClipSkips;
 
@@ -30,9 +30,9 @@ public final class UiFrameCostStats {
         if (frameId == nextFrameId) return;
         frameId = nextFrameId;
         recordedCommands = 0;
-        nativeClipCommands = 0;
+        transportCommands = 0;
         tableUploads = 0;
-        nativeClipDescriptors.clear();
+        transportDescriptors.clear();
         nonemptyFlushes = 0;
         emptyClipSkips = 0;
     }
@@ -41,16 +41,16 @@ public final class UiFrameCostStats {
         recordedCommands++;
     }
 
-    public void recordNativeClipCommand(int count) {
-        if (count > 0) nativeClipCommands += count;
+    public void recordTransportCommand(int count) {
+        if (count > 0) transportCommands += count;
     }
 
     public void recordTableUpload() {
         tableUploads++;
     }
 
-    public void recordNativeClipDescriptor(MeshPipelineDescriptor descriptor) {
-        if (descriptor != null) nativeClipDescriptors.add(descriptor);
+    public void recordTransportDescriptor(MeshPipelineDescriptor descriptor) {
+        if (descriptor != null) transportDescriptors.add(descriptor);
     }
 
     public void recordNonemptyFlush() {
@@ -62,7 +62,7 @@ public final class UiFrameCostStats {
     }
 
     public Snapshot snapshot() {
-        return new Snapshot(frameId, recordedCommands, nativeClipCommands, tableUploads,
-                nativeClipDescriptors.size(), nonemptyFlushes, emptyClipSkips);
+        return new Snapshot(frameId, recordedCommands, transportCommands, tableUploads,
+                transportDescriptors.size(), nonemptyFlushes, emptyClipSkips);
     }
 }

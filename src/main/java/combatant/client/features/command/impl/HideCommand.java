@@ -7,6 +7,8 @@
 
 package combatant.client.features.command.impl;
 
+import combatant.client.features.module.ModuleText;
+
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import combatant.client.features.command.ClientCommand;
@@ -44,6 +46,6 @@ public final class HideCommand implements ClientCommand {
         ToggleState state = ctx.argument("state", ToggleState.class);
         boolean hidden = (state == null ? ToggleState.TOGGLE : state).apply(!module.isShownInModuleList());
         module.setShownInModuleList(!hidden);
-        CommandOutput.success(module.getDisplayName() + (hidden ? " hidden from ModuleList" : " shown in ModuleList"));
+        CommandOutput.success(ModuleText.displayName(module) + (hidden ? " hidden from ModuleList" : " shown in ModuleList"));
     }
 }

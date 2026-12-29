@@ -48,7 +48,10 @@ public record ShaderResourceLayout(List<ShaderResourceSlot> slots) {
      * @return the matching declaration, or null if absent
      */
     public ShaderResourceSlot slot(int binding) {
-        for (ShaderResourceSlot slot : slots) if (slot.binding() == binding) return slot;
+        for (int i = 0, size = slots.size(); i < size; i++) {
+            ShaderResourceSlot slot = slots.get(i);
+            if (slot.binding() == binding) return slot;
+        }
         return null;
     }
 
@@ -60,7 +63,9 @@ public record ShaderResourceLayout(List<ShaderResourceSlot> slots) {
      */
     public int count(ShaderResourceKind kind) {
         int count = 0;
-        for (ShaderResourceSlot slot : slots) if (slot.kind() == kind) count++;
+        for (int i = 0, size = slots.size(); i < size; i++) {
+            if (slots.get(i).kind() == kind) count++;
+        }
         return count;
     }
 
@@ -93,74 +98,77 @@ public record ShaderResourceLayout(List<ShaderResourceSlot> slots) {
                                  List<StorageImageBinding> images,
                                  List<StorageVolumeBinding> volumes,
                                  List<SampledVolumeBinding> sampledVolumes,
-                                 List<NativeUniformBinding> uniforms) {
-        IntOpenHashSet seen = uniqueBindings(buffers, sampled, images, volumes, sampledVolumes, uniforms);
-        for (NativeUniformBinding binding : uniforms) {
-            ShaderResourceSlot slot = slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.UNIFORM_BUFFER)
-                throw new IllegalArgumentException("No UNIFORM_BUFFER slot declared at binding " + binding.binding());
-        }
-        for (StorageBinding binding : buffers) {
-            ShaderResourceSlot slot = slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.STORAGE_BUFFER) {
-                throw new IllegalArgumentException("No STORAGE_BUFFER slot declared at binding " + binding.binding());
+                                 List<PipelineUniformBinding> uniforms) {
+        IntOpenHashSet seen = seenBindings.get();
+        seen.clear();
+        for (int i = 0, n = uniforms.size(); i < n; i++) requireUniqueBinding(seen, uniforms.get(i).binding());
+        for (int i = 0, n = buffers.size(); i < n; i++) requireUniqueBinding(seen, buffers.get(i).binding());
+        for (int i = 0, n = sampled.size(); i < n; i++) requireUniqueBinding(seen, sampled.get(i).binding());
+        for (int i = 0, n = images.size(); i < n; i++) requireUniqueBinding(seen, images.get(i).binding());
+        for (int i = 0, n = volumes.size(); i < n; i++) requireUniqueBinding(seen, volumes.get(i).binding());
+        for (int i = 0, n = sampledVolumes.size(); i < n; i++) requireUniqueBinding(seen, sampledVolumes.get(i).binding());
+        try {
+            for (int i = 0, n = uniforms.size(); i < n; i++) {
+                PipelineUniformBinding binding = uniforms.get(i);
+                ShaderResourceSlot slot = slot(binding.binding());
+                if (slot == null || slot.kind() != ShaderResourceKind.UNIFORM_BUFFER)
+                    throw new IllegalArgumentException("No UNIFORM_BUFFER slot declared at binding " + binding.binding());
             }
-            validateAccess(slot, binding.access(), binding.binding());
-        }
-        for (SampledTextureBinding binding : sampled) {
-            ShaderResourceSlot slot = slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.SAMPLED_TEXTURE) {
-                throw new IllegalArgumentException("No SAMPLED_TEXTURE slot declared at binding " + binding.binding());
+            for (int i = 0, n = buffers.size(); i < n; i++) {
+                StorageBinding binding = buffers.get(i);
+                ShaderResourceSlot slot = slot(binding.binding());
+                if (slot == null || slot.kind() != ShaderResourceKind.STORAGE_BUFFER) {
+                    throw new IllegalArgumentException("No STORAGE_BUFFER slot declared at binding " + binding.binding());
+                }
+                validateAccess(slot, binding.access(), binding.binding());
             }
-        }
-        for (SampledVolumeBinding binding : sampledVolumes) {
-            ShaderResourceSlot slot = slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.SAMPLED_VOLUME) {
-                throw new IllegalArgumentException("No SAMPLED_VOLUME slot declared at binding " + binding.binding());
+            for (int i = 0, n = sampled.size(); i < n; i++) {
+                SampledTextureBinding binding = sampled.get(i);
+                ShaderResourceSlot slot = slot(binding.binding());
+                if (slot == null || slot.kind() != ShaderResourceKind.SAMPLED_TEXTURE) {
+                    throw new IllegalArgumentException("No SAMPLED_TEXTURE slot declared at binding " + binding.binding());
+                }
             }
-            binding.view().requireValid();
-            validateExpectedFormat(slot, binding.view().volume().descriptor().format(), binding.binding());
-        }
-        for (StorageImageBinding binding : images) {
-            ShaderResourceSlot slot = slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.STORAGE_IMAGE) {
-                throw new IllegalArgumentException("No STORAGE_IMAGE slot declared at binding " + binding.binding());
+            for (int i = 0, n = sampledVolumes.size(); i < n; i++) {
+                SampledVolumeBinding binding = sampledVolumes.get(i);
+                ShaderResourceSlot slot = slot(binding.binding());
+                if (slot == null || slot.kind() != ShaderResourceKind.SAMPLED_VOLUME) {
+                    throw new IllegalArgumentException("No SAMPLED_VOLUME slot declared at binding " + binding.binding());
+                }
+                binding.view().requireValid();
+                validateExpectedFormat(slot, binding.view().volume().descriptor().format(), binding.binding());
             }
-            validateAccess(slot, binding.access(), binding.binding());
-            validateExpectedFormat(slot, binding.image().descriptor().format(), binding.binding());
-        }
-        for (StorageVolumeBinding binding : volumes) {
-            ShaderResourceSlot slot = slot(binding.binding());
-            if (slot == null || slot.kind() != ShaderResourceKind.STORAGE_VOLUME) {
-                throw new IllegalArgumentException("No STORAGE_VOLUME slot declared at binding " + binding.binding());
+            for (int i = 0, n = images.size(); i < n; i++) {
+                StorageImageBinding binding = images.get(i);
+                ShaderResourceSlot slot = slot(binding.binding());
+                if (slot == null || slot.kind() != ShaderResourceKind.STORAGE_IMAGE) {
+                    throw new IllegalArgumentException("No STORAGE_IMAGE slot declared at binding " + binding.binding());
+                }
+                validateAccess(slot, binding.access(), binding.binding());
+                validateExpectedFormat(slot, binding.image().descriptor().format(), binding.binding());
             }
-            validateAccess(slot, binding.access(), binding.binding());
-            validateExpectedFormat(slot, binding.volume().descriptor().format(), binding.binding());
-        }
-        // A supplied binding already passed its kind check, so membership alone is sufficient.
-        for (ShaderResourceSlot slot : slots) {
-            if (!seen.contains(slot.binding())) {
-                throw new IllegalArgumentException("Missing " + slot.kind() + " binding " + slot.binding());
+            for (int i = 0, n = volumes.size(); i < n; i++) {
+                StorageVolumeBinding binding = volumes.get(i);
+                ShaderResourceSlot slot = slot(binding.binding());
+                if (slot == null || slot.kind() != ShaderResourceKind.STORAGE_VOLUME) {
+                    throw new IllegalArgumentException("No STORAGE_VOLUME slot declared at binding " + binding.binding());
+                }
+                validateAccess(slot, binding.access(), binding.binding());
+                validateExpectedFormat(slot, binding.volume().descriptor().format(), binding.binding());
             }
+            // A supplied binding already passed its kind check, so membership alone is sufficient.
+            for (int i = 0, n = slots.size(); i < n; i++) {
+                ShaderResourceSlot slot = slots.get(i);
+                if (!seen.contains(slot.binding())) {
+                    throw new IllegalArgumentException("Missing " + slot.kind() + " binding " + slot.binding());
+                }
+            }
+        } finally {
+            seen.clear();
         }
     }
 
-    /** Collects all binding numbers before any slot checks, preserving duplicate-first rejection. */
-    private static IntOpenHashSet uniqueBindings(List<StorageBinding> buffers,
-                                                List<SampledTextureBinding> sampled,
-                                                List<StorageImageBinding> images,
-                                                List<StorageVolumeBinding> volumes,
-                                                List<SampledVolumeBinding> sampledVolumes,
-                                                List<NativeUniformBinding> uniforms) {
-        IntOpenHashSet seen = new IntOpenHashSet();
-        for (NativeUniformBinding binding : uniforms) requireUniqueBinding(seen, binding.binding());
-        for (StorageBinding binding : buffers) requireUniqueBinding(seen, binding.binding());
-        for (SampledTextureBinding binding : sampled) requireUniqueBinding(seen, binding.binding());
-        for (StorageImageBinding binding : images) requireUniqueBinding(seen, binding.binding());
-        for (StorageVolumeBinding binding : volumes) requireUniqueBinding(seen, binding.binding());
-        for (SampledVolumeBinding binding : sampledVolumes) requireUniqueBinding(seen, binding.binding());
-        return seen;
-    }
+    private static final ThreadLocal<IntOpenHashSet> seenBindings = ThreadLocal.withInitial(() -> new IntOpenHashSet(16));
 
     private static void requireUniqueBinding(IntOpenHashSet seen, int binding) {
         if (!seen.add(binding)) {

@@ -56,6 +56,21 @@ final class UiCompositeGroupTest {
     }
 
     @Test
+    void spatialLayersSnapshotFiltersInactiveLayersAndDetectsActiveGlow() {
+        var inactiveGlow = new UiSpatialEffect(UiSpatialEffect.Kind.GLOW, UiSpatialEffect.Placement.INNER,
+                new UiCoverageFilter(3f, 0f), 0f, 0f, 0xff00ff00, 0f);
+        var source = new ArrayList<>(List.of(SHADOW, inactiveGlow, GLOW));
+        var group = new UiCompositeGroup(NORMAL, List.of(draw()), source, null, null);
+        source.clear();
+        assertEquals(List.of(SHADOW, GLOW), group.spatial());
+        assertThrows(UnsupportedOperationException.class, () -> group.spatial().clear());
+        assertTrue(group.emits());
+        var inactive = new UiCompositeGroup(NORMAL, List.of(draw()), List.of(inactiveGlow), null, null);
+        assertTrue(inactive.spatial().isEmpty());
+        assertFalse(inactive.emits());
+    }
+
+    @Test
     void shadowsAndContentBlurDoNotAllocateIncomingEnergyByThemselves() {
         var leaf = new UiCompositeGroup(NORMAL, List.of(draw()), List.of(SHADOW), null,
                 UiContentBlur.uniform(8f, .5f));

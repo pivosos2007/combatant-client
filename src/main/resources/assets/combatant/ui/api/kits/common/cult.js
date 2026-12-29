@@ -199,6 +199,67 @@ function haloText(key, value, options = {}) {
   });
 }
 
+const HALO_PALETTE_DEFAULT = Object.freeze({
+  palette: Object.freeze([
+    '#FFFF0080', '#FF7928CA', '#FF00D4FF', '#FF0070F3', '#FF0070F3',
+    '#FFFF4D4D', '#FFF9CB28', '#FFFF0080', '#FFFF0080',
+    '#FF0070F3', '#FF00D4FF', '#FF7928CA',
+    '#FFFF0080', '#FF7928CA', '#FF00D4FF', '#FF0070F3',
+  ]),
+  params: Object.freeze([4, 3, 3, 0]),
+});
+const HALO_PALETTE_SUCCESS = Object.freeze({
+  palette: Object.freeze([
+    '#FF047857', '#FF059669', '#FF10B981', '#FF14B8A6', '#FF0D9488',
+    '#FF34D399', '#FF6EE7B7', '#FF2DD4BF', '#FF5EEAD4',
+    '#FF065F46', '#FF047857', '#FF0F766E',
+    '#FFFF0080', '#FF7928CA', '#FF00D4FF', '#FF0070F3',
+  ]),
+  params: Object.freeze([5, 4, 3, 0]),
+});
+const HALO_PALETTE_DESTRUCTIVE = Object.freeze({
+  palette: Object.freeze([
+    '#FF991B1B', '#FFDC2626', '#FFE11D48', '#FFF43F5E', '#FFBE123C',
+    '#FFFB7185', '#FFFDA4AF', '#FFF87171', '#FFFECDD3',
+    '#FF7F1D1D', '#FFB91C1C', '#FFDC2626',
+    '#FFFF0080', '#FF7928CA', '#FF00D4FF', '#FF0070F3',
+  ]),
+  params: Object.freeze([5, 4, 3, 0]),
+});
+const HALO_PALETTE_SWITCH = Object.freeze({
+  palette: Object.freeze([
+    '#FF585459', '#FF56575E', '#FF53585D', '#FF52555B', '#FF4C4C4D',
+    '#FF4C4C4D', '#FF4C4C4D', '#FF4C4C4D', '#FF4C4C4D',
+    '#FF4C4C4D', '#FF4C4C4D', '#FF4C4C4D',
+    '#FF4C4C4D', '#FF4C4C4D', '#FF4C4C4D', '#FF4C4C4D',
+  ]),
+  params: Object.freeze([1, 1, 1, 0]),
+});
+const HALO_PALETTE_PROGRESS = Object.freeze({
+  palette: Object.freeze(new Array(16).fill('#FFEDEDED')),
+  params: Object.freeze([1, 1, 1, 0]),
+});
+const HALO_PALETTE_BLOB = Object.freeze({
+  palette: Object.freeze([
+    '#FFFCA4AF', '#FF0070F3', '#FFFA9238', '#FFF472B6',
+    '#FF7928CA', '#FF00D4FF', '#FFFF0080', '#FF0070F3',
+    '#FF0070F3', '#FF0070F3', '#FF0070F3', '#FF0070F3',
+    '#FF0070F3', '#FF0070F3', '#FF0070F3', '#FF0070F3',
+  ]),
+  params: Object.freeze([4, 4, 0, 0]),
+});
+
+function haloEffectProps(variant, rim) {
+  const name = String(variant ?? 'button').trim().toLowerCase();
+  let data = HALO_PALETTE_DEFAULT;
+  if (name === 'switch') data = HALO_PALETTE_SWITCH;
+  else if (name === 'progress-indeterminate') data = HALO_PALETTE_PROGRESS;
+  else if (name === 'blob') data = HALO_PALETTE_BLOB;
+  else if (rim === 'success') data = HALO_PALETTE_SUCCESS;
+  else if (rim === 'destructive') data = HALO_PALETTE_DESTRUCTIVE;
+  return { effectPalette: data.palette, effectParams: data.params };
+}
+
 function layeredGlow(key, shell) {
   const {
     variant, radius, phase, translucent, emphasized, palette, innerRadius, border, tint, fillClip,
@@ -209,6 +270,7 @@ function layeredGlow(key, shell) {
     ui.shape({
       key: `${key}:glow`, shape: 'halo-glow', radius: shell.outerRadius ?? radius,
       variant, phase, translucent, emphasized, reducedMotion: shell.reducedMotion === true,
+      ...haloEffectProps(variant, shell.rim),
       ...(shell.stateSource !== undefined ? { stateSource: shell.stateSource } : {}),
       ...(shell.emphasizedReactive !== undefined ? { emphasizedReactive: shell.emphasizedReactive } : {}),
       ...(shell.rim !== undefined ? { rim: shell.rim } : {}),
@@ -357,6 +419,7 @@ export class CultHaloButton extends AbstractActionComponent {
         ui.shape({
           key: `${key}:spinner`, shape: 'halo-glow', variant: 'spinner', radius: 7,
           phase: reducedMotion ? 0 : phase, translucent: true, emphasized: false, reducedMotion,
+          ...haloEffectProps('spinner'),
           ...phaseAnimation(reducedMotion),
           color: palette.muted, fill: palette.muted,
           interactive: false, pointerEvents: 'none', style: { width: 14, height: 14 },
@@ -369,6 +432,7 @@ export class CultHaloButton extends AbstractActionComponent {
       ui.shape({
         key: `${key}:glow`, shape: 'halo-glow', radius: 999,
         variant: 'button', phase, translucent, emphasized, reducedMotion, rim,
+        ...haloEffectProps('button', rim),
         stateSource: 'parent',
         emphasizedReactive: {
           base: emphasized ? 1 : 0,
@@ -741,6 +805,7 @@ export class CultHaloSwitch extends AbstractSelectionComponent {
       layers.push(ui.shape({
         key: `${key}:glow`, shape: 'halo-glow', radius: 999, variant: 'shell',
         phase, translucent, emphasized: false, reducedMotion,
+        ...haloEffectProps('shell'),
         ...phaseAnimation(reducedMotion),
         interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
       }));
@@ -766,6 +831,7 @@ export class CultHaloSwitch extends AbstractSelectionComponent {
       ui.shape({
         key: `${key}:track`, shape: 'halo-glow', radius: 999, variant: 'switch',
         phase, progress: checked ? 1 : 0, translucent, emphasized: checked, reducedMotion,
+        ...haloEffectProps('switch'),
         ...phaseAnimation(reducedMotion),
         interactive: false, pointerEvents: 'none',
         style: ui.absolute(1, 1, trackWidth, trackHeight),
@@ -866,6 +932,7 @@ function renderSegmented(props, kind) {
       key: `${key}:glow`, shape: 'halo-glow', radius: 999,
       variant: kind === 'toggle-group' ? 'toggle-group' : 'segmented',
       phase, translucent, emphasized: false, reducedMotion,
+      ...haloEffectProps(kind === 'toggle-group' ? 'toggle-group' : 'segmented'),
       ...phaseAnimation(reducedMotion),
       interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
     }),
@@ -1058,6 +1125,7 @@ export class CultHaloBadge extends AbstractSurfaceComponent {
       ui.shape({
         key: `${key}:glow`, shape: 'halo-glow', radius: 999, variant: 'badge',
         phase, translucent, emphasized, reducedMotion, rim,
+        ...haloEffectProps('badge', rim),
         ...phaseAnimation(reducedMotion),
         interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
       }),
@@ -1088,6 +1156,7 @@ export class CultHaloBadge extends AbstractSurfaceComponent {
       contentChildren.push(ui.shape({
         key: `${key}:live`, shape: 'halo-glow', radius: 3, variant: 'badge-live',
         phase, translucent: true, emphasized: false, reducedMotion, color, fill: color,
+        ...haloEffectProps('badge-live'),
         ...phaseAnimation(reducedMotion),
         interactive: false, pointerEvents: 'none',
         style: { width: 6, height: 6, flexShrink: 0, alignSelf: 'center' },
@@ -1179,6 +1248,7 @@ export class CultHaloProgress extends AbstractSurfaceComponent {
       ui.shape({
         key: `${key}:glow`, shape: 'halo-glow', radius: 999, variant: 'progress',
         phase, translucent, emphasized: false, reducedMotion,
+        ...haloEffectProps('progress'),
         ...phaseAnimation(reducedMotion),
         interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
       }),
@@ -1212,6 +1282,7 @@ export class CultHaloProgress extends AbstractSurfaceComponent {
       trackChildren.push(ui.shape({
         key: `${key}:indeterminate`, shape: 'halo-glow', radius: 3,
         variant: 'progress-indeterminate', phase, translucent, emphasized: false, reducedMotion,
+        ...haloEffectProps('progress-indeterminate'),
         ...phaseAnimation(reducedMotion),
         interactive: false, pointerEvents: 'none', style: ui.absolute(2, 2, width - 4, 6),
       }));
@@ -1739,6 +1810,7 @@ export class CultHaloSearch extends AbstractFieldComponent {
       ui.shape({
         key: `${key}:glow`, shape: 'halo-glow', radius: 999, variant: 'button',
         phase, translucent: blobTranslucent, emphasized, reducedMotion, rim: 'default',
+        ...haloEffectProps('button', 'default'),
         ...phaseAnimation(reducedMotion),
         interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
       }),
@@ -1786,6 +1858,7 @@ export class CultHaloSearch extends AbstractFieldComponent {
         ui.shape({
           key: `${key}:avatar:blob`, shape: 'halo-glow', radius: 16, variant: 'blob',
           phase: reducedMotion ? 0 : phase, translucent: true, emphasized: false, reducedMotion,
+          ...haloEffectProps('blob'),
           ...phaseAnimation(reducedMotion),
           color: '#FFFFFFFF', fill: '#FFFFFFFF',
           interactive: false, pointerEvents: 'none', style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
@@ -1822,6 +1895,7 @@ export class CultHaloSearch extends AbstractFieldComponent {
           ui.shape({
             key: `${key}:loading:spinner`, shape: 'halo-glow', radius: 7, variant: 'spinner',
             phase: reducedMotion ? 0 : phase, translucent: true, emphasized: false, reducedMotion,
+            ...haloEffectProps('spinner'),
             ...phaseAnimation(reducedMotion),
             color: palette.muted, fill: palette.muted,
             interactive: false, pointerEvents: 'none', style: { width: 14, height: 14 },
@@ -2480,8 +2554,11 @@ export class CultBgAnimateButton extends AbstractActionComponent {
 function beamLayers(key, palette, radius, options) {
   const {
     active, beamSize, startColor, endColor, phase, durationSeconds, reducedMotion, strokeWidth = 0,
-    colorVariant, theme, staticColors, brightness, saturation, hueRange, strength,
+    colorVariant, theme, staticColors, brightness, saturation, hueRange, strength, effectColors,
   } = options;
+  const effectPalette = Array.isArray(effectColors) && effectColors.length >= 2
+    ? effectColors.map(value => normalizedColor(value, value, 'Border beam effectColors'))
+    : [startColor, endColor];
   const layers = [
     ui.shape({
       key: `${key}:fill`, shape: 'rounded-gradient', radius,
@@ -2496,6 +2573,7 @@ function beamLayers(key, palette, radius, options) {
       key: `${key}:beam`, shape: 'rounded-stroke-angular', radius,
       thickness: BEAM_SIZES[beamSize],
       startColor, endColor, offset: 0,
+      effectPalette,
       ...(colorVariant !== undefined ? { colorVariant } : {}),
       ...(theme !== undefined ? { theme } : {}),
       ...(staticColors !== undefined ? { staticColors } : {}),
@@ -2535,6 +2613,7 @@ function beamOptions(props) {
     ...(colorVariant !== undefined ? { colorVariant } : {}),
     ...(theme !== undefined ? { theme } : {}),
     ...(props.staticColors !== undefined ? { staticColors: props.staticColors } : {}),
+    ...(props.effectColors !== undefined ? { effectColors: props.effectColors } : {}),
     ...(brightness !== undefined ? { brightness } : {}),
     ...(saturation !== undefined ? { saturation } : {}),
     ...(hueRange !== undefined ? { hueRange } : {}),
@@ -3161,6 +3240,32 @@ function metalVariantColors(palette, variant) {
   }
 }
 
+const METAL_PALETTES = Object.freeze({
+  chromatic: Object.freeze({
+    dark: Object.freeze({ colors: Object.freeze(['#FF000000', '#FFAAE8FF', '#FFC5FE9E', '#FFF7888D', '#FF0D0D0D']),
+      params: Object.freeze([1.6, 0.26, 0.6, 1.2]), opacity: 1 }),
+    light: Object.freeze({ colors: Object.freeze(['#FFFFFFFF', '#FFFFFFFF', '#FFFFFFFF', '#FFFFB3B3', '#FFADADAD']),
+      params: Object.freeze([2.5, 0.24, 0.16, 1.2]), opacity: 1 }),
+  }),
+  silver: Object.freeze({
+    dark: Object.freeze({ colors: Object.freeze(['#FF000000', '#FFDEDEDE', '#FF747270', '#FFE5E5E5', '#FF0D0D0D']),
+      params: Object.freeze([2.5, 0.26, 0.6, 1.2]), opacity: 0.88 }),
+    light: Object.freeze({ colors: Object.freeze(['#FFF6F6F6', '#FFFFFFFF', '#FFFFFFFF', '#FFF7F7F7', '#FFC9C9C9']),
+      params: Object.freeze([2.5, 0.2, 0.26, 1.2]), opacity: 1 }),
+  }),
+  gold: Object.freeze({
+    dark: Object.freeze({ colors: Object.freeze(['#FF000000', '#FFFFFFFF', '#FFFFFFFF', '#FFF7D488', '#FF0D0D0D']),
+      params: Object.freeze([2.5, 0.26, 0.6, 1.0]), opacity: 0.92 }),
+    light: Object.freeze({ colors: Object.freeze(['#FFFFF8E1', '#FFFFFBE0', '#FFFFFFFF', '#FFFFF6D6', '#FFD2C7A7']),
+      params: Object.freeze([2.5, 0.22, 0.24, 1.2]), opacity: 1 }),
+  }),
+});
+
+function metalEffectProfile(preset, theme) {
+  const group = METAL_PALETTES[preset] ?? METAL_PALETTES.chromatic;
+  return group[theme === 'light' ? 'light' : 'dark'];
+}
+
 /**
  * MetalButton - native liquid-metal ring button. The metal-fx Plasma shader is
  * adapted from MIT metal-fx with a rounded ring mask; external reflection targets and the
@@ -3201,6 +3306,8 @@ export class CultMetalButton extends AbstractActionComponent {
     const onClick = actionFor(props.onClick, 'MetalButton onClick');
     const clickable = !disabled && onClick !== undefined;
     const colors = metalVariantColors(palette, variantKey);
+    const effectProfile = metalEffectProfile(preset, theme);
+    const effectiveStrength = Math.max(0, Math.min(1, strength)) * effectProfile.opacity;
     const width = props.width === undefined ? (iconOnly ? size.size : undefined)
       : Math.max(iconOnly ? size.size : 40, ui.num(props.width, iconOnly ? size.size : 40));
     const icon = iconOnly ? (props.icon ?? props.leadingIcon ?? 'palette') : props.leadingIcon;
@@ -3234,7 +3341,8 @@ export class CultMetalButton extends AbstractActionComponent {
       }),
       ui.shape({
         key: `${key}:ring`, shape: 'metal-fx', radius,
-        metalVariant, preset, theme, strength, paused,
+        metalVariant, preset, theme, strength: effectiveStrength, paused,
+        effectPalette: effectProfile.colors, effectParams: effectProfile.params,
         ...(ringCssPx !== undefined ? { ringCssPx } : {}),
         ...(shaderScale !== undefined ? { shaderScale } : {}),
         ...(scale !== undefined ? { metalScale: scale } : {}),
@@ -3931,6 +4039,39 @@ export class CultCompactCard extends AbstractSurfaceComponent {
   }
 }
 
+const GRID_BEAM_PALETTES = Object.freeze({
+  colorful: Object.freeze({
+    dark: Object.freeze(['#FFFF3264', '#FF28B4DC', '#FF32C850', '#FFB428F0', '#FFFFA01E', '#FF6446FF',
+      '#FF288CFF', '#FFF032B4', '#FF1EB9AA', '#FFFF7828', '#FF6446FF', '#FF32C850']),
+    light: Object.freeze(['#FFC81E46', '#FF148CB4', '#FF1EA032', '#FF8C14C8', '#FFD2780A', '#FF4628D2',
+      '#FF1464D2', '#FFC81E8C', '#FF0F9182', '#FFD25A14', '#FF4628D2', '#FF1EA032']),
+  }),
+  mono: Object.freeze({
+    dark: Object.freeze(['#FFC8C8C8', '#FFB4B4B4', '#FFBEBEBE', '#FFAFAFAF', '#FFC3C3C3', '#FFB9B9B9',
+      '#FFB9B9B9', '#FFAAAAAA', '#FFC3C3C3', '#FFB4B4B4', '#FFBEBEBE', '#FFAFAFAF']),
+    light: Object.freeze(['#FF5A5A5A', '#FF6E6E6E', '#FF505050', '#FF646464', '#FF555555', '#FF5F5F5F',
+      '#FF646464', '#FF505050', '#FF5A5A5A', '#FF6E6E6E', '#FF555555', '#FF5F5F5F']),
+  }),
+  ocean: Object.freeze({
+    dark: Object.freeze(['#FF6450FF', '#FF3C8CFF', '#FF5064DC', '#FF8246FF', '#FF3278E6', '#FF6E5AF0',
+      '#FF4682FF', '#FF7850F0', '#FF5A6EE6', '#FF3C64FF', '#FF8C64FF', '#FF5078DC']),
+    light: Object.freeze(['#FF3C32B4', '#FF2864D2', '#FF3246BE', '#FF5A32C8', '#FF1E50C8', '#FF463CD2',
+      '#FF325ADC', '#FF503CC8', '#FF3C50D2', '#FF2846C8', '#FF6450E6', '#FF3755C3']),
+  }),
+  sunset: Object.freeze({
+    dark: Object.freeze(['#FFFF643C', '#FFFFB432', '#FFFF5050', '#FFFF8C28', '#FFFFC83C', '#FFFF7832',
+      '#FFFFA046', '#FFFF5A3C', '#FFFFC832', '#FFFF4646', '#FFFF9628', '#FFFF6450']),
+    light: Object.freeze(['#FFC8461E', '#FFD28C14', '#FFBE3232', '#FFC86414', '#FFDCA01E', '#FFC35019',
+      '#FFD27828', '#FFBE3C28', '#FFDCA019', '#FFB92D2D', '#FFC86E14', '#FFC34B32']),
+  }),
+});
+const GRID_BEAM_OPACITY = Object.freeze({
+  colorful: Object.freeze({ dark: Object.freeze([0.38, 0.35]), light: Object.freeze([0.28, 0.24]) }),
+  mono: Object.freeze({ dark: Object.freeze([0.16, 0.13]), light: Object.freeze([0.13, 0.10]) }),
+  ocean: Object.freeze({ dark: Object.freeze([0.38, 0.35]), light: Object.freeze([0.28, 0.24]) }),
+  sunset: Object.freeze({ dark: Object.freeze([0.38, 0.35]), light: Object.freeze([0.28, 0.24]) }),
+});
+
 /**
  * GridBeam - native grid surface with glowing beams travelling along the
  * divider tracks and a content slot above the glow. The static divider strokes
@@ -3987,6 +4128,8 @@ export class CultGridBeam extends AbstractSurfaceComponent {
       ui.shape({
         key: `${key}:beam`, shape: 'grid-beam', radius,
         rows, cols, colorVariant, theme, active, duration, strength, breathe, reducedMotion,
+        effectPalette: GRID_BEAM_PALETTES[colorVariant][theme],
+        effectParams: GRID_BEAM_OPACITY[colorVariant][theme],
         phase: active && !reducedMotion ? phase : 0,
         ...phaseAnimation(reducedMotion, active),
         fill: '#FFFFFFFF',
@@ -4224,6 +4367,430 @@ export class CultTextAnimate extends AbstractSurfaceComponent {
   }
 }
 
+/** Preset colors from Cult UI Color Picker (`registry/default/ui/color-picker.tsx`). */
+export const CULT_COLOR_PRESETS = Object.freeze([
+  '#FF3B30', '#FF9500', '#FFCC00', '#4CD964', '#5AC8FA', '#007AFF',
+  '#5856D6', '#FF2D55', '#8E8E93', '#EFEFF4', '#E5E5EA', '#D1D1D6',
+]);
+
+function cultHslToHex(hue, saturation, lightness) {
+  const h = ((hue % 360) + 360) % 360;
+  const s = Math.max(0, Math.min(100, saturation));
+  const l = Math.max(0, Math.min(100, lightness)) / 100;
+  const a = (s * Math.min(l, 1 - l)) / 100;
+  const f = n => {
+    const k = (n + h / 30) % 12;
+    const channel = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+    return Math.round(255 * channel).toString(16).padStart(2, '0');
+  };
+  return `#${f(0)}${f(8)}${f(4)}`.toUpperCase();
+}
+
+function cultHexToHsv(hex) {
+  const match = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+  if (!match) return [0, 0, 0];
+  const r = Number.parseInt(match[1], 16) / 255;
+  const g = Number.parseInt(match[2], 16) / 255;
+  const b = Number.parseInt(match[3], 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const delta = max - min;
+  let hue = 0;
+  if (delta !== 0) {
+    if (max === r) hue = (g - b) / delta + (g < b ? 6 : 0);
+    else if (max === g) hue = (b - r) / delta + 2;
+    else hue = (r - g) / delta + 4;
+    hue /= 6;
+  }
+  const saturation = max === 0 ? 0 : delta / max;
+  return [Math.round((((hue * 360) % 360) + 360) % 360) % 360,
+    Math.round(saturation * 100), Math.round(max * 100)];
+}
+
+function cultHsvToHex(hue, saturation, value) {
+  const h = ((hue % 360) + 360) % 360;
+  const s = Math.max(0, Math.min(100, saturation)) / 100;
+  const v = Math.max(0, Math.min(100, value)) / 100;
+  const c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c;
+  let r = 0, g = 0, b = 0;
+  if (h < 60) { r = c; g = x; } else if (h < 120) { r = x; g = c; }
+  else if (h < 180) { g = c; b = x; } else if (h < 240) { g = x; b = c; }
+  else if (h < 300) { r = x; b = c; } else { r = c; b = x; }
+  const hex = channel => Math.round((channel + m) * 255).toString(16).padStart(2, '0');
+  return `#${hex(r)}${hex(g)}${hex(b)}`.toUpperCase();
+}
+
+function parseCultColor(value) {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  const hexMatch = /^#([a-f\d]{6}|[a-f\d]{8})$/i.exec(text);
+  if (hexMatch) {
+    const digits = hexMatch[1].toUpperCase();
+    const rgb = digits.length === 8 ? digits.slice(2) : digits;
+    const argb = digits.length === 8 ? `#${digits}` : `#FF${digits}`;
+    const [h, s, v] = cultHexToHsv(rgb);
+    return { kind: 'hex', input: `#${digits}`, argb, h, s, v };
+  }
+  const hslMatch = /^hsl\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)%\s*,\s*(\d+(?:\.\d+)?)%\s*\)$/i.exec(text);
+  if (hslMatch) {
+    const h = Math.round(((Number(hslMatch[1]) % 360) + 360) % 360);
+    const s = Math.round(Math.max(0, Math.min(100, Number(hslMatch[2]))));
+    const l = Math.round(Math.max(0, Math.min(100, Number(hslMatch[3]))));
+    const hex = cultHslToHex(h, s, l);
+    const [hv, sv, vv] = cultHexToHsv(hex.slice(1));
+    return {
+      kind: 'hsl', input: `hsl(${h}, ${s}%, ${l}%)`, argb: `#FF${hex.slice(1)}`,
+      h: hv, s: sv, v: vv,
+    };
+  }
+  return null;
+}
+
+function pickerColor(value) {
+  return parseCultColor(value) ?? parseCultColor('#FF3B30');
+}
+
+function pickerAction(value, label) {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') throw new TypeError(`${label} must be a string.`);
+  return value.trim().length > 0 ? value : undefined;
+}
+
+function trimColorString(value, maxLength = 20) {
+  if (value.length <= maxLength) return value;
+  return `${value.slice(0, maxLength - 3)}...`;
+}
+
+/**
+ * ColorPicker - native adaptation of Cult UI Color Picker: trigger with swatch and
+ * trimmed value, 240px panel with saturation/lightness area, hue track, hex/HSL
+ * input, preview swatch and the source's twelve preset swatches. Open state,
+ * input focus/draft and chosen color values are host-controlled through actions;
+ * pointer coordinates for area/hue edits remain host-owned.
+ */
+export class CultColorPicker extends AbstractFieldComponent {
+  static render(props = {}) {
+    const key = ui.str(props.key, 'cult:color-picker');
+    const palette = CultFoundation.colors(props.colors);
+    const disabled = props.disabled === true;
+    const readOnly = props.readOnly === true;
+    const blocked = disabled || readOnly;
+    const reducedMotion = reducedMotionFor(props.reducedMotion);
+    const motions = motionsFor(reducedMotion);
+    const width = props.width === undefined ? 200 : Math.max(120, ui.num(props.width, 200));
+    const panelWidth = props.panelWidth === undefined ? 240 : Math.max(216, ui.num(props.panelWidth, 240));
+    const open = props.open === true && !disabled;
+    const current = pickerColor(props.color);
+    const inputValue = typeof props.inputValue === 'string' ? props.inputValue : current.input;
+    const parsedInput = parseCultColor(inputValue);
+    const swatch = parsedInput ? parsedInput.argb : current.argb;
+    const h = current.h, s = current.s, v = current.v;
+    const toggleAction = pickerAction(props.onToggle, 'ColorPicker onToggle');
+    const changeAction = pickerAction(props.onChange, 'ColorPicker onChange');
+    const hueAction = pickerAction(props.onHueChange, 'ColorPicker onHueChange');
+    const inputFocusAction = pickerAction(props.onInputFocus ?? props.onFocus, 'ColorPicker input action');
+    const presetPrefix = props.presetActionPrefix === undefined ? ''
+      : props.presetActionPrefix;
+    if (typeof presetPrefix !== 'string') throw new TypeError('ColorPicker presetActionPrefix must be a string.');
+    const presetSource = props.presets === undefined ? CULT_COLOR_PRESETS : props.presets;
+    if (!Array.isArray(presetSource)) throw new TypeError('ColorPicker presets must be an array.');
+    const presets = presetSource.map((preset, index) => {
+      const parsed = parseCultColor(preset);
+      if (!parsed || parsed.kind !== 'hex' || parsed.input.length !== 7) {
+        throw new TypeError(`ColorPicker preset ${index} must be a #RRGGBB color.`);
+      }
+      return parsed;
+    });
+    const placeholder = ui.str(props.placeholder, '#RRGGBB or hsl(h, s%, l%)');
+    const inputField = fieldTextModel({
+      value: inputValue,
+      focused: props.inputFocused === true,
+      caretOffset: props.inputCaretOffset,
+      selectionStart: props.inputSelectionStart,
+      selectionEnd: props.inputSelectionEnd,
+      scrollOffset: props.inputScrollOffset,
+      compositionStart: props.inputCompositionStart,
+      compositionWidth: props.inputCompositionWidth,
+      compositionText: props.inputCompositionText,
+      disabled,
+      readOnly,
+    });
+    const triggerLabel = trimColorString(inputValue, 20);
+    const trigger = ui.button({
+      key: `${key}:trigger`,
+      style: {
+        position: 'relative', width, minHeight: 40, display: 'flex', flexDirection: 'row',
+        alignItems: 'center', paddingLeft: 0, paddingRight: 0, gap: 0,
+        borderRadius: 8, borderWidth: 1,
+        borderColor: open ? withOpacity(palette.accent, 0.7) : palette.border,
+        backgroundColor: palette.surface,
+        cursor: disabled ? 'default' : 'pointer',
+        ...(disabled ? { opacity: 0.5 } : {}),
+      },
+      interactive: !disabled, disabled,
+      role: 'button',
+      ariaLabel: props.ariaLabel === undefined ? 'Color picker' : ui.str(props.ariaLabel, 'Color picker'),
+      ...(disabled ? { ariaDisabled: true } : {}),
+      dataSlot: 'color-picker-trigger',
+      dataState: open ? 'open' : 'closed',
+      stateValues: { disabled, selected: open },
+      stateMotions: motions,
+      ...(!blocked && toggleAction !== undefined ? { onClick: toggleAction } : {}),
+      children: [
+        ui.shape({
+          key: `${key}:trigger:hover`, shape: 'rounded', radius: 7,
+          fill: '#00000000', stateSource: 'parent',
+          fillReactive: { base: palette.text, alphaBase: 0, alphaTerms: disabled ? {} : { hover: 0.08, press: 0.12 } },
+          interactive: false, pointerEvents: 'none', style: ui.inset({ left: 1, top: 1, right: 1, bottom: 1 }),
+        }),
+        ui.row({
+          key: `${key}:trigger:content`, interactive: false, pointerEvents: 'none',
+          gap: 8, align: 'center',
+          style: { width: 'fill', minHeight: 40, paddingLeft: 14, paddingRight: 12, flexShrink: 0 },
+        }, [
+          ui.shape({
+            key: `${key}:trigger:swatch`, shape: 'circle', fill: swatch,
+            stroke: '#26000000', strokeWidth: 1, interactive: false, pointerEvents: 'none',
+            style: { width: 16, height: 16, flexShrink: 0 },
+          }),
+          haloText(`${key}:trigger:value`, triggerLabel, {
+            size: 14, lineHeight: 20, weight: 400, color: palette.text, wrap: false, maxLines: 1,
+            ellipsis: false, style: { flexGrow: 1, flexShrink: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'clip' },
+          }),
+          ui.svg({
+            key: `${key}:trigger:chevron`, asset: 'chevron-down', tint: palette.muted,
+            interactive: false, pointerEvents: 'none',
+            style: { width: 16, height: 16, flexShrink: 0, opacity: 0.5 },
+          }),
+        ]),
+      ],
+    });
+    const rootChildren = [trigger];
+    if (open) {
+      const contentWidth = panelWidth - 24;
+      const areaWidth = contentWidth;
+      const areaHeight = 160;
+      const handleX = (s / 100) * areaWidth - 8;
+      const handleY = ((100 - v) / 100) * areaHeight - 8;
+      const area = ui.button({
+        key: `${key}:panel:area`,
+        style: {
+          position: 'relative', width: areaWidth, height: areaHeight, borderRadius: 8,
+          cursor: blocked ? 'default' : 'crosshair',
+        },
+        interactive: !blocked, disabled: blocked,
+        dataSlot: 'color-picker-area',
+        stateValues: { disabled: blocked, selected: false },
+        stateMotions: motions,
+        ...(!blocked && changeAction !== undefined ? { onClick: changeAction } : {}),
+        children: [
+          ui.stack({
+            key: `${key}:panel:area:surface`, interactive: false, pointerEvents: 'none',
+            style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0, borderRadius: 8, overflow: 'hidden' }),
+          }, [
+            ui.shape({
+              key: `${key}:panel:area:base`, shape: 'rounded', radius: 8,
+              fill: `#FF${cultHsvToHex(h, 100, 100).slice(1)}`, interactive: false, pointerEvents: 'none',
+              style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+            }),
+            ui.shape({
+              key: `${key}:panel:area:white`, shape: 'rounded-gradient', radius: 8,
+              startColor: '#FFFFFFFF', endColor: '#00FFFFFF', angle: 0,
+              interactive: false, pointerEvents: 'none',
+              style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+            }),
+            ui.shape({
+              key: `${key}:panel:area:black`, shape: 'rounded-gradient', radius: 8,
+              startColor: '#00000000', endColor: '#FF000000', angle: 90,
+              interactive: false, pointerEvents: 'none',
+              style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+            }),
+          ]),
+          ui.stack({
+            key: `${key}:panel:area:handle`, interactive: false, pointerEvents: 'none',
+            stateSource: 'parent', scaleTo: reducedMotion ? 1 : 1.2, scaleSignal: 'hover',
+            style: ui.absolute(handleX, handleY, 16, 16),
+          }, [
+            ui.shape({
+              key: `${key}:panel:area:handle:dot`, shape: 'circle',
+              fill: current.argb, stroke: '#FFFFFFFF', strokeWidth: 2,
+              interactive: false, pointerEvents: 'none',
+              style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+            }),
+          ]),
+        ],
+      });
+      const trackWidth = contentWidth;
+      const stopColors = [0, 60, 120, 180, 240, 300, 360]
+        .map(degrees => `#FF${cultHsvToHex(degrees, 100, 100).slice(1)}`);
+      const segmentWidth = trackWidth / 6;
+      const hueThumbX = (h / 360) * trackWidth - 8;
+      const hue = ui.button({
+        key: `${key}:panel:hue`,
+        style: { position: 'relative', width: trackWidth, height: 22, borderRadius: 999,
+          cursor: blocked ? 'default' : 'pointer' },
+        interactive: !blocked, disabled: blocked,
+        dataSlot: 'color-picker-hue',
+        stateValues: { disabled: blocked, selected: false },
+        stateMotions: motions,
+        ...(!blocked && hueAction !== undefined ? { onClick: hueAction } : {}),
+        children: [
+          ui.stack({
+            key: `${key}:panel:hue:track`, interactive: false, pointerEvents: 'none',
+            style: { position: 'absolute', left: 0, top: 5, width: trackWidth, height: 12,
+              borderRadius: 6, overflow: 'hidden' },
+          }, Array.from({ length: 6 }, (_, index) => ui.shape({
+            key: `${key}:panel:hue:track:seg:${index}`, shape: 'gradient',
+            startColor: stopColors[index], endColor: stopColors[index + 1], angle: 0,
+            interactive: false, pointerEvents: 'none',
+            style: ui.absolute(index * segmentWidth, 0, segmentWidth + 0.5, 12),
+          }))),
+          ui.shape({
+            key: `${key}:panel:hue:border`, shape: 'rounded', radius: 6,
+            fill: '#00000000', stroke: palette.border, strokeWidth: 1,
+            interactive: false, pointerEvents: 'none',
+            style: ui.absolute(0, 5, trackWidth, 12),
+          }),
+          ui.stack({
+            key: `${key}:panel:hue:thumb`, interactive: false, pointerEvents: 'none',
+            stateSource: 'parent', scaleTo: reducedMotion ? 1 : 1.05, scaleSignal: 'hover',
+            style: ui.absolute(hueThumbX, 3, 16, 16),
+          }, [
+            ui.shape({
+              key: `${key}:panel:hue:thumb:dot`, shape: 'circle',
+              fill: `#FF${cultHsvToHex(h, 100, 100).slice(1)}`, stroke: '#FFFFFFFF', strokeWidth: 2,
+              interactive: false, pointerEvents: 'none',
+              style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+            }),
+          ]),
+        ],
+      });
+      const inputWidth = contentWidth - 32 - 8;
+      const invalid = props.invalid === true || (inputValue.length > 0 && parsedInput === null);
+      const inputFieldNode = ui.button({
+        key: `${key}:panel:input`,
+        style: {
+          position: 'relative', width: inputWidth, height: 32, display: 'flex', flexDirection: 'row',
+          alignItems: 'center', paddingLeft: 8, paddingRight: 8, borderRadius: 6, borderWidth: 1,
+          borderColor: invalid ? withOpacity(palette.danger, 0.8)
+            : inputField.focused ? withOpacity(palette.accent, 0.8) : palette.border,
+          backgroundColor: palette.field, cursor: blocked ? 'default' : 'text',
+          ...(blocked ? { opacity: 0.5 } : {}),
+        },
+        interactive: !blocked, disabled: blocked,
+        dataSlot: 'color-picker-input',
+        stateValues: { disabled: blocked, selected: false },
+        stateMotions: motions,
+        ...(!blocked && inputFocusAction !== undefined ? { onClick: inputFocusAction } : {}),
+        children: [
+          haloText(`${key}:panel:input:value`, inputValue.length > 0 ? inputValue : placeholder, {
+            size: 14, lineHeight: 20, weight: 400, color: inputValue.length > 0 ? palette.text : palette.muted,
+            wrap: false, maxLines: 1, ellipsis: false, textOffsetX: -inputField.scrollOffset,
+            style: { flexGrow: 1, flexShrink: 1, minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'clip' },
+          }),
+          ...fieldDecoration(`${key}:panel:input`, inputField, {
+            x: 0, y: 6, lineHeight: 20, maxWidth: Math.max(1, inputWidth - 16),
+            caretColor: palette.text, selectionColor: withOpacity(palette.accent, 0.35),
+          }),
+        ],
+      });
+      const preview = ui.stack({
+        key: `${key}:panel:preview`, interactive: false, pointerEvents: 'none',
+        style: { position: 'relative', width: 32, height: 32, flexShrink: 0 },
+      }, [
+        ui.shape({
+          key: `${key}:panel:preview:swatch`, shape: 'rounded', radius: 6, fill: swatch,
+          stroke: palette.border, strokeWidth: 1, interactive: false, pointerEvents: 'none',
+          style: ui.inset({ left: 0, top: 0, right: 0, bottom: 0 }),
+        }),
+      ]);
+      const inputRow = ui.row({
+        key: `${key}:panel:input-row`, gap: 8, align: 'center',
+        style: { width: contentWidth, flexShrink: 0 },
+      }, [inputFieldNode, preview]);
+      const swatchSize = 28;
+      const presetButtons = presets.map((preset, index) => {
+        const selected = inputValue.trim().toUpperCase() === preset.input;
+        const action = presetPrefix.length > 0 ? `${presetPrefix}${index}` : undefined;
+        return ui.button({
+          key: `${key}:panel:preset:${index}`,
+          style: {
+            position: 'relative', width: swatchSize, height: swatchSize, flexShrink: 0,
+            display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+            borderRadius: swatchSize / 2, borderWidth: 1,
+            borderColor: selected ? palette.text : withOpacity(palette.border, 0.8),
+            backgroundColor: preset.argb,
+            cursor: blocked ? 'default' : 'pointer',
+            ...(blocked ? { opacity: 0.5 } : {}),
+          },
+          interactive: !blocked, disabled: blocked,
+          dataSlot: 'color-picker-preset',
+          dataState: selected ? 'selected' : 'idle',
+          stateValues: { disabled: blocked, selected },
+          stateMotions: motions,
+          scaleTo: reducedMotion ? 1 : 0.9, scaleSignal: 'press',
+          ...(!blocked && action !== undefined ? { onClick: action } : {}),
+          children: selected ? [ui.svg({
+            key: `${key}:panel:preset:${index}:check`, asset: 'check', tint: '#FFFFFFFF',
+            interactive: false, pointerEvents: 'none',
+            ...(reducedMotion ? {} : {
+              paintScale: 0,
+              animation: animate.plan({
+                id: `${key}:preset:${index}:check`,
+                mount: [animate.tween('paintScale', 0, 1, { durationMs: 200, easing: 'ease-out' })],
+              }),
+            }),
+            style: { width: 16, height: 16, flexShrink: 0 },
+          })] : [],
+        });
+      });
+      const presetRows = [];
+      for (let start = 0; start < presetButtons.length; start += 6) {
+        presetRows.push(ui.row({
+          key: `${key}:panel:presets:row:${start / 6}`, gap: 8, align: 'center',
+          style: { width: contentWidth, flexShrink: 0 },
+        }, presetButtons.slice(start, start + 6)));
+      }
+      const presetsRow = ui.column({
+        key: `${key}:panel:presets`, gap: 8,
+        style: { width: contentWidth, flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'start' },
+      }, presetRows);
+      const panel = ui.column({
+        key: `${key}:panel`, interactive: false, pointerEvents: 'none',
+        role: 'group', ariaLabel: 'Color picker panel', dataSlot: 'color-picker-panel',
+        ...(reducedMotion ? {} : {
+          runtimeOpacity: 0,
+          paintScale: 0.95,
+          animation: animate.plan({
+            id: `${key}:panel`,
+            mount: [
+              animate.tween('runtimeOpacity', 0, 1, { durationMs: 200, easing: 'ease-out' }),
+              animate.tween('paintScale', 0.95, 1, { durationMs: 200, easing: 'ease-out' }),
+            ],
+          }),
+        }),
+        style: {
+          display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 12,
+          width: panelWidth, paddingLeft: 12, paddingRight: 12, paddingTop: 12, paddingBottom: 12,
+          borderRadius: 10, borderWidth: 1, borderColor: palette.border,
+          backgroundColor: palette.surface,
+          shadowColor: withOpacity('#FF000000', 0.35), shadowBlur: 16, shadowInnerAlpha: 0.12,
+        },
+      }, [area, hue, inputRow, presetsRow]);
+      rootChildren.push(panel);
+    }
+    return ui.column({
+      key,
+      interactive: false, pointerEvents: 'none',
+      dataSlot: 'color-picker',
+      dataState: open ? 'open' : 'closed',
+      style: {
+        display: 'flex', flexDirection: 'column', alignItems: 'start', gap: 8,
+        width: Math.max(width, open ? panelWidth : width),
+      },
+    }, rootChildren);
+  }
+}
+
 export const cultKit = Object.freeze({
   Button: CultHaloButton,
   Card: CultHaloCard,
@@ -4255,4 +4822,5 @@ export const cultKit = Object.freeze({
   CompactCard: CultCompactCard,
   GridBeam: CultGridBeam,
   TextAnimate: CultTextAnimate,
+  ColorPicker: CultColorPicker,
 });

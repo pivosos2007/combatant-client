@@ -8,7 +8,7 @@
 package combatant.client.mixins;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuSampler;
-import combatant.client.render.engine.rhi.resource.RhiNativeSampler;
+import combatant.client.render.engine.rhi.resource.RhiSamplerBackend;
 import combatant.client.render.engine.rhi.resource.RhiCustomBorderBudget;
 import org.lwjgl.vulkan.VkSamplerCreateInfo;
 import org.spongepowered.asm.mixin.Mixin;
@@ -31,7 +31,7 @@ public abstract class VulkanGpuSamplerMixin {
             "Lorg/lwjgl/vulkan/VK12;vkCreateSampler(Lorg/lwjgl/vulkan/VkDevice;Lorg/lwjgl/vulkan/VkSamplerCreateInfo;Lorg/lwjgl/vulkan/VkAllocationCallbacks;Ljava/nio/LongBuffer;)I",
             remap = false), index = 1, require = 1)
     private VkSamplerCreateInfo combatant$configureNativeSampler(VkSamplerCreateInfo info) {
-        return RhiNativeSampler.configureVulkanCreation(info);
+        return RhiSamplerBackend.configureVulkanCreation(info);
     }
 
     // close() in RenderPearl only enqueues destruction; returning the custom-border slot there
@@ -39,7 +39,7 @@ public abstract class VulkanGpuSamplerMixin {
     // Transfer the reservation after successful construction and release only after vkDestroySampler.
     @Inject(method = "<init>", at = @At("RETURN"), require = 1)
     private void combatant$ownCustomBorderReservation(CallbackInfo ci) {
-        combatant$customBorderBudget = RhiNativeSampler.claimVulkanCustomBorderBudget();
+        combatant$customBorderBudget = RhiSamplerBackend.claimVulkanCustomBorderBudget();
     }
 
     @Inject(method = "destroy()V", at = @At("RETURN"), require = 1)

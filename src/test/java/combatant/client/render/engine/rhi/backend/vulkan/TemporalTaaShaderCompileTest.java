@@ -17,7 +17,7 @@ import static org.lwjgl.util.shaderc.Shaderc.shaderc_compute_shader;
 final class TemporalTaaShaderCompileTest {
     @Test
     void compilesForVulkan() throws Exception {
-        try (VulkanNativeShaderCompiler compiler = new VulkanNativeShaderCompiler()) {
+        try (VulkanShaderCompiler compiler = new VulkanShaderCompiler()) {
             assertCompiles(compiler, "taa_resolve");
             assertCompiles(compiler, "taa_resolve_hdr");
             assertCompiles(compiler, "taa_present");
@@ -25,7 +25,7 @@ final class TemporalTaaShaderCompileTest {
         }
     }
 
-    private static void assertCompiles(VulkanNativeShaderCompiler compiler, String name) throws Exception {
+    private static void assertCompiles(VulkanShaderCompiler compiler, String name) throws Exception {
         String source = Files.readString(Path.of(
                 "src/main/resources/assets/combatant/shaders/temporal/" + name + ".comp"));
         assertTrue(compiler.compile("temporal/" + name, source, shaderc_compute_shader).hasRemaining());

@@ -23,7 +23,7 @@ import combatant.client.render.engine.postprocess.PostProcessRenderResult;
 import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -50,7 +50,7 @@ public final class WorldGlassVapor implements PostProcessRegionedPass {
     private Material material;
     private long frame = Long.MIN_VALUE;
     private boolean localRegionValid;
-    private NativeDrawScissor localRegion;
+    private DrawScissor localRegion;
 
     public record Blob(Vec3 center, float horizontal, float vertical, float envelope, int argb, float phase) {}
     public record Material(boolean depthTest, float distortion, float ripple, float rim, float chroma,
@@ -114,7 +114,7 @@ public final class WorldGlassVapor implements PostProcessRegionedPass {
         int count = 0;
         for (Blob blob : batch) if (pack(blob, count, aspect, width, height, camera)) count++;
         if (count == 0) return PostProcessRenderResult.NONE;
-        NativeDrawScissor region = null;
+        DrawScissor region = null;
         if (localRegionValid && localRegion != null) {
             if (localRegion.empty()) return PostProcessRenderResult.NONE;
             if (!WorldPostProcessRegion.coversTarget(localRegion, width, height)) region = localRegion;
@@ -147,11 +147,9 @@ public final class WorldGlassVapor implements PostProcessRegionedPass {
     }
 
     private boolean pack(Blob blob, int index, float aspect, int width, int height, Vec3 camera) {
-        Vec3 center = blob.center.subtract(camera);
-        float x = (float) center.x, y = (float) center.y, z = (float) center.z;
-        viewProjection.transform(clip.set(x, y, z, 1));
+        float distance = (float) WorldCameraSpace.setRelative(clip, blob.center, camera);
+        viewProjection.transform(clip);
         if (!Float.isFinite(clip.w) || clip.w <= 0.05f) return false;
-        float distance = (float) center.length();
         float extent = Math.max(blob.horizontal, blob.vertical);
         float wx = viewProjection.m03() * blob.horizontal;
         float wy = viewProjection.m13() * blob.vertical;
@@ -197,9 +195,9 @@ public final class WorldGlassVapor implements PostProcessRegionedPass {
                 int right = (int) Math.clamp(Math.ceil(centerX + pixelHalfX + 2.0), 0.0, width);
                 int top = (int) Math.clamp(Math.floor(centerY - pixelHalfY - 2.0), 0.0, height);
                 int bottom = (int) Math.clamp(Math.ceil(centerY + pixelHalfY + 2.0), 0.0, height);
-                NativeDrawScissor piece = right > left && bottom > top
-                        ? new NativeDrawScissor(left, top, right - left, bottom - top)
-                        : new NativeDrawScissor(0, 0, 0, 0);
+                DrawScissor piece = right > left && bottom > top
+                        ? new DrawScissor(left, top, right - left, bottom - top)
+                        : new DrawScissor(0, 0, 0, 0);
                 localRegion = localRegion == null ? piece : WorldPostProcessRegion.union(localRegion, piece);
                 if (localRegion == null) localRegionValid = false;
             }

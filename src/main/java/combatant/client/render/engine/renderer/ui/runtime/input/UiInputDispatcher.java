@@ -144,7 +144,7 @@ public final class UiInputDispatcher {
 
     /** Separate script admission fence: a native editor owns all input for its exact origin. */
     public boolean controlScriptInputActive(UiNode origin) {
-        return inputHost == null || !inputHost.nativeTextOwned(origin);
+        return inputHost == null || !inputHost.textOwned(origin);
     }
 
     /** Screen/window/foreign text ownership loss revokes every pending gesture. */
@@ -483,7 +483,7 @@ public final class UiInputDispatcher {
             state.setScrollbarHoverNode(null);
         }
         pruneControls(root);
-        if (inputHost != null) inputHost.pruneNativePointer();
+        if (inputHost != null) inputHost.prunePointerRecord();
     }
 
     private boolean currentControl(ControlSession session, UiNode root) {
@@ -676,7 +676,7 @@ public final class UiInputDispatcher {
         pumpingControls = true;
         try {
             if (inputHost != null) inputHost.synchronize();
-            if (inputHost != null) inputHost.pumpNativePointer(System.nanoTime());
+            if (inputHost != null) inputHost.pumpPointerRecord(System.nanoTime());
             var gestureCapture = drag;
             if (gestureCapture != null && gestureCapture.gesture != null) {
                 var gesture = gestureCapture.gesture;
@@ -816,7 +816,7 @@ public final class UiInputDispatcher {
     /** Cancels the pending click and releases scrollbar capture; existing scroll offsets are retained. */
     public void cancelPointer() {
         if (updatingTree) return;
-        if (inputHost != null) inputHost.discardNativePointer();
+        if (inputHost != null) inputHost.discardPointerRecord();
         if (controls != null) {
             for (int i = 0; i < controls.size(); i++) {
                 var session = controls.get(i);
@@ -846,7 +846,7 @@ public final class UiInputDispatcher {
         pruneInactive(root);
         float lx = logicalX(x), ly = logicalY(y);
         UiHitResult hit = updateHoverLogical(root, lx, ly);
-        if (inputHost != null) inputHost.moveNativePointer(lx, System.nanoTime());
+        if (inputHost != null) inputHost.movePointerRecord(lx, System.nanoTime());
         var active = drag;
         if (active != null && active.gesture != null) {
             advanceGesture(active, root, lx, ly, System.nanoTime(), false);
@@ -889,8 +889,8 @@ public final class UiInputDispatcher {
         // interactive container from supplying its HAND cursor on a disabled row.
         if (overDisabled) {
             cursorManager.apply("not-allowed");
-        } else if (cursorHit.node() != null) {
-            cursorManager.apply(cursorHit.node().style().cursor());
+        } else {
+            cursorManager.apply(cursorHit.node() != null ? cursorHit.node().style().cursor() : "");
         }
         return hit;
     }
@@ -1006,7 +1006,7 @@ public final class UiInputDispatcher {
                 return true;
             }
             if (logicalEvent.button() == 0 && inputHost != null && route != null
-                    && inputHost.beginNativePointer(hit.node(), capture, route, logicalEvent.x(), System.nanoTime())) return true;
+                    && inputHost.beginPointerRecord(hit.node(), capture, route, logicalEvent.x(), System.nanoTime())) return true;
             if (logicalEvent.button() == 0 && route != null) {
                 long epoch = focusEpoch;
                 // The policy belongs to the exact route selected before focus callbacks.
@@ -1093,7 +1093,7 @@ public final class UiInputDispatcher {
         }
 
         var nativeRegistration = state.pressedRegistration();
-        if (inputHost != null && inputHost.finishNativePointer(logicalEvent.x(), logicalEvent.button(), System.nanoTime())) {
+        if (inputHost != null && inputHost.finishPointerRecord(logicalEvent.x(), logicalEvent.button(), System.nanoTime())) {
             if (state.pressedRegistration() == nativeRegistration) state.setPressedNode(null);
             if (acceptsRoot(root)) updateHoverLogical(root, logicalEvent.x(), logicalEvent.y());
             return true;
@@ -1274,7 +1274,7 @@ public final class UiInputDispatcher {
         if (drag != null || state.scrollbarPressed()) return null;
         UiNode focused = state.focusedNode();
         if (focused == null || !pointerEligible(focused, root)) return null;
-        if (state.pressedNode() != null && !(text && inputHost != null && inputHost.nativePointerPending(focused))) return null;
+        if (state.pressedNode() != null && !(text && inputHost != null && inputHost.pointerPending(focused))) return null;
         var pressedCapture = state.pressedRegistration();
         long epoch = focusEpoch, ownership = controlOwnershipEpoch;
         String action = actionFor(focused, 0);
@@ -1287,7 +1287,7 @@ public final class UiInputDispatcher {
         var target = new FocusedTarget(focused, action, capture, route, epoch, ownership, keyboard);
         return eligible && currentFocusedTarget(root, target)
                 && (pressedCapture == null || state.pressedRegistration() == pressedCapture
-                        && inputHost != null && inputHost.nativePointerPending(focused)) ? target : null;
+                        && inputHost != null && inputHost.pointerPending(focused)) ? target : null;
     }
 
     boolean currentFocusedTarget(FocusedTarget target) {

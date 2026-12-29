@@ -10,6 +10,7 @@ package combatant.client.render.engine.renderer.ui.primitive.impl;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.primitive.UiDrawOperation;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
+import combatant.client.render.engine.ui.material.UiEffectPalette;
 import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.render.engine.ui.material.UiStroke;
 
@@ -31,9 +32,20 @@ public final class UiBoxOperations {
 
     public record RoundedRectStrokeAngularGradient(double x, double y, double w, double h,
                                                  float radius, float softness, float thickness,
-                                                 int startArgb, int endArgb, float offset) implements UiDrawOperation {
+                                                 int startArgb, int endArgb, float offset,
+                                                 UiEffectPalette palette) implements UiDrawOperation {
+        public RoundedRectStrokeAngularGradient(double x, double y, double w, double h,
+                                                float radius, float softness, float thickness,
+                                                int startArgb, int endArgb, float offset) {
+            this(x, y, w, h, radius, softness, thickness, startArgb, endArgb, offset,
+                    UiEffectPalette.of(new int[]{startArgb, endArgb}));
+        }
+        public RoundedRectStrokeAngularGradient {
+            palette = java.util.Objects.requireNonNull(palette, "palette");
+        }
         @Override public void encode(UiDrawContext context) {
-            context.box().roundedRectStrokeAngularGradient(x, y, w, h, radius, softness, thickness, startArgb, endArgb, offset);
+            context.box().roundedRectStrokeAngularGradient(x, y, w, h, radius, softness, thickness,
+                    startArgb, endArgb, offset, palette);
         }
     }
 

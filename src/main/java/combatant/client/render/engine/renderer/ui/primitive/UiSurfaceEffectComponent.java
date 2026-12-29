@@ -8,38 +8,33 @@
 package combatant.client.render.engine.renderer.ui.primitive;
 
 import combatant.client.render.engine.renderer.ui.primitive.impl.UiSurfaceEffectOperations;
+import combatant.client.render.engine.ui.material.UiEffectPalette;
 
 public final class UiSurfaceEffectComponent {
     private UiSurfaceEffectComponent() {}
 
     public static UiDrawOperation haloGlow(double x, double y, double w, double h, float radius,
                                            int variant, float phase, float progress, boolean translucent,
-                                           boolean emphasized, int rim, boolean reducedMotion, int color) {
-        return haloGlow(x, y, w, h, radius, variant, phase, progress, translucent,
-                emphasized ? 1.0f : 0.0f, rim, reducedMotion, color);
-    }
-
-    public static UiDrawOperation haloGlow(double x, double y, double w, double h, float radius,
-                                           int variant, float phase, float progress, boolean translucent,
-                                           float emphasized, int rim, boolean reducedMotion, int color) {
+                                           float emphasized, boolean reducedMotion, int color,
+                                           UiEffectPalette palette) {
         return new UiSurfaceEffectOperations.HaloGlow(x, y, w, h, radius, variant, phase, progress,
-                translucent, emphasized, rim, reducedMotion, color);
+                translucent, emphasized, reducedMotion, color, palette);
     }
 
     public static UiDrawOperation gridBeam(double x, double y, double w, double h, float radius,
-                                           int rows, int cols, int variant, boolean light,
-                                           float phase, float duration, float strength, boolean breathe,
-                                           boolean active, boolean reducedMotion, float[] colors, int color) {
-        return new UiSurfaceEffectOperations.GridBeam(x, y, w, h, radius, rows, cols, variant, light,
-                phase, duration, strength, breathe, active, reducedMotion, colors, color);
+                                           int rows, int cols, float phase, float duration, float strength,
+                                           boolean breathe, boolean active, boolean reducedMotion,
+                                           int color, UiEffectPalette palette) {
+        return new UiSurfaceEffectOperations.GridBeam(x, y, w, h, radius, rows, cols, phase, duration,
+                strength, breathe, active, reducedMotion, color, palette);
     }
 
     public static UiDrawOperation metalFx(double x, double y, double w, double h, float radius,
-                                          int preset, boolean light, int variant, float phase, float strength,
-                                          float ringCssPx, float shaderScale, float scale, boolean paused,
-                                          boolean disableGlow, boolean reducedMotion, int color) {
-        return new UiSurfaceEffectOperations.MetalFx(x, y, w, h, radius, preset, light, variant,
-                phase, strength, ringCssPx, shaderScale, scale, paused, disableGlow, reducedMotion, color);
+                                          int variant, float phase, float strength, float ringCssPx,
+                                          float shaderScale, float scale, boolean paused, boolean disableGlow,
+                                          boolean reducedMotion, int color, UiEffectPalette palette) {
+        return new UiSurfaceEffectOperations.MetalFx(x, y, w, h, radius, variant, phase, strength,
+                ringCssPx, shaderScale, scale, paused, disableGlow, reducedMotion, color, palette);
     }
 
     public static UiDrawOperation roundedSmokeFill(double x, double y, double w, double h,

@@ -9,53 +9,40 @@ package combatant.client.features.gui.hud;
 
 import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.render.engine.hud.HudPlacement;
-import combatant.client.config.*;
-import combatant.client.input.CombatantInput;
+import combatant.client.config.SettingDef;
 import combatant.client.config.values.*;
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
-import combatant.client.features.gui.clickgui.settings.SettingTranslationOwner;
-import combatant.client.features.gui.clickgui.settings.TextListSetting;
-import combatant.client.features.gui.hud.script.HudScriptLayouts;
-import combatant.client.features.gui.preview.api.PreviewCatalog;
+import combatant.client.features.gui.hud.metadata.HudElementMetadata;
+import combatant.client.features.gui.hud.metadata.HudElementMetadataResolver;
+import combatant.client.features.gui.hud.metadata.HudPlacementMetadata;
 import combatant.client.render.engine.hud.HudAnchor;
-import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
-import combatant.client.render.engine.text.TextRenderer;
-import combatant.client.runtime.error.ErrorHandler;
-import combatant.client.runtime.error.FailureIsolation;
 import java.util.*;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.resources.language.I18n;
 
 @HudPlacement(value = HudAnchor.AFTER_SUBTITLES, space = HudRenderSpace.UNSCALED_LOGICAL)
-public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProvider, SettingOwner,
-        SettingDefProvider, SettingTranslationOwner, SettingTextMetadataProvider, ConfigProfileAppliedOwner {
+public abstract class BaseHudElement {
 
-    private final HudPlacement placement = getClass().getAnnotation(HudPlacement.class);
     private final String id;
     private final String title;
     private final String description;
-    private final BooleanValue enabled;
-    private final List<SettingDef> settingDefs = new ArrayList<>();
-    private final Map<ConfigValue<?>, SettingDef> settingDefsByValue = new IdentityHashMap<>();
-    private final List<HudGlassSettings> glassTextSources = new ArrayList<>();
+    private final HudAnchor anchor;
+    private final HudRenderSpace renderSpace;
+    private final HudElementSettings settings;
+    private final HudElementSettingOwner settingOwner = new HudElementSettingOwner(this);
     protected float x;
     protected float y;
     protected float width;
     protected float height;
-    private boolean previewEnabled = false;
 
     protected BaseHudElement() {
-        HudElementInfo info = getClass().getAnnotation(HudElementInfo.class);
-        if (info == null) {
-            throw new IllegalStateException(getClass().getName() + " must be annotated with @HudElementInfo");
-        }
-
-        this.id = info.id();
-        this.title = info.displayName();
-        this.description = info.description();
-        this.enabled = new BooleanValue("enabled", info.enabledByDefault());
+        HudElementMetadata metadata = HudElementMetadataResolver.require(getClass());
+        this.id = metadata.id();
+        this.title = metadata.title();
+        this.description = metadata.description();
+        this.settings = new HudElementSettings(id, metadata.enabledByDefault(),
+                () -> combatant.client.runtime.RuntimeGate.canRunHud() && isEnabled());
+        this.anchor = metadata.anchor();
+        this.renderSpace = metadata.renderSpace();
     }
 
     protected BaseHudElement(String id, String title, boolean defaultEnabled) {
@@ -66,7 +53,11 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
         this.id = id;
         this.title = title;
         this.description = description == null ? "" : description;
-        this.enabled = new BooleanValue("enabled", defaultEnabled);
+        this.settings = new HudElementSettings(id, defaultEnabled,
+                () -> combatant.client.runtime.RuntimeGate.canRunHud() && isEnabled());
+        HudPlacementMetadata placement = HudElementMetadataResolver.resolvePlacement(getClass());
+        this.anchor = placement.anchor();
+        this.renderSpace = placement.renderSpace();
     }
 
     protected void onLoaded() {
@@ -76,331 +67,156 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
     }
 
     protected final BooleanValue bool(String configName, boolean def) {
-        return bool(configName, configName, def);
+        return settings.bool(configName, def);
     }
 
     protected final BooleanValue bool(String configName, String settingId, boolean def) {
-        BooleanValue value = new BooleanValue(configName, def);
-        declare(value, SettingDef.bool(settingId, value));
-        return value;
+        return settings.bool(configName, settingId, def);
     }
 
     protected final NumberValue<Integer> num(String configName, int def, int min, int max) {
-        return num(configName, configName, def, min, max);
+        return settings.num(configName, def, min, max);
     }
 
     protected final NumberValue<Integer> num(String configName, String settingId, int def, int min, int max) {
-        NumberValue<Integer> value = new NumberValue<>(configName, def, min, max);
-        declare(value, SettingDef.number(settingId, value));
-        return value;
+        return settings.num(configName, settingId, def, min, max);
     }
 
     protected final NumberValue<Float> num(String configName, float def, float min, float max) {
-        return num(configName, configName, def, min, max);
+        return settings.num(configName, def, min, max);
     }
 
     protected final NumberValue<Float> num(String configName, String settingId, float def, float min, float max) {
-        NumberValue<Float> value = new NumberValue<>(configName, def, min, max);
-        declare(value, SettingDef.number(settingId, value));
-        return value;
+        return settings.num(configName, settingId, def, min, max);
     }
 
     protected final NumberValue<Double> num(String configName, double def, double min, double max) {
-        return num(configName, configName, def, min, max);
+        return settings.num(configName, def, min, max);
     }
 
     protected final NumberValue<Double> num(String configName, String settingId, double def, double min, double max) {
-        NumberValue<Double> value = new NumberValue<>(configName, def, min, max);
-        declare(value, SettingDef.number(settingId, value));
-        return value;
+        return settings.num(configName, settingId, def, min, max);
     }
 
     protected final ModeValue mode(String configName, String def, String... options) {
-        return mode(configName, configName, def, options);
+        return settings.mode(configName, def, options);
     }
 
     protected final ModeValue mode(String configName, String settingId, String def, String... options) {
-        ModeValue value = new ModeValue(configName, def, options);
-        declare(value, SettingDef.mode(settingId, value));
-        return value;
+        return settings.mode(configName, settingId, def, options);
     }
 
     protected final <E extends Enum<E>> EnumValue<E> enumSetting(String configName, E def) {
-        return enumSetting(configName, configName, def);
+        return settings.enumSetting(configName, def);
     }
 
     protected final <E extends Enum<E>> EnumValue<E> enumSetting(String configName, String settingId, E def) {
-        Class<E> enumClass = def.getDeclaringClass();
-        EnumValue<E> value = new EnumValue<>(configName, def, enumClass);
-        declare(value, SettingDef.mode(settingId, value));
-        return value;
+        return settings.enumSetting(configName, settingId, def);
     }
 
     protected final <E extends Enum<E>> EnumValue<E> enumSetting(String configName, E def, Class<E> enumClass) {
-        return enumSetting(configName, configName, def, enumClass);
+        return settings.enumSetting(configName, def, enumClass);
     }
 
     protected final <E extends Enum<E>> EnumValue<E> enumSetting(String configName, String settingId, E def, Class<E> enumClass) {
-        EnumValue<E> value = new EnumValue<>(configName, def, enumClass);
-        declare(value, SettingDef.mode(settingId, value));
-        return value;
+        return settings.enumSetting(configName, settingId, def, enumClass);
     }
 
     @SafeVarargs
     protected final <E extends Enum<E>> EnumValue<E> enumSetting(String configName, E def, E... options) {
-        return enumSetting(configName, configName, def, options);
+        return settings.enumSetting(configName, def, options);
     }
 
     @SafeVarargs
     protected final <E extends Enum<E>> EnumValue<E> enumSetting(String configName, String settingId, E def, E... options) {
-        EnumValue<E> value = new EnumValue<>(configName, def, options);
-        declare(value, SettingDef.mode(settingId, value));
-        return value;
+        return settings.enumSetting(configName, settingId, def, options);
     }
 
     protected final RGBAColorValue color(String configName, String defHex) {
-        return color(configName, configName, defHex);
+        return settings.color(configName, defHex);
     }
 
     protected final RGBAColorValue color(String configName, String settingId, String defHex) {
-        RGBAColorValue value = new RGBAColorValue(configName, defHex);
-        declare(value, SettingDef.color(settingId, value));
-        return value;
+        return settings.color(configName, settingId, defHex);
     }
 
     protected final RGBColorValue colorNoAlpha(String configName, String defHex) {
-        return colorNoAlpha(configName, configName, defHex);
+        return settings.colorNoAlpha(configName, defHex);
     }
 
     protected final RGBColorValue colorNoAlpha(String configName, String settingId, String defHex) {
-        RGBColorValue value = new RGBColorValue(configName, defHex);
-        declare(value, SettingDef.colorNoAlpha(settingId, value));
-        return value;
+        return settings.colorNoAlpha(configName, settingId, defHex);
     }
 
     protected final SetValue textList(String configName) {
-        return textList(configName, configName, PickerMode.ALL);
+        return settings.textList(configName);
     }
 
     protected final SetValue textList(String configName, String settingId, PickerMode pickerMode) {
-        SetValue value = new SetValue(configName);
-        declare(value, SettingDef.textList(settingId, value, pickerMode));
-        return value;
+        return settings.textList(configName, settingId, pickerMode);
     }
 
     protected final ActionBind bind(String configName, String def, BindMode mode) {
-        return bind(configName, configName, def, mode);
+        return settings.bind(configName, def, mode);
     }
 
     protected final ActionBind bind(String configName, String settingId, String def, BindMode mode) {
-        KeyBindValue value = new KeyBindValue(configName, def);
-        declare(value, SettingDef.bind(settingId, value, mode));
-        ActionBind bind = new ActionBind(value, mode, () -> combatant.client.runtime.RuntimeGate.canRunHud() && isEnabled());
-        bind.attach(CombatantInput.bindings(), id + ":" + configName);
-        return bind;
+        return settings.bind(configName, settingId, def, mode);
     }
 
     protected final BooleanGroupValue group(String configName, List<BooleanGroupValue.Member> members) {
-        return group(configName, configName, members);
+        return settings.group(configName, members);
     }
 
     protected final BooleanGroupValue group(String configName, String settingId, List<BooleanGroupValue.Member> members) {
-        BooleanGroupValue value = new BooleanGroupValue(configName, members);
-        declare(value, SettingDef.group(settingId, value));
-        return value;
+        return settings.group(configName, settingId, members);
     }
 
     protected final <V extends ConfigValue<?>> V visibleWhen(V value, BooleanSupplier supplier) {
-        SettingDef def = settingDefsByValue.get(value);
-        if (def != null) {
-            def.visibleWhen(supplier);
-        }
-        return value;
+        return settings.visibleWhen(value, supplier);
     }
 
     protected final <V extends ConfigValue<?>> V declareSetting(V value, Function<V, SettingDef> factory) {
-        return declareSetting(value, factory.apply(value));
+        return settings.declareSetting(value, factory);
     }
 
-    protected final HudGlassSettings declareGlassSettings(HudGlassSettings settings) {
-        if (settings == null) return null;
-        glassTextSources.add(settings);
-        for (SettingDef def : settings.settings()) declare(def.value(), def);
-        return settings;
+    protected final HudGlassSettings declareGlassSettings(HudGlassSettings glass) {
+        return settings.declareGlassSettings(glass);
     }
 
-    @Override
-    public SettingTextMetadata textMetadata(ConfigValue<?> value) {
-        for (HudGlassSettings settings : glassTextSources) {
-            SettingTextMetadata metadata = settings.textMetadata(value);
-            if (metadata != null) return metadata;
-        }
-        return null;
+    protected final void registerGlassTextSource(HudGlassSettings glass) {
+        settings.addGlassTextSource(glass);
     }
 
     protected final void exposeEnabledSetting() {
-        SettingDef def = enabledSettingDef();
-        settingDefs.addFirst(def);
-        settingDefsByValue.put(enabled, def);
+        settings.exposeEnabledSetting();
     }
 
     protected final <V extends ConfigValue<?>> V declareSetting(V value, SettingDef def) {
-        declare(value, def);
-        return value;
+        return settings.declareSetting(value, def);
     }
 
     protected final SettingDef settingDef(ConfigValue<?> value) {
-        return settingDefsByValue.get(value);
+        return settings.settingDef(value);
     }
 
     protected final SettingDef enabledSettingDef() {
-        return SettingDef.bool(enabled);
-    }
-
-    public void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
-        if (event == null) return;
-        event.font("Inter", 400)
-                .font("Inter", 700)
-                .font("Inter", 500)
-                .font("Onest", 500)
-                .font("Onest", 400)
-                .font("Onest", 700)
-                .font("Montserrat", 500)
-                .font("Montserrat", 700)
-                .font("Comfortaa", 400)
-                .font("Icons", 400)
-                .font("IconsNur", 400)
-                .font("WeatherIcons", 400)
-                .font("MediaPlayer", 400);
+        return settings.enabledSettingDef();
     }
 
     public void onTick() {
     }
 
-    public final void tickSafely() {
-        if (!ErrorHandler.canRun(this)) return;
-        try (HudScriptLayouts.OwnerScope ignored = HudScriptLayouts.ownerScope(this)) {
-            onTick();
-        } catch (RuntimeException failure) {
-            FailureIsolation.reportComponent(this, getTitle(), "tick", failure);
-        }
-    }
-
-    public void renderEngine(UiDrawContext renderer,
-                             TextRenderer textRenderer,
-                             GuiGraphicsExtractor ctx,
-                             float tickDelta,
-                             int screenW,
-                             int screenH) {
-    }
-
-    public final void renderEngineSafely(UiDrawContext renderer,
-                                         TextRenderer textRenderer,
-                                         GuiGraphicsExtractor ctx,
-                                         float tickDelta,
-                                         int screenW,
-                                         int screenH) {
-        if (!ErrorHandler.canRun(this)) return;
-        try (HudScriptLayouts.OwnerScope ignored = HudScriptLayouts.ownerScope(this)) {
-            renderEngine(renderer, textRenderer, ctx, tickDelta, screenW, screenH);
-        } catch (RuntimeException failure) {
-            FailureIsolation.reportComponent(this, getTitle(), "render", failure);
-        }
-    }
-
-    public void renderEngineForeground(UiDrawContext renderer,
-                                       TextRenderer textRenderer,
-                                       GuiGraphicsExtractor ctx,
-                                       float tickDelta,
-                                       int screenW,
-                                       int screenH) {
-    }
-
-    public final void renderEngineForegroundSafely(UiDrawContext renderer,
-                                                   TextRenderer textRenderer,
-                                                   GuiGraphicsExtractor ctx,
-                                                   float tickDelta,
-                                                   int screenW,
-                                                   int screenH) {
-        if (!ErrorHandler.canRun(this)) return;
-        try (HudScriptLayouts.OwnerScope ignored = HudScriptLayouts.ownerScope(this)) {
-            renderEngineForeground(renderer, textRenderer, ctx, tickDelta, screenW, screenH);
-        } catch (RuntimeException failure) {
-            FailureIsolation.reportComponent(this, getTitle(), "render foreground", failure);
-        }
-    }
-
-    /**
-     * Records native GUI glyphs after Combatant's deferred HUD batches have been
-     * inserted into the vanilla GUI stream. This is intended for content which
-     * must use Minecraft's font renderer while still appearing above engine
-     * backgrounds, blur and shadows.
-     */
-    public void renderNativeHudOverlay(GuiGraphicsExtractor ctx,
-                                       int screenW,
-                                       int screenH) {
-    }
-
-    public final void renderNativeHudOverlaySafely(GuiGraphicsExtractor ctx, int screenW, int screenH) {
-        if (!ErrorHandler.canRun(this)) return;
-        try (HudScriptLayouts.OwnerScope ignored = HudScriptLayouts.ownerScope(this)) {
-            renderNativeHudOverlay(ctx, screenW, screenH);
-        } catch (RuntimeException failure) {
-            FailureIsolation.reportComponent(this, getTitle(), "native overlay", failure);
-        }
-    }
-
-    /** Optional, explicitly supported sample presentation using the production painter. */
-    public PreviewCatalog.Definition<?, ?> previewDefinition() {
-        return null;
-    }
-
-    public boolean usesEngineRenderer() {
-        return false;
-    }
-
-    public boolean isMouseOverInteractive(float mx, float my) {
-        return false;
-    }
-
-    public final boolean isMouseOverInteractiveSafely(float mx, float my) {
-        if (!ErrorHandler.canRun(this)) return false;
-        try (HudScriptLayouts.OwnerScope ignored = HudScriptLayouts.ownerScope(this)) {
-            return isMouseOverInteractive(mx, my);
-        } catch (RuntimeException failure) {
-            FailureIsolation.reportComponent(this, getTitle(), "hit test", failure);
-            return false;
-        }
-    }
-
-    public boolean onMouseClicked(float mx, float my, int button) {
-        return false;
-    }
-
-    public final boolean mouseClickedSafely(float mx, float my, int button) {
-        if (!ErrorHandler.canRun(this)) return false;
-        try (HudScriptLayouts.OwnerScope ignored = HudScriptLayouts.ownerScope(this)) {
-            return onMouseClicked(mx, my, button);
-        } catch (RuntimeException failure) {
-            FailureIsolation.reportComponent(this, getTitle(), "mouse click", failure);
-            return false;
-        }
-    }
-
     public final HudAnchor hudAnchor() {
-        return placement.value();
+        return anchor;
     }
 
     public final HudRenderSpace getRenderSpace() {
-        return placement.space();
-    }
-
-    public int getRenderOrder() {
-        return 0;
+        return renderSpace;
     }
 
     public final void postInit() {
-        ConfigSerializer.load(this);
+        HudElementPersistence.load(this);
         onLoaded();
     }
 
@@ -408,65 +224,34 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
         return id;
     }
 
-    public final String getTitle() {
-        return translateTitle(title, getTranslationKeyPrefix(), id);
+    public final String rawTitle() {
+        return title;
     }
 
-    public final String getDescription() {
-        if (description != null && !description.isBlank()) {
-            String translated = I18n.get(description);
-            if (!translated.equals(description)) return translated;
-        }
-        return "";
+    public final String rawDescription() {
+        return description;
     }
 
-    private static String translateTitle(String fallback, String prefix, String id) {
-        List<String> keys = new ArrayList<>(3);
-        if (prefix != null && prefix.startsWith("setting.draggable.")) {
-            keys.add("hud.draggable." + id);
-            keys.add("hud.draggable." + id + ".title");
-        } else if (prefix != null && prefix.startsWith("setting.hud_element.")) {
-            keys.add("hud.static." + id);
-            keys.add("hud.static." + id + ".title");
-        }
-        keys.add("hud." + id);
-        for (String key : keys) {
-            if (key == null || key.isBlank()) continue;
-            String translated = I18n.get(key);
-            if (!translated.equals(key)) {
-                return translated;
-            }
-        }
-        return fallback == null ? "" : fallback;
-    }
-
-    public boolean isEnabled() {
-        return enabled.get() || previewEnabled;
-    }
-
-    /**
-     * Lets an element finish a closing transition after its enabled value becomes false.
-     * Disabled elements remain skipped by default.
-     */
-    public boolean shouldRenderWhenDisabled() {
+    /** Presentation overrides when a preview definition is registered for this element. */
+    public boolean supportsPreview() {
         return false;
     }
 
+    public boolean isEnabled() {
+        return settings.enabledValue().get();
+    }
+
     public void setEnabled(boolean value) {
-        enabled.set(value);
-        ConfigSerializer.requestSave(this);
+        settings.enabledValue().set(value);
+        HudElementPersistence.requestSave(this);
     }
 
     public void setRuntimeEnabledTransient(boolean value) {
-        enabled.set(value);
-    }
-
-    public void setPreviewEnabled(boolean value) {
-        previewEnabled = value;
+        settings.enabledValue().set(value);
     }
 
     public BooleanValue enabledValue() {
-        return enabled;
+        return settings.enabledValue();
     }
 
     public float getX() {
@@ -501,43 +286,34 @@ public abstract class BaseHudElement implements JsonConfigObject, ConfigNameProv
         return mx >= x && mx <= x + width && my >= y && my <= y + height;
     }
 
-    @Override
+    public final HudElementSettingOwner settingOwner() {
+        return settingOwner;
+    }
+
+    HudElementSettings settings() {
+        return settings;
+    }
+
     public final String name() {
         return id;
     }
 
-    @Override
     public final void saveConfig() {
-        ConfigSerializer.requestSave(this);
+        HudElementPersistence.requestSave(this);
     }
 
-    @Override
     public void afterProfileApplied(boolean allowSave) {
         if (allowSave) saveConfig();
     }
 
-    @Override
     public final List<SettingDef> getSettingDefs() {
-        return new ArrayList<>(settingDefs);
+        return settings.definitionsCopy();
     }
 
-    @Override
+    public abstract String getConfigName();
+
     public List<ConfigValue<?>> getConfigValues() {
-        Map<String, ConfigValue<?>> map = new LinkedHashMap<>();
-        map.put(enabled.getName(), enabled);
-        collectExtraConfigValues(map);
-        for (SettingDef def : settingDefs) {
-            ConfigValue<?> v = def.value();
-            if (v != null) {
-                map.put(v.getName(), v);
-            }
-        }
-        return new ArrayList<>(map.values());
-    }
-
-    private void declare(ConfigValue<?> value, SettingDef def) {
-        settingDefs.add(def);
-        settingDefsByValue.put(value, def);
+        return HudElementPersistence.configValues(settings, this::collectExtraConfigValues);
     }
 
 }

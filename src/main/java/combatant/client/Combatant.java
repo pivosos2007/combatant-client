@@ -20,8 +20,6 @@ import combatant.client.features.account.AccountConfig;
 import combatant.client.features.command.CommandManager;
 import combatant.client.features.command.VanillaChatRuntimeCleanup;
 import combatant.client.features.gui.chat.diagnostics.FailureDiagnostics;
-import combatant.client.features.gui.clickgui.ClickGuiRenderer;
-import combatant.client.features.gui.clickgui.settings.I18nPreflightContributors;
 import combatant.client.features.gui.hud.HudElements;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.nondraggable.StaticHudElementBootstrap;
@@ -120,17 +118,6 @@ public class Combatant implements ClientModInitializer {
             }
         });
         ClientRuntime.registerParticipant(AutomationRuntime.INSTANCE.shutdownParticipant());
-        ClientRuntime.registerParticipant(new RuntimeShutdownParticipant() {
-            @Override
-            public String id() {
-                return "clickgui";
-            }
-
-            @Override
-            public void shutdown(RuntimeShutdownContext context) {
-                ClickGuiRenderer.shutdownForRuntime();
-            }
-        });
         ClientRuntime.registerParticipant(new RuntimeShutdownParticipant() {
             @Override
             public String id() {
@@ -256,7 +243,6 @@ public class Combatant implements ClientModInitializer {
         Events.BUS.register(ModuleBindInputHandler.INSTANCE);
         HudElements.init();
         StaticHudElementBootstrap.init(); // init vanilla HUD elements config
-        Events.BUS.register(I18nPreflightContributors.INSTANCE);
         Events.BUS.register(RotationManager.INSTANCE);
         Events.BUS.register(AttackPressing.INSTANCE);
         Events.BUS.register(InventorySwap.INSTANCE);

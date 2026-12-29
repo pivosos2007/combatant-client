@@ -46,7 +46,7 @@ public record PatchPipelineDescriptor(String label,
                                       AdvancedDepthMode depthMode,
                                       AdvancedCullMode cullMode,
                                       List<GpuFormat> colorFormats,
-                                      @Nullable GpuFormat depthFormat) implements NativeGraphicsDescriptor {
+                                      @Nullable GpuFormat depthFormat) implements GraphicsPipelineDescriptor {
     /**
      * Copies the ordered color formats and normalizes optional state. Does not validate
      * format aspects or shader compatibility.
@@ -59,7 +59,7 @@ public record PatchPipelineDescriptor(String label,
         if (vertexShader == null || tessControlShader == null || tessEvaluationShader == null || fragmentShader == null) {
             throw new IllegalArgumentException("patch pipeline requires vertex/tess-control/tess-evaluation/fragment stages");
         }
-        if (vertexLayout == null || vertexLayout.nativeFormat() == null) {
+        if (vertexLayout == null || vertexLayout.vertexFormat() == null) {
             throw new IllegalArgumentException("patch pipeline requires a native vertex layout");
         }
         if (controlPoints < 1 || controlPoints > 32) {

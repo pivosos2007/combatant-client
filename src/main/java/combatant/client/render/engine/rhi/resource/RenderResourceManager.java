@@ -38,8 +38,8 @@ public final class RenderResourceManager implements AutoCloseable {
     private final SamplerCache samplerCache = new SamplerCache();
     private final GlyphAtlasManager glyphAtlasManager = new GlyphAtlasManager();
     private final ReadOnlyTableArena readOnlyTables = new ReadOnlyTableArena();
-    private final NativeMeshPipelineCache nativeMeshPipelines = new NativeMeshPipelineCache();
-    private final NativeComputePipelineCache nativeComputePipelines = new NativeComputePipelineCache();
+    private final MeshPipelineCache nativeMeshPipelines = new MeshPipelineCache();
+    private final ComputePipelineCache nativeComputePipelines = new ComputePipelineCache();
     private long frameId;
     private boolean hdrFramebufferSupported = true;
 
@@ -311,14 +311,14 @@ public final class RenderResourceManager implements AutoCloseable {
     /**
      * @return borrowed native pipeline cache; callers must not close cached handles
      */
-    public NativeMeshPipelineCache nativeMeshPipelines() {
+    public MeshPipelineCache nativeMeshPipelines() {
         return nativeMeshPipelines;
     }
 
     /**
      * @return borrowed native compute pipeline cache; callers must not close cached handles
      */
-    public NativeComputePipelineCache nativeComputePipelines() {
+    public ComputePipelineCache nativeComputePipelines() {
         return nativeComputePipelines;
     }
 
@@ -332,7 +332,7 @@ public final class RenderResourceManager implements AutoCloseable {
      * @param descriptors non-null descriptors for the replacement generation
      * @return counts of unique compiled and explicitly unsupported descriptors
      */
-    public NativeMeshPipelineCache.GenerationStats replaceNativePipelineGeneration(
+    public MeshPipelineCache.GenerationStats replaceNativePipelineGeneration(
             AdvancedShaderBackend backend, Collection<MeshPipelineDescriptor> descriptors) {
         return nativeMeshPipelines.replaceGeneration(backend, descriptors, retirementQueue);
     }

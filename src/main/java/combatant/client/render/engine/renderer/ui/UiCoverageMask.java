@@ -28,8 +28,36 @@ final class UiCoverageMask {
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("UICoverageFilter");
     private static final ShaderUniformBindings.Writer WRITER = BLOCK.writer();
     private static final int EXTRACT = 0, DILATE = 1, ERODE = 2, GAUSSIAN = 3, TINT = 4, REDUCE = 5, EXPAND = 6;
+    private static final ThreadLocal<MultiscalePass> MULTISCALE_PASS = ThreadLocal.withInitial(MultiscalePass::new);
 
     private UiCoverageMask() {}
+
+    static final class MultiscalePass implements UiMultiscaleFilter.Pass {
+        GpuSampler sampler;
+        boolean vertical;
+
+        @Override
+        public void draw(UiMultiscaleFilter.Operation operation, GpuTextureView input,
+                         GpuTextureView output, float amount) {
+            pass(input, output, sampler, switch (operation) {
+                case REDUCE -> REDUCE;
+                case GAUSSIAN -> GAUSSIAN;
+                case EXPAND -> EXPAND;
+            }, vertical, amount, 0);
+        }
+    }
+
+    static MultiscalePass acquireMultiscalePass(GpuSampler sampler, boolean vertical) {
+        MultiscalePass pass = MULTISCALE_PASS.get();
+        pass.sampler = sampler;
+        pass.vertical = vertical;
+        return pass;
+    }
+
+    static void releaseMultiscalePass(MultiscalePass pass) {
+        pass.sampler = null;
+        pass.vertical = false;
+    }
 
     static TransientTargetDescriptor descriptor(int width, int height, boolean second) {
         return UiTransientTargetDescriptors.coverage(width, height, second);
@@ -51,6 +79,14 @@ final class UiCoverageMask {
     static GpuTextureView filter(GpuTextureView source, GpuTextureView first, GpuTextureView second,
                                  PixelSupport support, GpuSampler sampler) {
         if (support.identity()) return source;
+        return filter(source, first, second, support.radiusX(), support.radiusY(),
+                support.spreadX(), support.spreadY(), sampler);
+    }
+
+    static GpuTextureView filter(GpuTextureView source, GpuTextureView first, GpuTextureView second,
+                                 float radiusX, float radiusY, float spreadX, float spreadY,
+                                 GpuSampler sampler) {
+        if (radiusX == 0f && radiusY == 0f && spreadX == 0f && spreadY == 0f) return source;
         requirePair(source, first);
         requirePair(source, second);
         requirePair(first, second);
@@ -61,10 +97,10 @@ final class UiCoverageMask {
             boolean vertical = (step & 1) != 0;
             boolean morphology = step < 2;
             float amount = switch (step) {
-                case 0 -> support.spreadX();
-                case 1 -> support.spreadY();
-                case 2 -> support.radiusX();
-                default -> support.radiusY();
+                case 0 -> spreadX;
+                case 1 -> spreadY;
+                case 2 -> radiusX;
+                default -> radiusY;
             };
             if (amount == 0f) continue;
             int mode = morphology ? (amount > 0f ? DILATE : ERODE) : GAUSSIAN;
@@ -73,12 +109,12 @@ final class UiCoverageMask {
             do {
                 float part = morphology ? Math.min(remaining, UiCoverageFilter.MAX_DIRECT_SUPPORT) : remaining;
                 if (!morphology && part > UiCoverageFilter.MAX_DIRECT_SUPPORT) {
-                    UiMultiscaleFilter.render(current, next, part, vertical, (operation, input, output, parameter) ->
-                            pass(input, output, sampler, switch (operation) {
-                                case REDUCE -> REDUCE;
-                                case GAUSSIAN -> GAUSSIAN;
-                                case EXPAND -> EXPAND;
-                            }, vertical, parameter, 0));
+                    MultiscalePass sink = acquireMultiscalePass(sampler, vertical);
+                    try {
+                        UiMultiscaleFilter.render(current, next, part, vertical, sink);
+                    } finally {
+                        releaseMultiscalePass(sink);
+                    }
                 } else pass(current, next, sampler, mode, vertical, part, 0);
                 var swap = current;
                 current = next;

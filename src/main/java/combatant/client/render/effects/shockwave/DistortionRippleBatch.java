@@ -18,7 +18,7 @@ import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.postprocess.PostProcessRenderResult;
 import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import java.util.List;
 import net.minecraft.world.phys.Vec3;
@@ -68,10 +68,10 @@ public record DistortionRippleBatch(List<Ripple> ripples, Settings settings) {
         if (camera == null || !matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, INVERSE_VIEW_PROJECTION)) {
             return PostProcessRenderResult.NONE;
         }
-        NativeDrawScissor region = null;
+        DrawScissor region = null;
         if (allowLocalRegion && matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, VIEW_PROJECTION)) {
             boolean bounded = true;
-            NativeDrawScissor union = null;
+            DrawScissor union = null;
             for (Ripple ripple : ripples) {
                 double footprint = ripple.footprint();
                 double envelope = ripple.envelope();
@@ -95,7 +95,7 @@ public record DistortionRippleBatch(List<Ripple> ripples, Settings settings) {
                     break;
                 }
                 double cx = ripple.center().x, cz = ripple.center().z;
-                NativeDrawScissor piece = WorldPostProcessRegion.project(
+                DrawScissor piece = WorldPostProcessRegion.project(
                         VIEW_PROJECTION, camera,
                         cx - horizontal, bottom, cz - horizontal,
                         cx + horizontal, top, cz + horizontal,
@@ -123,8 +123,10 @@ public record DistortionRippleBatch(List<Ripple> ripples, Settings settings) {
                 .vec4("u_DepthTransform", reverseZ ? 1.0f : 2.0f, reverseZ ? 0.0f : -1.0f, 0.0f, 0.0f);
         int index = 0;
         for (Ripple ripple : ripples) {
-            Vec3 center = ripple.center.subtract(camera);
-            WRITER.vec4("u_Ripples", index++, (float) center.x, (float) center.y, (float) center.z, ripple.radius);
+            WRITER.vec4("u_Ripples", index++,
+                    (float) (ripple.center.x - camera.x),
+                    (float) (ripple.center.y - camera.y),
+                    (float) (ripple.center.z - camera.z), ripple.radius);
             WRITER.vec4("u_Ripples", index++, ripple.width, ripple.footprint, ripple.envelope, ripple.strength);
             WRITER.vec4("u_Ripples", index++, ripple.seed, 0.0f, 0.0f, 0.0f);
             putColor(index++, ripple.color0);

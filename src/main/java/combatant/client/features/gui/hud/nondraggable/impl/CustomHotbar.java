@@ -6,7 +6,6 @@
  */
 
 package combatant.client.features.gui.hud.nondraggable.impl;
-import combatant.client.config.ConfigSingleton;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.config.values.*;
@@ -46,7 +45,6 @@ import net.minecraft.world.item.ItemStack;
 import static combatant.client.features.theme.Theme.theme;
 
 @HudElementRegister(order = 30)
-@ConfigSingleton
 public final class CustomHotbar extends AbstractHudElement {
 
     private static final UiGlassOpticsSpec HOTBAR_GLASS = UiGlassOpticsSpec.LIQUID

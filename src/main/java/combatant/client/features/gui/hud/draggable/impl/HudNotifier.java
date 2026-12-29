@@ -6,7 +6,6 @@
  */
 
 package combatant.client.features.gui.hud.draggable.impl;
-import combatant.client.config.ConfigSingleton;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.text.TextRole;
@@ -68,7 +67,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 
 @HudElementRegister(order = 80)
-@ConfigSingleton
 public final class HudNotifier extends DraggableHudElement {
 
     private static final long CLOCK_ORIGIN_NANOS = MonotonicClock.nowNanos();

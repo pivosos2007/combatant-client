@@ -103,7 +103,7 @@ public final class SamplerCache {
                     "[RHI] Negotiated native sampler fallback: %s; requested=%s; effective=%s",
                     reason, requested, resolution.effective());
         }
-        return new OwnedSampler(RhiNativeSampler.create(device, resolution.effective(), texture.getFormat()), resolution);
+        return new OwnedSampler(RhiSamplerBackend.create(device, resolution.effective(), texture.getFormat()), resolution);
     }
 
     /**

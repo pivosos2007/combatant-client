@@ -7,6 +7,8 @@
 
 package combatant.client.features.module.modules.visuals.finder;
 
+import combatant.client.features.module.ModuleText;
+
 import combatant.client.render.engine.world.WorldRenderContributions;
 import combatant.client.config.CommonSetting;
 import combatant.client.config.SettingId;
@@ -59,7 +61,7 @@ public abstract class ChunkFinderModule<R extends ChunkMarkers.Hit> extends Shad
         this.lineColor = new RGBAColorValue("line_color", defaultLineHex);
         ChunkMarkers.Settings settings = new ChunkMarkers.Settings(
                 scanRadius, markerY, minMarkerDistance, tracers, beams, chatAlerts, soundAlerts, fillColor, lineColor);
-        this.markers = new ChunkMarkers<>(settings, this::getDisplayName, this::analysisSignature,
+        this.markers = new ChunkMarkers<>(settings, () -> ModuleText.displayName(this), this::analysisSignature,
                 this::analyzeChunk, chunksPerTick, microsPerTick);
     }
 

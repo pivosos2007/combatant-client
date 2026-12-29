@@ -13,7 +13,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
  * Backend-agnostic description of the native vertex layout currently used by a pipeline.
  */
 public record VertexLayoutSpec(String id,
-                               VertexFormat nativeFormat,
+                               VertexFormat vertexFormat,
                                com.mojang.renderpearl.api.pipeline.PrimitiveTopology primitive) {
     public static VertexLayoutSpec of(String id, VertexFormat format, com.mojang.renderpearl.api.pipeline.PrimitiveTopology primitive) {
         return new VertexLayoutSpec(id != null ? id : "unknown", format, primitive != null ? primitive : com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES);

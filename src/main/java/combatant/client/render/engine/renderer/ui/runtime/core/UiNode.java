@@ -79,7 +79,11 @@ public final class UiNode {
     private final ObjectArrayList<UiNode> children = new ObjectArrayList<>();
     private UiProps props;
     private boolean runtimePropsPrepared;
+    private boolean lastPatchChangedLayout;
     private UiStyle style;
+    private int scrollAxes;
+    private boolean scrollRelevant = true;
+    private boolean scrollChildRelevant = true;
     private String styleClass;
     private Map<String, String> events = Map.of();
     private Map<String, Object> metadata = Map.of();
@@ -94,6 +98,7 @@ public final class UiNode {
     private int measuredDefiniteAxes;
     private AllocationMeasurement allocationMeasurement;
     private PreparedText intrinsicText, allocatedText, publishedText;
+    private TextRenderer publishedTextFallback;
 
     /** Immutable request/result pair. The request's renderer is borrowed on the UI owner thread. */
     public record PreparedText(UiTextRenderer.LayoutRequest request, UiTextRenderer.TextLayout layout) { }
@@ -124,6 +129,7 @@ public final class UiNode {
     /** Publishes only the actual assigned content width, not an intrinsic or flex/grid probe. */
     public void publishPreparedText(UiTextRenderer renderer, TextRenderer fallback, float contentWidth) {
         publishedText = measureText(renderer, fallback, contentWidth, true);
+        publishedTextFallback = fallback;
     }
 
     /** Returns null while layout is dirty or the borrowed font generation is no longer current.
@@ -132,6 +138,12 @@ public final class UiNode {
         if (publishedText == null || measureDirty() || assignmentDirty()
                 || publishedText.request().fontGeneration() != Fonts.generation()) return null;
         return publishedText;
+    }
+
+    /** As {@link #preparedText()}, additionally requiring the same authored fallback renderer. */
+    public PreparedText preparedText(TextRenderer fallback) {
+        if (publishedTextFallback != fallback) return null;
+        return preparedText();
     }
 
     private static final class AllocationMeasurement {
@@ -225,6 +237,7 @@ public final class UiNode {
     public void finishAssignment(int axes) {
         assignedDefiniteAxes = axes;
         layoutDirty &= ~ASSIGN_DIRTY;
+        refreshScrollRelevant();
         if (!componentIdentities.isEmpty()) {
             componentLayoutBounds = bounds;
             var snapshot = geometrySnapshot();
@@ -329,6 +342,7 @@ public final class UiNode {
             node.props = props;
             node.runtimePropsPrepared = runtimePropsPrepared;
             node.style = style;
+            node.refreshScrollAxes();
             node.styleClass = styleClass;
             node.events = events;
             node.metadata = metadata;
@@ -578,6 +592,7 @@ public final class UiNode {
      * never modified; the map is copied once on the first actual patch, not per frame.
      */
     public boolean patchProps(Map<String, ?> patch) {
+        lastPatchChangedLayout = false;
         if (patch == null || patch.isEmpty()) return false;
         if (!runtimePropsPrepared) {
             if (!props.differsFrom(patch)) return false;
@@ -586,11 +601,19 @@ public final class UiNode {
         }
         boolean layoutChanged = UiPropLayoutDependency.requiresLayout(type, props, patch);
         boolean changed = props.updateRuntime(patch);
-        if (changed && layoutChanged) invalidateLayout();
+        if (changed && layoutChanged) {
+            invalidateLayout();
+            lastPatchChangedLayout = true;
+        }
         if (changed && (patch.containsKey("disabled") || patch.containsKey("stateValues"))) {
             syncDisabledState();
         }
         return changed;
+    }
+
+    /** Whether the most recent {@link #patchProps(Map)} call on this node changed layout inputs. */
+    boolean lastPatchChangedLayout() {
+        return lastPatchChangedLayout;
     }
 
     /** Bind a program property once per tree revision; render-thread-only. */
@@ -729,10 +752,62 @@ public final class UiNode {
             UiComponentPublicationQueue.preserveScopedOutputs(this, previous);
         }
         this.style = spec.style();
+        refreshScrollAxes();
         this.styleClass = spec.styleClass();
         this.events = spec.events();
         this.metadata = spec.metadata();
         syncDisabledState();
+    }
+
+    /** Cached scroll axes resolved from type and overflow: bit 0 horizontal, bit 1 vertical. */
+    public int scrollAxes() {
+        return scrollAxes;
+    }
+
+    /** True when this node or any descendant can scroll or holds retained scroll state. */
+    public boolean scrollRelevant() {
+        return scrollRelevant;
+    }
+
+    /** True when at least one direct child subtree contains scrolling nodes or state. */
+    public boolean scrollChildRelevant() {
+        return scrollChildRelevant;
+    }
+
+    private void refreshScrollAxes() {
+        scrollRelevant = true;
+        UiStyle current = style;
+        if (current == null) {
+            scrollAxes = 0;
+            return;
+        }
+        UiOverflow overflow = current.overflow();
+        int axes = overflow == UiOverflow.SCROLL_X || overflow == UiOverflow.SCROLL
+                || type == UiNodeType.SCROLL && overflow != UiOverflow.SCROLL_Y ? 1 : 0;
+        if (overflow == UiOverflow.SCROLL_Y || overflow == UiOverflow.SCROLL
+                || type == UiNodeType.SCROLL && overflow != UiOverflow.SCROLL_X) axes |= 2;
+        scrollAxes = axes;
+        if (axes != 0) {
+            scrollRelevant = true;
+            scrollChildRelevant = true;
+            for (UiNode ancestor = parent; ancestor != null; ancestor = ancestor.parent) {
+                ancestor.scrollRelevant = true;
+                ancestor.scrollChildRelevant = true;
+            }
+        }
+    }
+
+    private void refreshScrollRelevant() {
+        var kids = children;
+        boolean childRelevant = false;
+        for (int i = 0, size = kids.size(); i < size; i++) {
+            if (kids.get(i).scrollRelevant) {
+                childRelevant = true;
+                break;
+            }
+        }
+        scrollChildRelevant = childRelevant;
+        scrollRelevant = scrollAxes != 0 || state.hasAnyScrollState() || childRelevant;
     }
 
     /** Writes only into provisional storage, never the journaled live props. The reconciler

@@ -26,7 +26,7 @@ public final class ModuleNotifications implements ClientServiceProvider {
             NotificationMessage.Kind kind = ModuleStateEvents.isToggleSoundSuppressed()
                     ? NotificationMessage.Kind.SILENT_MODULE_STATE
                     : NotificationMessage.Kind.MODULE_STATE;
-            NotificationMessage message = NotificationMessage.state(module.getClass(), kind, module.getDisplayName(), enabled);
+            NotificationMessage message = NotificationMessage.state(module.getClass(), kind, ModuleText.displayName(module), enabled);
             NotificationChannels.publish(ClientNotificationChannel.class, message);
         }));
     }

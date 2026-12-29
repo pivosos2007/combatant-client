@@ -83,6 +83,7 @@ public final class UiState {
     private boolean marqueeForward = true;
     private long marqueeHoldUntilNanos;
     private long marqueeLastNanos;
+    private String marqueeText = "";
     private float contentWidth;
     private float contentHeight;
     private UiVirtualViewport virtualViewport;
@@ -223,6 +224,7 @@ public final class UiState {
             else motionSignals.put(name, binding);
             return safeTarget;
         }
+        if (binding.settled(safeTarget, duration, curve)) return safeTarget;
         return scope.sample(binding, safeTarget, duration, curve, nowNanos);
     }
 
@@ -278,6 +280,12 @@ public final class UiState {
     public long lastScrollTickNanos() { return lastScrollTickNanos; }
     public boolean hasScrollInteraction() { return scrollInteractionSeen; }
     public boolean hasScrollTick() { return scrollTickSeen; }
+
+    /** True when scroll ticks, offsets, targets or direct ownership can have observable work. */
+    public boolean hasAnyScrollState() {
+        return scrollTickSeen || directScrollPending || directScrollOwner != null
+                || scrollX != 0f || scrollY != 0f || targetScrollX != 0f || targetScrollY != 0f;
+    }
     public boolean scrollbarHovered() { return scrollbarHovered; }
     public boolean scrollbarDragging() { return scrollbarDragging; }
     public float scrollbarDragGrab() { return scrollbarDragGrab; }
@@ -286,6 +294,7 @@ public final class UiState {
     public boolean marqueeForward() { return marqueeForward; }
     public long marqueeHoldUntilNanos() { return marqueeHoldUntilNanos; }
     public long marqueeLastNanos() { return marqueeLastNanos; }
+    public String marqueeText() { return marqueeText; }
 
     public void setHovered(boolean hovered) {
         this.hovered = hovered;
@@ -414,6 +423,7 @@ public final class UiState {
     public void setMarqueeForward(boolean value) { this.marqueeForward = value; }
     public void setMarqueeHoldUntilNanos(long value) { this.marqueeHoldUntilNanos = value; }
     public void setMarqueeLastNanos(long value) { this.marqueeLastNanos = value; }
+    public void setMarqueeText(String value) { this.marqueeText = value == null ? "" : value; }
 
     public void setContentSize(float contentWidth, float contentHeight) {
         this.contentWidth = Math.max(0.0f, contentWidth);

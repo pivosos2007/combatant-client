@@ -128,6 +128,32 @@ final class UiSurfaceCompositorTest {
     }
 
     @Test
+    void spatialMasksAndScratchRejectPairwiseAliasesBeforeGpuWork() {
+        var source = view(texture(GpuFormat.RGBA8_UNORM), 0, 320, 180, false);
+        var maskStorage = texture(GpuFormat.RGBA8_UNORM);
+        var secondMaskStorage = texture(GpuFormat.RGBA8_UNORM);
+        var scratchStorage = texture(GpuFormat.RGBA8_UNORM);
+        var maskA = view(maskStorage, 0, 320, 180, false);
+        var maskB = view(secondMaskStorage, 0, 320, 180, false);
+        var scratchA = view(scratchStorage, 0, 320, 180, false);
+        var scratchB = view(texture(GpuFormat.RGBA8_UNORM), 0, 320, 180, false);
+        var layer = new UiSpatialEffect(UiSpatialEffect.Kind.SHADOW, UiSpatialEffect.Placement.INNER,
+                new UiCoverageFilter(2f, 0f), 0f, 0f, -1, 1f).resolve(320, 180, 320f, 180f);
+        var layers = List.of(layer, layer);
+
+        assertThrows(IllegalArgumentException.class, () -> UiSpatialLayers.render(source,
+                view(source.texture(), 0, 320, 180, false), maskB, List.of(scratchA, scratchB), List.of(), layers));
+        assertThrows(IllegalArgumentException.class, () -> UiSpatialLayers.render(source,
+                maskA, view(maskStorage, 0, 320, 180, false), List.of(scratchA, scratchB), List.of(), layers));
+        assertThrows(IllegalArgumentException.class, () -> UiSpatialLayers.render(source,
+                maskA, maskB, List.of(view(maskStorage, 0, 320, 180, false), scratchB), List.of(), layers));
+        assertThrows(IllegalArgumentException.class, () -> UiSpatialLayers.render(source,
+                maskA, maskB, List.of(view(source.texture(), 0, 320, 180, false), scratchB), List.of(), layers));
+        assertThrows(IllegalArgumentException.class, () -> UiSpatialLayers.render(source,
+                maskA, maskB, List.of(scratchA, view(scratchStorage, 0, 320, 180, false)), List.of(), layers));
+    }
+
+    @Test
     void glowAllocatesOnlyIndependentFloatEnergyScratch() {
         var glow = glow(UiSpatialEffect.Placement.OUTER, 2f);
         assertEquals(0, UiSpatialLayers.scratchCount(List.of(glow)));

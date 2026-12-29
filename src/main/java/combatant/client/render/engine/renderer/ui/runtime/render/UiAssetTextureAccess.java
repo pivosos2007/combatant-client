@@ -52,7 +52,7 @@ public interface UiAssetTextureAccess {
         GpuSampler sampler();
 
         /** Non-null only for an authoritative native sampler over an independently sampleable whole texture. */
-        default RhiSamplerSpec nativeSampling() { return null; }
+        default RhiSamplerSpec samplerSpec() { return null; }
 
         /** Revalidates the original request/registration/owner/content revision without reentry. */
         boolean isCurrent();
@@ -69,7 +69,7 @@ public interface UiAssetTextureAccess {
         Objects.requireNonNull(current, "current");
         if (!reference.isReady() || (reference.generation() == 0 && reference.revision() == 0)
                 || resident.resources() != resources || !resident.isCurrent() || !current.getAsBoolean()
-                || !acceptsNativeSampling(reference.sampling(), resident.sampling())) return null;
+                || !acceptsSampling(reference.sampling(), resident.sampling())) return null;
         var pin = resident.borrow();
         if (pin == null) return null;
         return new Lease() {
@@ -77,7 +77,7 @@ public interface UiAssetTextureAccess {
             @Override public RenderResourceManager resources() { return pin.resources(); }
             @Override public GpuTextureView view() { return pin.view(); }
             @Override public GpuSampler sampler() { return pin.sampler(); }
-            @Override public RhiSamplerSpec nativeSampling() { return pin.sampling(); }
+            @Override public RhiSamplerSpec samplerSpec() { return pin.sampling(); }
             @Override public boolean isCurrent() { return pin.isCurrent() && current.getAsBoolean(); }
             @Override public void close() { pin.close(); }
         };
@@ -99,10 +99,10 @@ public interface UiAssetTextureAccess {
     /** Resolves the sampler before recording. An authoritative native policy is never replaced by a legacy sampler. */
     static GpuSampler colorSampler(Lease lease, UiAssetRef.Sampling requested) {
         if (requested == null) return null;
-        var nativeSampling = lease.nativeSampling();
+        var samplerSpec = lease.samplerSpec();
         GpuSampler sampler;
-        if (nativeSampling != null) {
-            if (!acceptsNativeSampling(requested, nativeSampling)) return null;
+        if (samplerSpec != null) {
+            if (!acceptsSampling(requested, samplerSpec)) return null;
             sampler = lease.sampler();
         } else {
             sampler = switch (requested) {
@@ -114,7 +114,7 @@ public interface UiAssetTextureAccess {
         return sampler != null && !sampler.isClosed() ? sampler : null;
     }
 
-    static boolean acceptsNativeSampling(UiAssetRef.Sampling requested, RhiSamplerSpec sampling) {
+    static boolean acceptsSampling(UiAssetRef.Sampling requested, RhiSamplerSpec sampling) {
         // Image pipelines sample color, not a depth-reference comparison result.
         if (sampling.comparison() != RhiSamplerSpec.Comparison.DISABLED) return false;
         if (requested == UiAssetRef.Sampling.DEFAULT) return true;

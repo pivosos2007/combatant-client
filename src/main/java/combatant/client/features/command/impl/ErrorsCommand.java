@@ -5,6 +5,8 @@
  */
 package combatant.client.features.command.impl;
 
+import combatant.client.features.module.ModuleText;
+
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import combatant.client.features.command.ClientCommand;
 import combatant.client.features.command.CommandArguments;
@@ -51,8 +53,8 @@ public final class ErrorsCommand implements ClientCommand {
             return;
         }
         boolean recovered = FailureIsolation.retryModule(module);
-        if (!recovered) CommandOutput.warning(FailureText.tr("recovery.still_unavailable", module.getDisplayName()));
-        else CommandOutput.success(FailureText.tr("recovery.success", module.getDisplayName()));
+        if (!recovered) CommandOutput.warning(FailureText.tr("recovery.still_unavailable", ModuleText.displayName(module)));
+        else CommandOutput.success(FailureText.tr("recovery.success", ModuleText.displayName(module)));
     }
 
     private static void history() {

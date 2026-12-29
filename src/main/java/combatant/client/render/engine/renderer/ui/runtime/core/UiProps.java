@@ -13,7 +13,6 @@ import combatant.client.render.engine.renderer.ui.runtime.debug.UiRuntimeValidat
 import java.util.AbstractMap;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -22,8 +21,15 @@ import java.util.Set;
 public final class UiProps {
     public static final UiProps EMPTY = new UiProps(Map.of());
 
+    private static final Object BOUND = new Object();
+    private static final int LOOKUP_LIMIT = 1 << 20;
+
     private final Map<String, Object> values;
     private final boolean detachedSnapshot;
+    private long features;
+    private String[] lookupKeys;
+    private Object[] lookupValues;
+    private int lookupMask;
     // Present only on render-thread-owned runtime copies. Immutable specs never allocate slots.
     private RuntimeSlots runtimeSlots;
     private boolean runtimeOwned;
@@ -39,6 +45,119 @@ public final class UiProps {
         // declarative spec has no props (e.g. a keyed HUD stat placeholder).
         this.values = values != null ? values : Map.of();
         this.detachedSnapshot = detachedSnapshot;
+        this.features = computeFeatures(this.values);
+        buildLookup(this.values);
+    }
+
+    private void buildLookup(Map<String, Object> source) {
+        int size = source.size();
+        if (size == 0 || size > LOOKUP_LIMIT) {
+            lookupKeys = null;
+            lookupValues = null;
+            lookupMask = 0;
+            return;
+        }
+        int capacity = 4;
+        int needed = size << 1;
+        while (capacity < needed) capacity <<= 1;
+        String[] keys = new String[capacity];
+        Object[] vals = new Object[capacity];
+        int mask = capacity - 1;
+        for (Map.Entry<String, Object> entry : source.entrySet()) {
+            String key = entry.getKey();
+            if (key == null) continue;
+            int slot = spread(key.hashCode()) & mask;
+            while (keys[slot] != null) {
+                String candidate = keys[slot];
+                if (candidate == key || candidate.equals(key)) break;
+                slot = (slot + 1) & mask;
+            }
+            keys[slot] = key;
+            vals[slot] = entry.getValue();
+        }
+        lookupKeys = keys;
+        lookupValues = vals;
+        lookupMask = mask;
+    }
+
+    private void clearLookup() {
+        lookupKeys = null;
+        lookupValues = null;
+        lookupMask = 0;
+    }
+
+    private static int spread(int hash) {
+        return hash ^ (hash >>> 16);
+    }
+
+    private void markLookupBound(String key) {
+        String[] keys = lookupKeys;
+        if (keys == null) return;
+        int mask = lookupMask;
+        int slot = spread(key.hashCode()) & mask;
+        while (true) {
+            String candidate = keys[slot];
+            if (candidate == null) return;
+            if (candidate == key || candidate.equals(key)) {
+                lookupValues[slot] = BOUND;
+                return;
+            }
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    private void putNamedValue(String key, Object value) {
+        boolean existed = values.containsKey(key);
+        values.put(key, value);
+        if (!existed) {
+            buildLookup(values);
+            return;
+        }
+        String[] keys = lookupKeys;
+        if (keys == null) return;
+        int mask = lookupMask;
+        int slot = spread(key.hashCode()) & mask;
+        while (true) {
+            String candidate = keys[slot];
+            if (candidate == null) {
+                buildLookup(values);
+                return;
+            }
+            if (candidate == key || candidate.equals(key)) {
+                lookupValues[slot] = value;
+                return;
+            }
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    private static long computeFeatures(Map<String, ?> source) {
+        long mask = 0L;
+        for (Map.Entry<String, ?> entry : source.entrySet()) {
+            if (entry.getValue() != null) mask |= UiPropBits.maskOf(entry.getKey());
+        }
+        return mask;
+    }
+
+    private void recomputeFeatures() {
+        long mask = computeFeatures(values);
+        RuntimeSlots slots = runtimeSlots;
+        if (slots != null) {
+            for (int i = 0; i < slots.size; i++) {
+                if (slots.present[i] && slots.boxed(i) != null) mask |= UiPropBits.maskOf(slots.keys[i]);
+            }
+        }
+        features = mask;
+    }
+
+    /** Presence bits of optional properties used by the paint and input hot paths. */
+    public long features() {
+        return features;
+    }
+
+    /** True when any property covered by the bit or bit group is present. */
+    public boolean has(long bitOrGroup) {
+        return (features & bitOrGroup) != 0L;
     }
 
     /**
@@ -68,6 +187,8 @@ public final class UiProps {
             copy.trim();
             this.values = copy;
         }
+        this.features = computeFeatures(this.values);
+        buildLookup(this.values);
     }
 
     public static UiProps of(String key, Object value) {
@@ -91,20 +212,58 @@ public final class UiProps {
      * Returns a prop without type coercion.
      */
     public Object get(String key) {
-        int slot = slotIndex(key);
-        return slot >= 0 && runtimeSlots.present[slot] ? runtimeSlots.boxed(slot) : values.get(key);
+        if (key == null) return null;
+        RuntimeSlots slots = runtimeSlots;
+        if (slots != null) {
+            int index = slots.indexOf(key);
+            if (index >= 0 && slots.present[index]) return slots.boxed(index);
+        }
+        return rawValue(key);
+    }
+
+    private Object rawValue(String key) {
+        String[] keys = lookupKeys;
+        if (keys != null) {
+            int mask = lookupMask;
+            int slot = spread(key.hashCode()) & mask;
+            while (true) {
+                String candidate = keys[slot];
+                if (candidate == null) return null;
+                if (candidate == key || candidate.equals(key)) {
+                    Object value = lookupValues[slot];
+                    return value == BOUND ? null : value;
+                }
+                slot = (slot + 1) & mask;
+            }
+        }
+        return values.get(key);
     }
 
     /** Preserves null-valued props and slots that have not been written yet. */
     public boolean containsKey(String key) {
-        int slot = slotIndex(key);
-        return slot >= 0 ? runtimeSlots.present[slot] : values.containsKey(key);
+        if (key == null) return false;
+        RuntimeSlots slots = runtimeSlots;
+        if (slots != null) {
+            int index = slots.indexOf(key);
+            if (index >= 0) return slots.present[index];
+        }
+        String[] keys = lookupKeys;
+        if (keys != null) {
+            int mask = lookupMask;
+            int slot = spread(key.hashCode()) & mask;
+            while (true) {
+                String candidate = keys[slot];
+                if (candidate == null) return false;
+                if (candidate == key || candidate.equals(key)) return lookupValues[slot] != BOUND;
+                slot = (slot + 1) & mask;
+            }
+        }
+        return values.containsKey(key);
     }
 
     private int slotIndex(String key) {
-        if (runtimeSlots == null || key == null) return -1;
-        Integer index = runtimeSlots.indices.get(key);
-        return index != null ? index : -1;
+        RuntimeSlots slots = runtimeSlots;
+        return slots == null || key == null ? -1 : slots.indexOf(key);
     }
 
     public String string(String key, String fallback) {
@@ -115,11 +274,16 @@ public final class UiProps {
     }
 
     public boolean bool(String key, boolean fallback) {
-        int slot = slotIndex(key);
-        if (slot >= 0 && runtimeSlots.present[slot] && runtimeSlots.kinds[slot] == RuntimeSlots.BOOLEAN) {
-            return runtimeSlots.booleans[slot];
-        }
-        Object value = get(key);
+        if (key == null) return fallback;
+        RuntimeSlots slots = runtimeSlots;
+        Object value = null;
+        if (slots != null) {
+            int slot = slots.indexOf(key);
+            if (slot >= 0 && slots.present[slot]) {
+                if (slots.kinds[slot] == RuntimeSlots.BOOLEAN) return slots.booleans[slot];
+                value = slots.boxed(slot);
+            } else value = rawValue(key);
+        } else value = rawValue(key);
         if (value instanceof Boolean b) return b;
         validateType(key, value, "Boolean");
         return fallback;
@@ -129,12 +293,17 @@ public final class UiProps {
      * Returns a numeric prop. Number is read directly; String is parsed as float.
      */
     public float number(String key, float fallback) {
-        int slot = slotIndex(key);
-        if (slot >= 0 && runtimeSlots.present[slot]) {
-            if (runtimeSlots.kinds[slot] == RuntimeSlots.FLOAT) return runtimeSlots.floats[slot];
-            if (runtimeSlots.kinds[slot] == RuntimeSlots.INT) return runtimeSlots.ints[slot];
-        }
-        Object value = get(key);
+        if (key == null) return fallback;
+        RuntimeSlots slots = runtimeSlots;
+        Object value = null;
+        if (slots != null) {
+            int slot = slots.indexOf(key);
+            if (slot >= 0 && slots.present[slot]) {
+                if (slots.kinds[slot] == RuntimeSlots.FLOAT) return slots.floats[slot];
+                if (slots.kinds[slot] == RuntimeSlots.INT) return slots.ints[slot];
+                value = slots.boxed(slot);
+            } else value = rawValue(key);
+        } else value = rawValue(key);
         if (value instanceof Number n) return n.floatValue();
         if (value instanceof String s) {
             try {
@@ -180,13 +349,14 @@ public final class UiProps {
     int bindRuntimeSlot(String key) {
         if (key == null) throw new IllegalArgumentException("Null UI property");
         if (runtimeSlots == null) runtimeSlots = new RuntimeSlots();
-        Integer existing = runtimeSlots.indices.get(key);
-        if (existing != null) return existing;
+        int existing = runtimeSlots.indexOf(key);
+        if (existing >= 0) return existing;
         int index = runtimeSlots.add(key);
         // Transfer a preexisting map value into its compiled slot before subsequent runtime writes.
         if (values.containsKey(key)) {
             runtimeSlots.present[index] = true;
             runtimeSlots.objects[index] = values.remove(key);
+            markLookupBound(key);
         }
         return index;
     }
@@ -246,12 +416,21 @@ public final class UiProps {
         return changed;
     }
 
+    private void featureChanged(String key, Object value) {
+        long mask = UiPropBits.maskOf(key);
+        if (mask == 0L) return;
+        if (value != null) features |= mask;
+        else recomputeFeatures();
+    }
+
     /** Updates a compiled slot when present, falling back to the named property map. */
     boolean updateRuntime(String key, Object value) {
         int index = slotIndex(key);
         if (index >= 0) return updateRuntime(index, value);
-        if (Objects.equals(values.get(key), value) && values.containsKey(key)) return false;
-        values.put(key, value);
+        Object old = values.get(key);
+        if (old == null ? value == null && values.containsKey(key) : Objects.equals(old, value)) return false;
+        putNamedValue(key, value);
+        featureChanged(key, value);
         return true;
     }
 
@@ -260,7 +439,8 @@ public final class UiProps {
         if (index >= 0) return updateRuntimeFloat(index, value);
         Object old = values.get(key);
         if (old instanceof Float f && Float.floatToIntBits(f) == Float.floatToIntBits(value)) return false;
-        values.put(key, value);
+        putNamedValue(key, value);
+        featureChanged(key, value);
         return true;
     }
 
@@ -269,7 +449,8 @@ public final class UiProps {
         if (index >= 0) return updateRuntimeInt(index, value);
         Object old = values.get(key);
         if (old instanceof Integer i && i == value) return false;
-        values.put(key, value);
+        putNamedValue(key, value);
+        featureChanged(key, value);
         return true;
     }
 
@@ -278,7 +459,8 @@ public final class UiProps {
         if (index >= 0) return updateRuntimeBoolean(index, value);
         Object old = values.get(key);
         if (old instanceof Boolean b && b == value) return false;
-        values.put(key, value);
+        putNamedValue(key, value);
+        featureChanged(key, value);
         return true;
     }
 
@@ -296,6 +478,7 @@ public final class UiProps {
         slots.present[index] = true;
         slots.kinds[index] = RuntimeSlots.OBJECT;
         slots.objects[index] = value;
+        featureChanged(slots.keys[index], value);
         return true;
     }
 
@@ -316,6 +499,7 @@ public final class UiProps {
         slots.kinds[index] = RuntimeSlots.FLOAT;
         slots.floats[index] = value;
         slots.objects[index] = null;
+        featureChanged(slots.keys[index], Boolean.TRUE);
         return true;
     }
 
@@ -331,6 +515,7 @@ public final class UiProps {
         slots.kinds[index] = RuntimeSlots.INT;
         slots.ints[index] = value;
         slots.objects[index] = null;
+        featureChanged(slots.keys[index], Boolean.TRUE);
         return true;
     }
 
@@ -346,6 +531,7 @@ public final class UiProps {
         slots.kinds[index] = RuntimeSlots.BOOLEAN;
         slots.booleans[index] = value;
         slots.objects[index] = null;
+        featureChanged(slots.keys[index], Boolean.TRUE);
         return true;
     }
 
@@ -353,7 +539,10 @@ public final class UiProps {
         if (patch == null || patch.isEmpty()) return false;
         for (Map.Entry<String, ?> entry : patch.entrySet()) {
             String key = entry.getKey();
-            if (key != null && (!Objects.equals(get(key), entry.getValue()) || !containsKey(key))) return true;
+            if (key == null) continue;
+            Object current = get(key);
+            Object next = entry.getValue();
+            if (current == null ? next != null || !containsKey(key) : !Objects.equals(current, next)) return true;
         }
         return false;
     }
@@ -380,17 +569,25 @@ public final class UiProps {
         @Override public Object remove(Object key) {
             if (!(key instanceof String s)) return values.remove(key);
             int index = slotIndex(s);
-            if (index < 0) return values.remove(s);
+            if (index < 0) {
+                Object old = values.remove(s);
+                buildLookup(values);
+                recomputeFeatures();
+                return old;
+            }
             revokeAnimation(index);
             if (!runtimeSlots.present[index]) return null;
             Object old = runtimeSlots.boxed(index);
             runtimeSlots.present[index] = false;
             runtimeSlots.kinds[index] = RuntimeSlots.OBJECT;
             runtimeSlots.objects[index] = null;
+            recomputeFeatures();
             return old;
         }
         @Override public void clear() {
             values.clear();
+            features = 0L;
+            clearLookup();
             if (runtimeSlots == null) return;
             if (runtimeSlots.animationOwners != null) Arrays.fill(runtimeSlots.animationOwners, null);
             for (int i = 0; i < runtimeSlots.size; i++) {
@@ -412,7 +609,6 @@ public final class UiProps {
 
     private static final class RuntimeSlots {
         static final byte OBJECT = 0, FLOAT = 1, INT = 2, BOOLEAN = 3;
-        final Map<String, Integer> indices = new HashMap<>(4);
         String[] keys = new String[4];
         Object[] objects = new Object[4];
         float[] floats = new float[4];
@@ -437,8 +633,16 @@ public final class UiProps {
             }
             int index = size++;
             keys[index] = key;
-            indices.put(key, index);
             return index;
+        }
+
+        int indexOf(String key) {
+            String[] local = keys;
+            for (int i = 0, n = size; i < n; i++) {
+                String candidate = local[i];
+                if (candidate == key || candidate.equals(key)) return i;
+            }
+            return -1;
         }
 
         Object boxed(int index) {

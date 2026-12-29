@@ -10,7 +10,7 @@ package combatant.client.features.gui.mainmenu;
 import combatant.client.addon.AddonIssue;
 import combatant.client.addon.AddonManager;
 import combatant.client.addon.AddonSnapshot;
-import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
+import combatant.client.features.gui.presentation.SettingsGuiPalette;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;

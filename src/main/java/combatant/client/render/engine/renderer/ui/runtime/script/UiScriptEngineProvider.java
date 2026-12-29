@@ -11,6 +11,11 @@ public enum UiScriptEngineProvider {
     ;
 
     public static UiScriptEngine javet() {
+        return new HybridUiScriptEngine();
+    }
+
+    /** Direct V8 engine for tests and explicit legacy execution; normal runtime uses {@link #javet()}. */
+    public static UiScriptEngine v8() {
         return new JavetUiEngine();
     }
 }

@@ -46,6 +46,19 @@ public class CustomTextRenderer implements TextRenderer {
     private long fontsEpoch;
     private double requestedScale = 1.0;
     private TextBackendPreference backendPreference = TextBackendPreference.AUTO;
+    private static final int TEXT_CACHE_MASK = 63;
+    private final String[] coverCacheTexts = new String[TEXT_CACHE_MASK + 1];
+    private final long[] coverCacheTokens = new long[TEXT_CACHE_MASK + 1];
+    private final boolean[] coverCacheValues = new boolean[TEXT_CACHE_MASK + 1];
+    private final String[] sourceCacheTexts = new String[TEXT_CACHE_MASK + 1];
+    private final long[] sourceCacheTokens = new long[TEXT_CACHE_MASK + 1];
+    private final GlyphFont[] sourceCacheFonts = new GlyphFont[TEXT_CACHE_MASK + 1];
+    private static final int WIDTH_CACHE_MASK = 127;
+    private final String[] widthCacheTexts = new String[WIDTH_CACHE_MASK + 1];
+    private final int[] widthCacheEnds = new int[WIDTH_CACHE_MASK + 1];
+    private final long[] widthCacheTokens = new long[WIDTH_CACHE_MASK + 1];
+    private final double[] widthCacheValues = new double[WIDTH_CACHE_MASK + 1];
+    private final boolean[] widthCacheShadows = new boolean[WIDTH_CACHE_MASK + 1];
 
     private GlyphMeshSink glyphSink;
     private boolean building;
@@ -167,6 +180,9 @@ public class CustomTextRenderer implements TextRenderer {
 
         this.fonts = fresh;
         fontsEpoch++;
+        java.util.Arrays.fill(coverCacheTexts, null);
+        java.util.Arrays.fill(sourceCacheTexts, null);
+        java.util.Arrays.fill(widthCacheTexts, null);
         GlyphFont oldSmall = smallBitmapFont;
         smallBitmapFont = null;
         smallBitmapUnavailable = false;
@@ -219,16 +235,16 @@ public class CustomTextRenderer implements TextRenderer {
         else TextRenderSystem.submitGlyphMesh(label, source, geometry, pipeline, placement);
     }
 
-    GlyphSelection selectGlyphFont(double requestedScale, boolean big) {
+    void selectGlyphFont(double requestedScale, boolean big) {
         if (!building && RenderSystem.isOnRenderThread() && !fonts[0].isReady()) rebuildFonts();
         this.requestedScale = requestedScale;
         this.fontIndex = resolveFontIndex(requestedScale, big, true);
         this.font = null;
-        if (RenderSystem.isOnRenderThread() && !fontFace.isAtlasOnly() && FontRasterSelection.supportsPixelMasks() && !RenderWarpStack.active()
-                && backendPreference != TextBackendPreference.MSDF
+        if (RenderSystem.isOnRenderThread() && !fontFace.isAtlasOnly() && FontRasterSelection.supportsPixelMasks()
+                && backendPreference != TextBackendPreference.MSDF && !RenderWarpStack.active()
                 && (backendPreference == TextBackendPreference.BITMAP_ATLAS
                     || FontRasterSelection.preferSmallBitmap(requestedScale,
-                        FontRasterSelection.activePixelDensity(), big, RenderWarpStack.active()))) {
+                        FontRasterSelection.activePixelDensity(), big, false))) {
             GlyphFont bitmap = smallBitmapFont();
             if (bitmap != null && bitmap.isReady()) this.font = bitmap;
         }
@@ -236,8 +252,6 @@ public class CustomTextRenderer implements TextRenderer {
         baseFont = font;
         this.fontScale = font.height() / 27.0;
         this.scale = 1 + (requestedScale - fontScale) / fontScale;
-        double glyphScale = this.scale / 1.5;
-        return new GlyphSelection(font, glyphScale, fontScale * glyphScale);
     }
 
     /**
@@ -250,12 +264,39 @@ public class CustomTextRenderer implements TextRenderer {
         if (text == null || text.isEmpty()) return selected;
         if (selected instanceof GlyphMaskFont) {
             if (RenderSystem.isOnRenderThread() && FontRasterSelection.supportsPixelMasks()
-                    && !RenderWarpStack.active() && selected.canShape(text)) {
+                    && !RenderWarpStack.active()) {
                 return selected;
             }
-            return atlasSourceFor(atlasFont(building ? fontIndex : 0), text, false);
+            return atlasSourceForCached(atlasFont(building ? fontIndex : 0), text, false);
         }
-        return atlasSourceFor(selected, text, FontRasterSelection.supportsPixelMasks() && !RenderWarpStack.active());
+        return atlasSourceForCached(selected, text, FontRasterSelection.supportsPixelMasks() && !RenderWarpStack.active());
+    }
+
+    private GlyphFont atlasSourceForCached(GlyphFont selected, String text, boolean allowMasks) {
+        if (!selected.isMsdf() || fontFace.isAtlasOnly() || !RenderSystem.isOnRenderThread()
+                || !TextCacheScope.sharedCachesAllowed()) {
+            return atlasSourceFor(selected, text, allowMasks);
+        }
+        long token = sourceToken();
+        int hash = text.hashCode();
+        int slot = (hash ^ (hash >>> 16)) & TEXT_CACHE_MASK;
+        String cachedText = sourceCacheTexts[slot];
+        if (sourceCacheTokens[slot] == token
+                && (cachedText == text || cachedText != null && cachedText.hashCode() == hash && cachedText.equals(text))) {
+            return sourceCacheFonts[slot];
+        }
+        GlyphFont resolved = atlasSourceFor(selected, text, allowMasks);
+        sourceCacheTokens[slot] = token;
+        sourceCacheTexts[slot] = text;
+        sourceCacheFonts[slot] = resolved;
+        return resolved;
+    }
+
+    private long sourceToken() {
+        long token = coverToken();
+        if (building) token ^= 0x9E3779B97F4A7C15L;
+        if (fontFace.isAtlasOnly()) token ^= 0x1111111111111111L;
+        return token;
     }
 
     private GlyphFont atlasSourceFor(GlyphFont selected, String text, boolean allowMasks) {
@@ -301,8 +342,38 @@ public class CustomTextRenderer implements TextRenderer {
 
     boolean canRenderText(String text) {
         if (fonts == null || text == null) return false;
+        boolean cacheable = RenderSystem.isOnRenderThread() && TextCacheScope.sharedCachesAllowed();
+        long token = 0L;
+        int slot = 0;
+        int hash = 0;
+        if (cacheable) {
+            token = coverToken();
+            hash = text.hashCode();
+            slot = (hash ^ (hash >>> 16)) & TEXT_CACHE_MASK;
+            String cachedText = coverCacheTexts[slot];
+            if (coverCacheTokens[slot] == token
+                    && (cachedText == text || cachedText != null && cachedText.hashCode() == hash && cachedText.equals(text))) {
+                return coverCacheValues[slot];
+            }
+        }
         GlyphFont source = preparedSourceFor(text, 0, 0, false);
-        return source instanceof GlyphMaskFont || covers(source, text);
+        boolean result = source instanceof GlyphMaskFont || covers(source, text);
+        if (cacheable) {
+            coverCacheTokens[slot] = token;
+            coverCacheTexts[slot] = text;
+            coverCacheValues[slot] = result;
+        }
+        return result;
+    }
+
+    private long coverToken() {
+        long token = measureStateToken() * 0x9E3779B97F4A7C15L;
+        token ^= (font == null ? 0L : (long) System.identityHashCode(font) * 31L);
+        token ^= (baseFont == null ? 0L : (long) System.identityHashCode(baseFont));
+        token ^= building ? Double.doubleToLongBits(requestedScale) : 0L;
+        token ^= RenderWarpStack.active() ? 0x5555555555555555L : 0L;
+        token ^= FontRasterSelection.supportsPixelMasks() ? 0x3333333333333333L : 0L;
+        return token;
     }
 
     static boolean covers(GlyphFont source, String text) {
@@ -409,12 +480,36 @@ public class CustomTextRenderer implements TextRenderer {
         if (text == null || text.isEmpty()) return 0;
         int end = RuntimeTextLayout.safeUtf16End(text, length);
         if (end == 0) return 0;
-        String prefix = text.substring(0, end);
+        boolean cacheable = RenderSystem.isOnRenderThread() && TextCacheScope.sharedCachesAllowed();
+        long token = 0L;
+        int slot = 0;
+        int hash = 0;
+        if (cacheable) {
+            token = coverToken();
+            hash = text.hashCode();
+            slot = (hash ^ (hash >>> 16) ^ end ^ (shadow ? 0x51ED : 0)) & WIDTH_CACHE_MASK;
+            if (widthCacheTokens[slot] == token && widthCacheEnds[slot] == end
+                    && widthCacheShadows[slot] == shadow) {
+                String cached = widthCacheTexts[slot];
+                if (cached == text || cached != null && cached.hashCode() == hash && cached.equals(text)) {
+                    return widthCacheValues[slot];
+                }
+            }
+        }
+        String prefix = end == text.length() ? text : text.substring(0, end);
         GlyphFont activeFont = preparedSourceFor(prefix, 0, 0, shadow);
         double nominalScale = activeFont.height() / 27.0;
         double glyphScale = (building ? requestedScale : 1.0) / nominalScale / 1.5;
-        return activeFont.getWidth(prefix, prefix.length()) * glyphScale
+        double width = activeFont.getWidth(prefix, prefix.length()) * glyphScale
                 + (shadow ? (building ? requestedScale : 1.0) / 1.5 : 0.0);
+        if (cacheable) {
+            widthCacheTokens[slot] = token;
+            widthCacheEnds[slot] = end;
+            widthCacheShadows[slot] = shadow;
+            widthCacheTexts[slot] = text;
+            widthCacheValues[slot] = width;
+        }
+        return width;
     }
 
     @Override
@@ -885,6 +980,9 @@ public class CustomTextRenderer implements TextRenderer {
     public void destroy() {
         mesh.close();
         outlineMesh.close();
+        java.util.Arrays.fill(coverCacheTexts, null);
+        java.util.Arrays.fill(sourceCacheTexts, null);
+        java.util.Arrays.fill(widthCacheTexts, null);
         GlyphFont[] current = this.fonts;
         this.fonts = null;
         if (current != null) {

@@ -172,10 +172,10 @@ public final class RhiResidentTexture implements AutoCloseable {
             GpuTextureView srcView = source.view();
             if (srcView == null || srcView.isClosed()) throw new IllegalArgumentException("Closed source view");
             GpuTexture src = srcView.texture();
-            if (src.isClosed() || src.getDepthOrLayers() != 1 || !RhiNativeMipmaps.residentFormat(src.getFormat())
+            if (src.isClosed() || src.getDepthOrLayers() != 1 || !RhiMipmapGenerator.residentFormat(src.getFormat())
                     || (src.usage() & GpuTexture.USAGE_CUBEMAP_COMPATIBLE) != 0
                     || (src.usage() & GpuTexture.USAGE_COPY_SRC) == 0
-                    || !RhiNativeTextureCopy.validRange(srcView.baseMipLevel(), srcView.mipLevels(),
+                    || !RhiTextureCopy.validRange(srcView.baseMipLevel(), srcView.mipLevels(),
                             src.getMipLevels(), plan.mipLevels()))
                 throw new IllegalArgumentException("Unsupported texture copy source or mip range");
             for (int mip = 0; mip < plan.mipLevels(); mip++) {
@@ -187,7 +187,7 @@ public final class RhiResidentTexture implements AutoCloseable {
             int maximum = limits.maxTextureSizeForFormat(src.getFormat());
             if (plan.width() > maximum || plan.height() > maximum)
                 throw new IllegalArgumentException("Region exceeds device texture extent");
-            var mipPlan = RhiNativeMipmaps.prepare(device, src.getFormat(), plan.width(), plan.height(),
+            var mipPlan = RhiMipmapGenerator.prepare(device, src.getFormat(), plan.width(), plan.height(),
                     plan.mipLevels(), generateMipmaps, policy);
             if (mipPlan.chain() == SamplerCache.MipChain.BASE_LEVEL_ONLY)
                 DebugLog.warnOnce("rhi.resident.mipmap." + device.getDeviceInfo().backendName() + "." + src.getFormat(),
@@ -204,7 +204,7 @@ public final class RhiResidentTexture implements AutoCloseable {
                 width = Math.max(1, width >> 1);
                 height = Math.max(1, height >> 1);
             }
-            texture = device.createTexture(label, RhiNativeMipmaps.RESIDENT_USAGE,
+            texture = device.createTexture(label, RhiMipmapGenerator.RESIDENT_USAGE,
                     src.getFormat(), plan.width(), plan.height(), 1, levels);
             view = resources.samplers().createTextureView(texture);
             sampler = resources.samplers().createOwned(spec, view, mipPlan.chain(), policy);
@@ -219,8 +219,8 @@ public final class RhiResidentTexture implements AutoCloseable {
             resources.retainFrameBorrow(source);
             transferred = true;
             copyStarted = true;
-            RhiNativeTextureCopy.copy(encoder, src, texture, sourceBase, plan);
-            RhiNativeMipmaps.generate(device, texture, mipPlan);
+            RhiTextureCopy.copy(encoder, src, texture, sourceBase, plan);
+            RhiMipmapGenerator.generate(device, texture, mipPlan);
             return new RhiResidentTexture(new SharedImage(resources, texture, view, mipPlan.chain()), sampler);
         } catch (RuntimeException | Error error) {
             failure = error;

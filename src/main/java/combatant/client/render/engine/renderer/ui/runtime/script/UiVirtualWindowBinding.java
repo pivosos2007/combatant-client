@@ -139,10 +139,10 @@ final class UiVirtualWindowBinding {
             UiScriptSurfaceTree.Prepared surface, java.util.function.Predicate<UiNode> admission,
             java.util.function.Predicate<UiNode> transfer) {
         if (!accepts(ticket, root)) throw new IllegalArgumentException("Virtual result does not match the live requested window");
-        var nativeRoot = surface == null ? root : surface.rootFor(root);
+        var retainedRoot = surface == null ? root : surface.rootFor(root);
         return transfer == null
-                ? runtime.trySetVirtualTreeCandidate(owner, ticket, nativeRoot, overscan, admission)
-                : runtime.trySetVirtualTreeWithPreparedScalars(owner, ticket, nativeRoot, overscan, admission, transfer);
+                ? runtime.trySetVirtualTreeCandidate(owner, ticket, retainedRoot, overscan, admission)
+                : runtime.trySetVirtualTreeWithPreparedScalars(owner, ticket, retainedRoot, overscan, admission, transfer);
     }
 
     /** Deterministically rejected current source candidates can be released without touching the live index. */

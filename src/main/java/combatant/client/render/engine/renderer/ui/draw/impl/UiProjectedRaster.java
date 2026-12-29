@@ -13,7 +13,14 @@ import combatant.client.render.engine.renderer.RenderWarpStack;
 import combatant.client.render.engine.ui.geometry.UiRect;
 
 public final class UiProjectedRaster {
+    private static final ThreadLocal<RasterScratch> SCRATCH = ThreadLocal.withInitial(RasterScratch::new);
+
     private UiProjectedRaster() {}
+
+    private static final class RasterScratch {
+        private final double[] screen = new double[2];
+        private final double[] local = new double[2];
+    }
 
     public static UiRect padded(UiRect bounds, float softness) {
         ViewportContext viewport = ViewportContext.current();
@@ -33,8 +40,9 @@ public final class UiProjectedRaster {
             return UiRect.of(left - screenPadding, top - screenPadding,
                     right - left + 2 * screenPadding, bottom - top + 2 * screenPadding);
         }
-        double[] screen = new double[2];
-        double[] local = new double[2];
+        RasterScratch scratch = SCRATCH.get();
+        double[] screen = scratch.screen;
+        double[] local = scratch.local;
         for (int i = 0; i < 4; i++) {
             warp.map(x + ((i & 1) != 0 ? w + localPadding : -localPadding),
                     y + ((i & 2) != 0 ? h + localPadding : -localPadding), screen);
@@ -63,7 +71,7 @@ public final class UiProjectedRaster {
         if (!warp.active()) return bounds;
         double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY;
         double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY;
-        double[] point = new double[2];
+        double[] point = SCRATCH.get().screen;
         for (int i = 0; i < 4; i++) {
             warp.map(bounds.x() + ((i & 1) != 0 ? bounds.width() : 0),
                     bounds.y() + ((i & 2) != 0 ? bounds.height() : 0), point);

@@ -214,7 +214,7 @@ public enum ConfigSerializer {
     }
 
     private static boolean isModule(ConfigObject obj) {
-        return obj instanceof Module;
+        return obj instanceof ModuleConfigView;
     }
 
     private static boolean isJsonConfig(ConfigObject obj) {
@@ -296,8 +296,8 @@ public enum ConfigSerializer {
 
     private static Path moduleFile(ConfigObject obj) {
         String category = "uncategorized";
-        if (obj instanceof Module module && module.getCategory() != null) {
-            category = sanitizeConfigName(module.getCategory().name());
+        if (obj instanceof ModuleConfigView view && view.module().getCategory() != null) {
+            category = sanitizeConfigName(view.module().getCategory().name());
         }
         return configDir().resolve("modules")
                 .resolve(category)
@@ -367,7 +367,7 @@ public enum ConfigSerializer {
         JsonElement parsed = GSON.fromJson(txt, JsonElement.class);
         if (!(parsed instanceof JsonObject root)) return;
 
-        Module module = (Module) obj;
+        Module module = ((ModuleConfigView) obj).module();
 
         boolean usedLegacyAlias = false;
         boolean usedLegacyMigration = false;

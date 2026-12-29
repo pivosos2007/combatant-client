@@ -7,10 +7,13 @@
 
 package combatant.client.config.profile;
 
+import combatant.client.features.module.ModuleText;
+
 
 import combatant.client.features.theme.Theme;
 import net.minecraft.client.Minecraft;
 import combatant.client.config.ConfigObject;
+import combatant.client.config.ModuleConfigView;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.addon.AddonManager;
 import combatant.client.features.theme.Themes;
@@ -93,7 +96,7 @@ public final class ConfigProfileCollector {
         } else {
             for (Module module : ModuleManager.getModules()) {
                 String ownerId = AddonManager.moduleProfileOwnerId(module.name());
-                entries.add(entry(ownerId, AddonManager.profileDisplayName(ownerId, module.getDisplayName()), module));
+                entries.add(entry(ownerId, AddonManager.profileDisplayName(ownerId, ModuleText.displayName(module)), ModuleConfigView.of(module)));
             }
         }
         return entries;
@@ -108,7 +111,7 @@ public final class ConfigProfileCollector {
     public ConfigProfileEntry collectModule(Module module) {
         if (module == null) throw new IllegalArgumentException("module is null");
         String ownerId = AddonManager.moduleProfileOwnerId(module.name());
-        return entry(ownerId, AddonManager.profileDisplayName(ownerId, module.getDisplayName()), module);
+        return entry(ownerId, AddonManager.profileDisplayName(ownerId, ModuleText.displayName(module)), ModuleConfigView.of(module));
     }
 
     /** Returns the current client username, or {@code Unknown} if it cannot be obtained. */

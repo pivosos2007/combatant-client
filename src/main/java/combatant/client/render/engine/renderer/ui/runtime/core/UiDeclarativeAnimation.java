@@ -51,8 +51,9 @@ final class UiDeclarativeAnimation {
 
     private void visit(UiNode node) {
         if (node == null) return;
-        Object raw = node.props().get("animation");
-        Entry existing = entries.get(node);
+        UiProps props = node.props();
+        Object raw = (props.features() & UiPropBits.ANIMATION) != 0L ? props.get("animation") : null;
+        Entry existing = entries.isEmpty() ? null : entries.get(node);
         if (raw instanceof Map<?, ?> map && !map.isEmpty()) {
             if (existing != null && Objects.equals(existing.descriptor, raw)) {
                 existing.seen = true;

@@ -7,15 +7,12 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.action;
 
-import combatant.client.config.SettingOwner;
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.model.MutationResult;
 import combatant.client.config.model.Reason;
 import combatant.client.config.model.SettingFailure;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ConfigValue;
-import combatant.client.config.values.StringValue;
-import combatant.client.features.gui.clickgui.settings.TextSetting;
 import combatant.client.runtime.OwnerScope;
 import combatant.client.runtime.error.ErrorHandler;
 import org.junit.jupiter.api.AfterEach;
@@ -131,34 +128,4 @@ class UiSettingBindingMutationResultTest {
         }
     }
 
-    @Test
-    void presenterNeverCallsSaveConfigOnRejectedOrUnchangedWrites() {
-        AtomicInteger saveCount = new AtomicInteger();
-        AtomicBoolean blocked = new AtomicBoolean(true);
-        StringValue value = new StringValue("text", "initial")
-                .editableWhen(blocked::get, Reason.of("value.restricted", "text"));
-
-        SettingOwner owner = new SettingOwner() {
-            @Override public String name() { return "test-owner"; }
-            @Override public void saveConfig() { saveCount.incrementAndGet(); }
-        };
-
-        TextSetting setting = new TextSetting("text", value);
-        setting.setParent(owner);
-
-        // Rejected write -> no saveConfig
-        setting.applyEditorText("changed");
-        assertEquals("initial", value.get());
-        assertEquals(0, saveCount.get());
-
-        // Unblock and write unchanged value -> no saveConfig
-        blocked.set(false);
-        setting.applyEditorText("initial");
-        assertEquals(0, saveCount.get());
-
-        // Real change -> saveConfig called once
-        setting.applyEditorText("updated");
-        assertEquals("updated", value.get());
-        assertEquals(1, saveCount.get());
-    }
 }

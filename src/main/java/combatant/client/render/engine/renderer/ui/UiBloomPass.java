@@ -29,8 +29,39 @@ final class UiBloomPass {
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("UIBloom");
     private static final ShaderUniformBindings.Writer WRITER = BLOCK.writer();
     private static final int EXTRACT = 0, FILTER = 1, MERGE = 2, REDUCE = 3, EXPAND = 4;
+    private static final ThreadLocal<MultiscalePass> MULTISCALE_PASS = ThreadLocal.withInitial(MultiscalePass::new);
 
     private UiBloomPass() {}
+
+    static final class MultiscalePass implements UiMultiscaleFilter.Pass {
+        GpuSampler sampler;
+        UiBloom bloom;
+        boolean vertical;
+
+        @Override
+        public void draw(UiMultiscaleFilter.Operation operation, GpuTextureView input,
+                         GpuTextureView output, float amount) {
+            pass(switch (operation) {
+                case REDUCE -> REDUCE;
+                case GAUSSIAN -> FILTER;
+                case EXPAND -> EXPAND;
+            }, input, null, output, sampler, bloom, amount, vertical);
+        }
+    }
+
+    static MultiscalePass acquireMultiscalePass(GpuSampler sampler, UiBloom bloom, boolean vertical) {
+        MultiscalePass pass = MULTISCALE_PASS.get();
+        pass.sampler = sampler;
+        pass.bloom = bloom;
+        pass.vertical = vertical;
+        return pass;
+    }
+
+    static void releaseMultiscalePass(MultiscalePass pass) {
+        pass.sampler = null;
+        pass.bloom = null;
+        pass.vertical = false;
+    }
 
     static TransientTargetDescriptor descriptor(int width, int height, int slot) {
         return UiTransientTargetDescriptors.bloom(width, height, slot);
@@ -88,12 +119,12 @@ final class UiBloomPass {
             pass(FILTER, input, null, output, sampler, bloom, radius, vertical);
             return;
         }
-        UiMultiscaleFilter.render(input, output, radius, vertical, (operation, source, target, amount) ->
-                pass(switch (operation) {
-                    case REDUCE -> REDUCE;
-                    case GAUSSIAN -> FILTER;
-                    case EXPAND -> EXPAND;
-                }, source, null, target, sampler, bloom, amount, vertical));
+        MultiscalePass sink = acquireMultiscalePass(sampler, bloom, vertical);
+        try {
+            UiMultiscaleFilter.render(input, output, radius, vertical, sink);
+        } finally {
+            releaseMultiscalePass(sink);
+        }
     }
 
     private static void pass(int mode, GpuTextureView input, @Nullable GpuTextureView energy,

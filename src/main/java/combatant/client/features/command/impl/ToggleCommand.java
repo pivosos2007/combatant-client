@@ -7,6 +7,8 @@
 
 package combatant.client.features.command.impl;
 
+import combatant.client.features.module.ModuleText;
+
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import combatant.client.config.ConfigLang;
@@ -47,14 +49,14 @@ public final class ToggleCommand implements ClientCommand {
         boolean next = (state == null ? ToggleState.TOGGLE : state).apply(module.isEnabled());
         Reason unavailable = module.availabilityReason();
         if (next && unavailable != null) {
-            CommandOutput.error(module.getDisplayName() + " is unavailable: " + ConfigLang.localizeReason(unavailable));
+            CommandOutput.error(ModuleText.displayName(module) + " is unavailable: " + ConfigLang.localizeReason(unavailable));
             return;
         }
         module.setEnabled(next);
         if (module.isEnabled() == next) {
-            CommandOutput.success(module.getDisplayName() + ": " + (next ? "ON" : "OFF"));
+            CommandOutput.success(ModuleText.displayName(module) + ": " + (next ? "ON" : "OFF"));
         } else {
-            CommandOutput.error("Could not change " + module.getDisplayName() + '.');
+            CommandOutput.error("Could not change " + ModuleText.displayName(module) + '.');
         }
     }
 }

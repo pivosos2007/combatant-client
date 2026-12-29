@@ -9,7 +9,6 @@ import combatant.client.config.DisableSettingI18n;
 import combatant.client.config.SettingDef;
 import combatant.client.config.SettingId;
 import combatant.client.config.SettingTextMetadata;
-import combatant.client.config.SettingTextMetadataProvider;
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.*;
 import combatant.client.features.module.Module;
@@ -30,7 +29,7 @@ import org.joml.Matrix4f;
 
 @ModuleInfo(id = "playermodel", displayName = "PlayerModel", category = ModuleCategory.VISUALS,
         subcategory = ModuleSubcategory.COSMETIC, description = "module.playermodel.description")
-public final class PlayerModel extends Module implements SettingTextMetadataProvider,
+public final class PlayerModel extends Module implements
         WorldRenderContributions.EntityDepthCaptureParticipant {
     @SettingId
     @DisableSettingI18n(name = false, options = true)
@@ -74,12 +73,10 @@ public final class PlayerModel extends Module implements SettingTextMetadataProv
     public final TargetProfile staff = new TargetProfile(Target.STAFF);
     public final TargetProfile others = new TargetProfile(Target.OTHERS);
 
-    @Override
-    public SettingTextMetadata textMetadata(ConfigValue<?> value) {
-        if (value == enemies.model || value == friends.model || value == staff.model || value == others.model) {
-            return SettingTextMetadata.untranslatedOptions();
+    {
+        for (TargetProfile profile : List.of(enemies, friends, staff, others)) {
+            settingTextMetadata(profile.model, SettingTextMetadata.untranslatedOptions());
         }
-        return null;
     }
 
     @Override

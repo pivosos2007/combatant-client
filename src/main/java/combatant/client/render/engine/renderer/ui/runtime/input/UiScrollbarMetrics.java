@@ -26,7 +26,6 @@ public record UiScrollbarMetrics(float x,
         if (node == null || node.type() != UiNodeType.SCROLL || !UiScrollRuntime.scrollsY(node)
                 || !node.props().bool("scrollbar", false)) return null;
         UiBounds b = node.bounds();
-        float content = node.state().contentHeight();
         float viewport = UiScrollRuntime.viewportHeight(node);
         float maxScroll = UiScrollRuntime.maxScrollY(node);
         if (maxScroll <= 0.5f || viewport <= 0.0f) return null;
@@ -38,7 +37,10 @@ public record UiScrollbarMetrics(float x,
         float trackY = b.y() + leading;
         float trackH = Math.max(0.0f, b.height() - leading - trailing);
         float minThumb = Math.max(1.0f, node.props().number("scrollbarMinThumb", 18.0f));
-        float thumbH = Math.min(trackH, Math.max(minThumb, trackH * (viewport / Math.max(viewport, content))));
+        float fraction = node.props().bool("scrollbarPersistent", false)
+                ? trackH / Math.max(1f, trackH + maxScroll)
+                : viewport / Math.max(viewport, node.state().contentHeight());
+        float thumbH = Math.min(trackH, Math.max(minThumb, trackH * fraction));
         float travel = Math.max(0.0f, trackH - thumbH);
         float ratio = maxScroll <= 0.0f ? 0.0f : clamp(node.state().scrollY() / maxScroll, 0.0f, 1.0f);
         float thumbY = trackY + travel * ratio;

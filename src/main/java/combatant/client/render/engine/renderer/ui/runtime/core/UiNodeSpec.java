@@ -48,6 +48,7 @@ public final class UiNodeSpec {
     private final Map<String, String> events;
     private final Map<String, Object> metadata;
     private final List<UiNodeSpec> children;
+    private final boolean hasSubtreeMetadata;
     private final boolean detachedSnapshot;
 
     public UiNodeSpec(String key,
@@ -115,7 +116,19 @@ public final class UiNodeSpec {
                 ? Map.of()
                 : Collections.unmodifiableMap(copyMetadata(metadata));
         this.children = children == null || children.isEmpty() ? List.of() : Collections.unmodifiableList(new ObjectArrayList<>(children));
+        boolean anyMetadata = !this.metadata.isEmpty();
+        if (!anyMetadata) {
+            for (int i = 0, size = this.children.size(); i < size; i++) {
+                if (this.children.get(i).hasSubtreeMetadata) {
+                    anyMetadata = true;
+                    break;
+                }
+            }
+        }
+        this.hasSubtreeMetadata = anyMetadata;
     }
+
+    public boolean hasSubtreeMetadata() { return hasSubtreeMetadata; }
 
     public boolean isDetachedSnapshot() { return detachedSnapshot; }
 

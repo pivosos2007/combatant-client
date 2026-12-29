@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.postprocess;
 
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -20,7 +20,7 @@ import org.joml.Matrix4fc;
  */
 public final class WorldPostProcessRegion {
     private static final double MIN_CLIP_W = 1.0e-4;
-    private static final NativeDrawScissor EMPTY = new NativeDrawScissor(0, 0, 0, 0);
+    private static final DrawScissor EMPTY = new DrawScissor(0, 0, 0, 0);
 
     private WorldPostProcessRegion() {
     }
@@ -31,7 +31,7 @@ public final class WorldPostProcessRegion {
      * for rasterization/AA spill. An empty rectangle means the complete box is offscreen; null
      * means no conservative region could be established and the caller must draw fullscreen.
      */
-    public static @Nullable NativeDrawScissor project(@Nullable Matrix4fc viewProjection,
+    public static @Nullable DrawScissor project(@Nullable Matrix4fc viewProjection,
                                                        @Nullable Vec3 cameraPosition,
                                                        @Nullable AABB bounds,
                                                        int targetWidth,
@@ -48,7 +48,7 @@ public final class WorldPostProcessRegion {
      * Primitive-bounds variant of {@link #project(Matrix4fc, Vec3, AABB, int, int, double)}
      * for per-frame region checks that should not allocate temporary box objects.
      */
-    public static @Nullable NativeDrawScissor project(@Nullable Matrix4fc viewProjection,
+    public static @Nullable DrawScissor project(@Nullable Matrix4fc viewProjection,
                                                        @Nullable Vec3 cameraPosition,
                                                        double minX, double minY, double minZ,
                                                        double maxX, double maxY, double maxZ,
@@ -103,15 +103,15 @@ public final class WorldPostProcessRegion {
         double right = Math.max(0.0, Math.min(targetWidth, Math.ceil(pixelMaxX + paddingPixels)));
         double bottom = Math.max(0.0, Math.min(targetHeight, Math.ceil(pixelMaxY + paddingPixels)));
         if (!(right > left) || !(bottom > top)) return EMPTY;
-        return new NativeDrawScissor((int) left, (int) top, (int) (right - left), (int) (bottom - top));
+        return new DrawScissor((int) left, (int) top, (int) (right - left), (int) (bottom - top));
     }
 
     /**
      * Unions two already clipped rectangles. Null represents an unbounded fullscreen fallback
      * and is absorbing; an empty rectangle contributes no pixels.
      */
-    public static @Nullable NativeDrawScissor union(@Nullable NativeDrawScissor first,
-                                                     @Nullable NativeDrawScissor second) {
+    public static @Nullable DrawScissor union(@Nullable DrawScissor first,
+                                                     @Nullable DrawScissor second) {
         if (first == null || second == null) return null;
         if (first.empty()) return second;
         if (second.empty()) return first;
@@ -122,11 +122,11 @@ public final class WorldPostProcessRegion {
         long width = right - left;
         long height = bottom - top;
         if (width > Integer.MAX_VALUE || height > Integer.MAX_VALUE) return null;
-        return new NativeDrawScissor(left, top, (int) width, (int) height);
+        return new DrawScissor(left, top, (int) width, (int) height);
     }
 
     /** Returns whether the region covers the complete target and cannot save any raster work. */
-    public static boolean coversTarget(@Nullable NativeDrawScissor region, int targetWidth, int targetHeight) {
+    public static boolean coversTarget(@Nullable DrawScissor region, int targetWidth, int targetHeight) {
         return region != null && targetWidth > 0 && targetHeight > 0
                 && region.x() == 0 && region.y() == 0
                 && region.width() == targetWidth && region.height() == targetHeight;
@@ -137,7 +137,7 @@ public final class WorldPostProcessRegion {
      * adding an optional target-pixel pad so resampling neighbours remain valid. Returns null
      * when the mapping cannot be represented safely.
      */
-    public static @Nullable NativeDrawScissor scaleTo(@Nullable NativeDrawScissor region,
+    public static @Nullable DrawScissor scaleTo(@Nullable DrawScissor region,
                                                        int sourceWidth,
                                                        int sourceHeight,
                                                        int targetWidth,
@@ -163,14 +163,14 @@ public final class WorldPostProcessRegion {
         right = Math.clamp(right, 0.0, targetWidth);
         bottom = Math.clamp(bottom, 0.0, targetHeight);
         if (!(right > left) || !(bottom > top)) return EMPTY;
-        return new NativeDrawScissor((int) left, (int) top, (int) (right - left), (int) (bottom - top));
+        return new DrawScissor((int) left, (int) top, (int) (right - left), (int) (bottom - top));
     }
 
     /**
      * Maps a clipped source rectangle into a target selected by an explicit effect resolution
      * policy, using the policy's ceil-divided extents before applying outward rounding and padding.
      */
-    public static @Nullable NativeDrawScissor scaleTo(@Nullable NativeDrawScissor region,
+    public static @Nullable DrawScissor scaleTo(@Nullable DrawScissor region,
                                                        int sourceWidth, int sourceHeight,
                                                        @Nullable EffectResolutionPolicy policy,
                                                        int paddingPixels) {

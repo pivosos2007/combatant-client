@@ -9,6 +9,7 @@ package combatant.client.render.engine.renderer.ui.encoder.impl;
 import combatant.client.render.engine.renderer.ui.DrawBatch;
 import combatant.client.render.engine.renderer.ui.UiRendererSubsystem;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
+import combatant.client.render.engine.ui.material.UiEffectPalette;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
@@ -24,7 +25,7 @@ final class UiSurfaceEffectEncoderHaloTest {
         owner.batcher().begin();
         try {
             owner.drawContext().surfaceEffect().haloGlow(10, 20, 100, 40, 8,
-                    1, 0.25f, 0.0f, true, false, 0, false, color);
+                    1, 0.25f, 0.0f, true, 0.0f, false, color, UiEffectPalette.solid(color));
             DrawBatch batch = owner.batcher().getOrCreate(UiBatchDescriptors.HALO_GLOW, null, null);
             assertNotNull(batch);
             assertEquals(4, batch.mesh.getVertexCount());

@@ -7,11 +7,10 @@
 
 package combatant.client.features.gui.preview;
 
-import combatant.client.features.gui.clickgui.util.ClickGuiHintOverlay;
-import combatant.client.features.gui.clickgui.util.ClickGuiI18n;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.preview.api.PreviewFrame;
 import combatant.client.features.gui.preview.render.VisualPreviewBackgroundRenderer;
+import combatant.client.features.gui.presentation.GuiHintOverlay;
 import combatant.client.features.theme.Theme;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
@@ -124,62 +123,54 @@ public enum VisualPreviewRenderer {
     private static void renderHints(VisualPreviewSceneContext scene) {
         float hintX = scene.screen().provider().leftPanelWidth(scene.width()) > 0 ? scene.subjectX() : 0;
         float hintW = hintX > 0 ? scene.subjectWidth() : scene.width();
-        String settings = scene.screen().settingsVisible()
-                ? hint("settings.hide", "Alt+S - hide settings")
-                : hint("settings.show", "Alt+S - show settings");
         String reset = hint("reset", "R - reset view");
         String back = hint("back", "Esc - back to ClickGui");
         VisualPreviewInteractionProfile profile = scene.screen().provider().interactionProfile();
         if (scene.screen().provider().controlMode() == VisualPreviewControlMode.HAND_VIEW) {
-            ClickGuiHintOverlay.renderBottomLeft(
+            GuiHintOverlay.renderBottomLeft(
                     hintX, 0.0f, hintW, scene.height(), 2.0f, 1.0f,
                     hint("hand.orbit", "LMB/RMB - orbit camera"),
                     hint("hand.rotate_subject", "MMB - rotate subject"),
                     hint("hand.distance", "Wheel - camera distance"),
                     reset,
-                    settings,
                     back
             );
         } else if (profile.equals(VisualPreviewInteractionProfile.FIXED)) {
-            ClickGuiHintOverlay.renderBottomLeft(
+            GuiHintOverlay.renderBottomLeft(
                     hintX, 0.0f, hintW, scene.height(), 2.0f, 1.0f,
                     hint("fixed", "Fixed camera for ViewModel positioning"),
-                    settings,
                     back
             );
         } else if (profile.cameraMode() == VisualPreviewCameraMode.FREE_FLY) {
-            ClickGuiHintOverlay.renderBottomLeft(
+            GuiHintOverlay.renderBottomLeft(
                     hintX, 0.0f, hintW, scene.height(), 2.0f, 1.0f,
                     hint("free_look", "LMB/RMB - look around"),
                     hint("free_fly", "WASD/Space/Shift - fly"),
                     hint("free_speed", "Wheel - flight speed"),
                     reset,
-                    settings,
                     back
             );
         } else if (profile.middleSubjectDrag()) {
-            ClickGuiHintOverlay.renderBottomLeft(
+            GuiHintOverlay.renderBottomLeft(
                     hintX, 0.0f, hintW, scene.height(), 2.0f, 1.0f,
                     hint("object.orbit", "LMB/RMB - orbit camera"),
                     hint("object.rotate_middle", "MMB - rotate subject"),
                     hint("object.distance", "Wheel - camera distance"),
                     reset,
-                    settings,
                     back
             );
         } else {
-            ClickGuiHintOverlay.renderBottomLeft(
+            GuiHintOverlay.renderBottomLeft(
                     hintX, 0.0f, hintW, scene.height(), 2.0f, 1.0f,
                     hint("object.rotate", "LMB - rotate subject"),
                     hint("object.zoom", "Wheel - zoom subject"),
                     reset,
-                    settings,
                     back
             );
         }
     }
 
     private static String hint(String suffix, String fallback) {
-        return ClickGuiI18n.tr("clickgui.hints.visual_preview." + suffix, fallback);
+        return net.minecraft.locale.Language.getInstance().getOrDefault("clickgui.hints.visual_preview." + suffix, fallback);
     }
 }

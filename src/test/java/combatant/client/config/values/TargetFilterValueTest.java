@@ -7,13 +7,10 @@
 
 package combatant.client.config.values;
 
-import combatant.client.config.SettingDef;
-import combatant.client.features.gui.clickgui.settings.SettingFactory;
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.model.MutationResult;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
 import java.util.Map;
 
 import static combatant.client.config.values.TargetFilters.*;
@@ -66,20 +63,6 @@ class TargetFilterValueTest {
         assertFalse(value.sectionVisible(Section.MOBS));
         assertFalse(value.optionVisible(PLAYERS_ONLY));
         assertFalse(value.optionVisible(MOBS_ONLY));
-    }
-
-    @Test
-    void settingFactoryExpandsRegisteredSemanticSections() {
-        TargetFilterValue value = new TargetFilterValue("targets", false);
-        SettingDef def = SettingDef.group("targets", value);
-        List<combatant.client.features.gui.clickgui.settings.Setting> expanded =
-                SettingFactory.fromDefs(null, List.of(def));
-        assertEquals(Section.values().length, expanded.size());
-        assertEquals("targets", expanded.get(0).getId());
-        assertEquals("targets_players", expanded.get(1).getId());
-        assertEquals("targets_mobs", expanded.get(2).getId());
-        assertEquals("targets_marked", expanded.get(3).getId());
-        for (var setting : expanded) assertSame(value, setting.getConfigValue());
     }
 
     @Test

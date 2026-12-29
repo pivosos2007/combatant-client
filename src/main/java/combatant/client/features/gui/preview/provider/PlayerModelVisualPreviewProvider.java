@@ -5,8 +5,8 @@
  */
 package combatant.client.features.gui.preview.provider;
 
-import combatant.client.features.gui.clickgui.settings.Setting;
-import combatant.client.features.gui.clickgui.settings.ModuleSettings;
+import combatant.client.features.module.ModuleText;
+
 import combatant.client.features.gui.preview.*;
 import combatant.client.features.gui.preview.render.VisualPreviewItemRenderer;
 import combatant.client.features.module.modules.visuals.PlayerModel;
@@ -17,7 +17,6 @@ import combatant.client.features.playermodel.PlayerModelRenderState;
 import combatant.client.features.playermodel.PlayerModels;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.helpers.TickDelta;
-import java.util.List;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.entity.Pose;
@@ -40,23 +39,8 @@ public final class PlayerModelVisualPreviewProvider implements VisualPreviewProv
     }
     @Override public String id() { return "player_model:" + target.key(); }
     @Override public boolean requiresWorld() { return true; }
-    @Override public String title() { return module.getDisplayName() + " — " + target.label(); }
+    @Override public String title() { return ModuleText.displayName(module) + " — " + target.label(); }
     @Override public VisualPreviewControlMode controlMode() { return VisualPreviewControlMode.OBJECT_ROTATE; }
-    @Override public List<Setting> settings() {
-        String prefix = target == PlayerModel.Target.SELF ? "" : target.key() + "_";
-        return ModuleSettings.get(module).stream().filter(setting -> {
-            String id = setting.getId();
-            if (id.equals("texture_resolution") || id.equals("texture_filtering") || id.equals("preview_pose"))
-                return true;
-            if (target == PlayerModel.Target.SELF)
-                return !id.equals("model") && !id.equals("replacement") && !id.equals("reload")
-                        && java.util.Arrays.stream(PlayerModel.Target.values())
-                            .filter(other -> other != PlayerModel.Target.SELF)
-                            .noneMatch(other -> id.startsWith(other.key() + "_"));
-            return id.startsWith(prefix) && !id.equals(prefix + "model")
-                    && !id.equals(prefix + "replacement");
-        }).toList();
-    }
     @Override public float leftPanelWidth(float width) { return Math.min(440f, width * 0.35f); }
     @Override public boolean mousePressed(float x, float y, int button) { return selector.mousePressed(x, y, button); }
     @Override public void mouseReleased(float x, float y, int button) { selector.mouseReleased(x, y, button); }

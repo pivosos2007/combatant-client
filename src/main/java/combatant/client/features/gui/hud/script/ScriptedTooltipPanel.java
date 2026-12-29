@@ -7,7 +7,7 @@
 
 package combatant.client.features.gui.hud.script;
 
-import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
+import combatant.client.features.gui.presentation.SettingsGuiPalette;
 import combatant.client.features.theme.Themes;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;

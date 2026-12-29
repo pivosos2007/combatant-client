@@ -7,7 +7,6 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl.tab;
 
-import combatant.client.config.ConfigSingleton;
 import combatant.client.render.engine.hud.HudPlacement;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.NumberValue;
@@ -48,7 +47,6 @@ import static combatant.client.features.theme.Theme.theme;
 
 @HudElementRegister(order = 95)
 @HudPlacement(value = HudAnchor.NONE, space = HudRenderSpace.UNSCALED_LOGICAL)
-@ConfigSingleton
 public final class CustomTabList extends AbstractHudElement {
     public static final CustomTabList INSTANCE = new CustomTabList();
 

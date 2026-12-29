@@ -23,8 +23,6 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.addon.AddonRenderPipelineManager;
 import combatant.client.api.v0.render.CombatantRenderStage;
 import combatant.client.config.MainConfig;
-import combatant.client.features.gui.clickgui.ClickGuiRenderer;
-import combatant.client.features.theme.ThemeShockwaveRenderer;
 import combatant.client.features.gui.hud.nondraggable.impl.BetterButtons;
 import combatant.client.features.gui.hud.nondraggable.impl.BetterTooltips;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
@@ -139,7 +137,7 @@ public abstract class GameRendererMixin {
                                           PlayerRenderState playerRenderState,
                                           GpuTextureView depthTextureView, CallbackInfo ci) {
         combatant.client.features.playermodel.PlayerModelGpuRenderer.beginHands();
-        if (!ClickGuiRenderer.suppressesBackgroundRendering() && !VisualPreviewRuntime.isActive()) {
+        if (!VisualPreviewRuntime.isActive()) {
             Chams chams = Modules.get(Chams.class);
             if (chams != null) chams.captureClearGlassScene();
         }
@@ -566,7 +564,7 @@ public abstract class GameRendererMixin {
         VanillaBeforeTranslucentPass.reset();
         combatant.client.render.engine.world.EarlyShockwavePass.reset();
         CombatantWorldMatrices.reset();
-        boolean worldSuppressed = ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive();
+        boolean worldSuppressed = VisualPreviewRuntime.isActive();
         PlayerPoseCapture.beginWorldFrame(worldSuppressed ? null : minecraft.level);
     }
 
@@ -588,7 +586,7 @@ public abstract class GameRendererMixin {
                                                       CameraRenderState camera,
                                                       GpuBufferSlice fog,
                                                       boolean hasPostEffects) {
-        if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) return;
+        if (VisualPreviewRuntime.isActive()) return;
         renderer.render(resources, renderBlockOutline, camera, fog, hasPostEffects);
         // This is the completed world, before the hand stage can clear its depth.
         // Preserve the framegraph snapshot; only supply a missing main-world capture.
@@ -676,7 +674,7 @@ public abstract class GameRendererMixin {
             )
     )
     private void combatant$postProcess(CallbackInfo ci) {
-        if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) return;
+        if (VisualPreviewRuntime.isActive()) return;
         combatant$renderPreHandPostProcess(minecraft.getDeltaTracker());
     }
 
@@ -738,7 +736,7 @@ public abstract class GameRendererMixin {
             )
     )
     private void combatant$postProcessAfterHand(CallbackInfo ci) {
-        if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) return;
+        if (VisualPreviewRuntime.isActive()) return;
         DeltaTracker tickCounter = minecraft.getDeltaTracker();
         try (RenderPhaseScope combatant$postHandPhase = CombatantRenderSystem.phase(RenderPhase.WORLD_POST_HAND)) {
             PostProcessManager.renderAll(PostProcessPass.Phase.POST_HAND,
@@ -881,7 +879,7 @@ public abstract class GameRendererMixin {
     @Inject(method = "renderItemInHand(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V", at = @At("HEAD"), cancellable = true)
     private void freecam$hand(CameraRenderState cameraRenderState, PlayerRenderState playerRenderState, GpuTextureView depthTextureView, CallbackInfo ci) {
         combatant$pendingChamsHandSnapshot = null;
-        if (ClickGuiRenderer.suppressesBackgroundRendering() || VisualPreviewRuntime.isActive()) {
+        if (VisualPreviewRuntime.isActive()) {
             ci.cancel();
             return;
         }
@@ -924,9 +922,6 @@ public abstract class GameRendererMixin {
         }
 
         UiDeferredScheduler.drain(UiLayer.SCREEN_ABSOLUTE_TOP);
-        if (mc != null && mc.gameRenderer != null) {
-            ThemeShockwaveRenderer.render(mc.gameRenderer.mainRenderTarget());
-        }
     }
 
     @Inject(
@@ -1032,7 +1027,6 @@ public abstract class GameRendererMixin {
     private void combatant$hdrScene(Operation<Void> original) {
         HdrScene.reset();
         if (!RuntimeGate.isPanic()
-                && !ClickGuiRenderer.suppressesBackgroundRendering()
                 && !VisualPreviewRuntime.isActive() && HdrScene.requested()) {
             var tick = minecraft.getDeltaTracker();
             CombatantRenderSystem.beginFrame(tick.getGameTimeDeltaPartialTick(true),

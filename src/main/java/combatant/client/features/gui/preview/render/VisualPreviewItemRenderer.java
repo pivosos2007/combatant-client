@@ -13,7 +13,7 @@ import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
-import combatant.client.features.gui.preview.VisualPreviewRuntime;
+import combatant.client.features.gui.preview.VisualPreviewData;
 import combatant.client.features.gui.preview.VisualPreviewSceneContext;
 import combatant.client.mixins.accessors.GameRendererAccessor;
 import combatant.client.render.engine.RenderState;
@@ -79,7 +79,7 @@ public final class VisualPreviewItemRenderer {
         TrackingItemStackRenderState state = resolve(mc, stack);
         if (state == null || state.isEmpty()) return;
         PreviewRenderState previous = PreviewRenderState.capture();
-        try (VisualPreviewRuntime.Scope ignored = VisualPreviewRuntime.enterSubjectRender()) {
+        try (VisualPreviewData.Scope ignored = VisualPreviewData.enterSubjectRender()) {
             var previewDepth = VisualPreviewDepthTarget.clear(mc);
             if (previewDepth == null) return;
             enterPreviewState(mc, state.usesBlockLight());
@@ -117,7 +117,7 @@ public final class VisualPreviewItemRenderer {
         if (mc == null || mc.gameRenderer == null) return;
         ensureRenderer(mc);
         PreviewRenderState previous = PreviewRenderState.capture();
-        try (VisualPreviewRuntime.Scope ignored = VisualPreviewRuntime.enterSubjectRender()) {
+        try (VisualPreviewData.Scope ignored = VisualPreviewData.enterSubjectRender()) {
             combatant.client.features.playermodel.PlayerModelGpuRenderer.beginPreview();
             var previewDepth = VisualPreviewDepthTarget.clear(mc);
             if (previewDepth == null) return;

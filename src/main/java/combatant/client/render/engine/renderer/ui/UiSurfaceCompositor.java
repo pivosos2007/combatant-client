@@ -247,7 +247,8 @@ public final class UiSurfaceCompositor {
     public static void compositeSpatialScope(Destination primary, @Nullable Destination replay,
                                              UiCompositeSpec spec, Consumer<Destination> producer,
                                              List<UiSpatialEffect> layers, @Nullable UiBloom bloom) {
-        compositeScope(primary, replay, spec, producer, null, 0, activeSpatialLayers(layers),
+        requireSpatialInput(layers);
+        compositeScope(primary, replay, spec, producer, null, 0, layers,
                 bloom != null && bloom.active() ? bloom : null, false, null);
     }
 
@@ -260,7 +261,8 @@ public final class UiSurfaceCompositor {
     public static void compositeTransportScope(Destination primary, @Nullable Destination replay,
                                                UiCompositeSpec spec, Consumer<Destination> producer,
                                                List<UiSpatialEffect> layers, @Nullable UiBloom bloom) {
-        compositeScope(primary, replay, spec, producer, null, 0, activeSpatialLayers(layers),
+        requireSpatialInput(layers);
+        compositeScope(primary, replay, spec, producer, null, 0, layers,
                 bloom != null && bloom.active() ? bloom : null, true, null);
     }
 
@@ -304,8 +306,21 @@ public final class UiSurfaceCompositor {
                                                  UiContentBlur blur, List<UiSpatialEffect> layers,
                                                  @Nullable UiBloom bloom, boolean transportSource) {
         Objects.requireNonNull(blur, "blur");
-        compositeScope(primary, replay, spec, producer, null, 0, activeSpatialLayers(layers),
+        requireSpatialInput(layers);
+        compositeScope(primary, replay, spec, producer, null, 0, layers,
                 bloom != null && bloom.active() ? bloom : null, transportSource, blur.active() ? blur : null);
+    }
+
+    private static void requireSpatialInput(List<UiSpatialEffect> layers) {
+        Objects.requireNonNull(layers, "layers");
+        for (int index = 0; index < layers.size(); index++) Objects.requireNonNull(layers.get(index), "layer");
+    }
+
+    private static boolean hasActiveSpatial(List<UiSpatialEffect> layers) {
+        for (int index = 0; index < layers.size(); index++) {
+            if (layers.get(index).active()) return true;
+        }
+        return false;
     }
 
     static List<UiSpatialEffect> activeSpatialLayers(List<UiSpatialEffect> layers) {
@@ -365,27 +380,27 @@ public final class UiSurfaceCompositor {
         int spatialWidth = 0;
         int spatialHeight = 0;
         ViewportContext spatialViewport = null;
-        List<UiSpatialEffect.Resolved> layers;
-        if (spatial.isEmpty()) {
-            layers = List.of();
-        } else {
-            GpuTextureView view = primary.view();
-            spatialWidth = view.getWidth(0);
-            spatialHeight = view.getHeight(0);
-            spatialViewport = requireCoverageViewport(view);
-            layers = resolveSpatialLayers(spatialWidth, spatialHeight, spatialViewport, spatial);
-        }
-        validateEmissionContract(layers, exterior, spec);
-        validateBloomContract(bloom, exterior, spec);
-        UiCoverageFilter.PixelSupport bloomSupport = resolveBloom(primary.view(), bloom);
-        UiContentBlur.Resolved contentSupport = resolveContentBlur(primary.view(), contentBlur);
-        UiCoverageFilter.PixelSupport support = null;
-        if (filter != null) {
-            var viewport = requireCoverageViewport(primary.view());
-            support = filter.resolve(primary.view().getWidth(0), primary.view().getHeight(0),
-                    viewport.width(), viewport.height());
-        }
         try (var stream = UiCaptureDrawStream.open(0); var lease = SOURCES.enter(); var targets = acquireScratch()) {
+            UiSpatialLayerPlan layers = targets.spatialLayers;
+            if (spatial.isEmpty() || !hasActiveSpatial(spatial)) {
+                layers.clear();
+            } else {
+                GpuTextureView view = primary.view();
+                spatialWidth = view.getWidth(0);
+                spatialHeight = view.getHeight(0);
+                spatialViewport = requireCoverageViewport(view);
+                layers.resolve(spatialWidth, spatialHeight, spatialViewport, spatial);
+            }
+            validateEmissionContract(layers, exterior, spec);
+            validateBloomContract(bloom, exterior, spec);
+            UiCoverageFilter.PixelSupport bloomSupport = resolveBloom(primary.view(), bloom);
+            UiContentBlur.Resolved contentSupport = resolveContentBlur(primary.view(), contentBlur);
+            UiCoverageFilter.PixelSupport support = null;
+            if (filter != null) {
+                var viewport = requireCoverageViewport(primary.view());
+                support = filter.resolve(primary.view().getWidth(0), primary.view().getHeight(0),
+                        viewport.width(), viewport.height());
+            }
             var target = CombatantRenderSystem.resources().frameTransient(lease.descriptor(
                     primary.view().getWidth(0), primary.view().getHeight(0)));
             var source = target.getColorTextureView();
@@ -421,13 +436,13 @@ public final class UiSurfaceCompositor {
                         || currentViewport.height() != spatialViewport.height()
                         || currentView.getWidth(0) != spatialWidth
                         || currentView.getHeight(0) != spatialHeight) {
-                    if (!layers.equals(resolveSpatial(currentView, spatial)))
+                    if (!layers.matchesResolution(currentView.getWidth(0), currentView.getHeight(0), currentViewport))
                         throw new IllegalStateException("Spatial viewport changed during isolated recording");
                 }
                 int width = source.getWidth(0), height = source.getHeight(0);
                 boolean filtered = false;
                 for (int index = 0; index < layers.size(); index++) {
-                    if (!layers.get(index).support().identity()) {
+                    if (!layers.supportIdentity(index)) {
                         filtered = true;
                         break;
                     }
@@ -531,6 +546,22 @@ public final class UiSurfaceCompositor {
         if (strength > MAX_GROUP_LIGHT_ENERGY) throw new IllegalArgumentException("Combined light energy exceeds supported accumulation range");
     }
 
+    static void validateEmissionContract(UiSpatialLayerPlan layers, boolean exterior,
+                                         UiCompositeSpec spec) {
+        double strength = 0.0;
+        for (int index = 0; index < layers.size(); index++) {
+            var effect = layers.effect(index);
+            if (effect.kind() != UiSpatialEffect.Kind.GLOW || !effect.active()) continue;
+            if (spec.operation() instanceof UiCompositeSpec.DestinationInvert)
+                throw new IllegalArgumentException("Destination-only inversion cannot carry light emission");
+            if (effect.placement() == UiSpatialEffect.Placement.OUTER
+                    && !exterior)
+                throw new IllegalArgumentException("Outer light requires opaque destinations or an independent emission attachment");
+            strength += effect.intensity() * ((effect.argb() >>> 24) / 255.0);
+        }
+        if (strength > MAX_GROUP_LIGHT_ENERGY) throw new IllegalArgumentException("Combined light energy exceeds supported accumulation range");
+    }
+
     /** Bloom spreads beyond coverage, so unpaired transparent targets cannot encode it. */
     static void validateBloomContract(@Nullable UiBloom bloom, boolean exterior, UiCompositeSpec spec) {
         if (bloom == null || !bloom.active() || spec.identity()) return;
@@ -568,13 +599,6 @@ public final class UiSurfaceCompositor {
         return bloom.resolve(destination.getWidth(0), destination.getHeight(0), viewport.width(), viewport.height());
     }
 
-    private static List<UiSpatialEffect.Resolved> resolveSpatial(GpuTextureView destination,
-                                                                List<UiSpatialEffect> layers) {
-        if (layers.isEmpty()) return List.of();
-        var viewport = requireCoverageViewport(destination);
-        return resolveSpatialLayers(destination.getWidth(0), destination.getHeight(0), viewport, layers);
-    }
-
     static List<UiSpatialEffect.Resolved> resolveSpatialLayers(int width, int height,
                                                               ViewportContext viewport,
                                                               List<UiSpatialEffect> layers) {
@@ -590,8 +614,8 @@ public final class UiSurfaceCompositor {
     }
 
     private static ViewportContext requireCoverageViewport(GpuTextureView destination) {
-        var viewport = UiNativeClip.compatibleViewport();
-        if (viewport == null || !UiNativeClip.compatibleTarget(destination, viewport, null))
+        var viewport = UiDrawTransport.compatibleViewport();
+        if (viewport == null || !UiDrawTransport.compatibleTarget(destination, viewport, null))
             throw new IllegalArgumentException("Filtered coverage requires a compatible screen destination");
         return viewport;
     }
@@ -618,6 +642,7 @@ public final class UiSurfaceCompositor {
         final ArrayList<GpuTextureView> energy = new ArrayList<>(2);
         final ArrayList<GpuTextureView> colorBlur = new ArrayList<>(5);
         final ArrayList<GpuTextureView> energyBlur = new ArrayList<>(5);
+        final UiSpatialLayerPlan spatialLayers = new UiSpatialLayerPlan();
         private boolean closed;
 
         @Override
@@ -629,6 +654,7 @@ public final class UiSurfaceCompositor {
             energy.clear();
             colorBlur.clear();
             energyBlur.clear();
+            spatialLayers.clear();
         }
     }
 

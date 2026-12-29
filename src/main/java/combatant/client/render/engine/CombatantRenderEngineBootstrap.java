@@ -7,7 +7,6 @@
 
 package combatant.client.render.engine;
 
-import combatant.client.addon.ClickGuiSectionManager;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.pipeline.CombatantRenderPipelines;
 import combatant.client.util.resources.asset.AssetAutoLoader;
@@ -17,7 +16,6 @@ public enum CombatantRenderEngineBootstrap {
     ;
 
     public static void init() {
-        ClickGuiSectionManager.prepareDiscovery();
         CombatantRenderPipelines.initialize();
         // RHI backend selection must be lazy: onInitializeClient can run before RenderSystem has
         // created the final GpuDevice, which would permanently select the wrong backend on Vulkan.

@@ -9,6 +9,7 @@ package combatant.client.render.engine.renderer.ui.primitive;
 
 import combatant.client.render.engine.renderer.ui.primitive.impl.UiBoxOperations;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
+import combatant.client.render.engine.ui.material.UiEffectPalette;
 import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.render.engine.ui.material.UiStroke;
 import java.awt.Color;
@@ -57,6 +58,14 @@ public final class UiBoxComponent {
                                                  float radius, float softness, float thickness,
                                                  int startArgb, int endArgb, float offset) {
         return new UiBoxOperations.RoundedRectStrokeAngularGradient(x, y, w, h, radius, softness, thickness, startArgb, endArgb, offset);
+    }
+
+    public static UiDrawOperation roundedRectStrokeAngularGradient(double x, double y, double w, double h,
+                                                 float radius, float softness, float thickness,
+                                                 int startArgb, int endArgb, float offset,
+                                                 UiEffectPalette palette) {
+        return new UiBoxOperations.RoundedRectStrokeAngularGradient(x, y, w, h, radius, softness, thickness,
+                startArgb, endArgb, offset, palette);
     }
 
     public static UiDrawOperation roundedRectStrokeCorners(double x, double y, double w, double h,

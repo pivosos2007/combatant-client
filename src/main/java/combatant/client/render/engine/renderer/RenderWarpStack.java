@@ -18,8 +18,40 @@ public enum RenderWarpStack {
      * Counts active warps across all threads so empty stacks avoid a ThreadLocal lookup during vertex emission.
      */
     private static final java.util.concurrent.atomic.AtomicInteger TOTAL_DEPTH = new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger EPOCH = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** Monotonic change marker for the active warp of any thread. */
+    public static int epoch() {
+        return EPOCH.get();
+    }
+    /** Primary render thread state, avoiding ThreadLocal map probes on the per-vertex path. */
+    private static volatile Thread primaryThread;
+    private static volatile State primaryState;
+
+    private static State state() {
+        Thread current = Thread.currentThread();
+        if (primaryThread == current) {
+            State state = primaryState;
+            if (state != null) return state;
+        }
+        State state = STATE.get();
+        if (primaryThread == null) {
+            synchronized (RenderWarpStack.class) {
+                if (primaryThread == null) {
+                    primaryState = state;
+                    primaryThread = current;
+                }
+            }
+        }
+        return state;
+    }
 
     public static RenderWarp current() {
+        Thread current = Thread.currentThread();
+        if (primaryThread == current) {
+            State state = primaryState;
+            if (state != null) return state.depth > 0 ? state.stack[state.depth - 1] : RenderWarp.IDENTITY;
+        }
         if (TOTAL_DEPTH.get() == 0) return RenderWarp.IDENTITY;
         State state = STATE.get();
         return state.depth > 0 ? state.stack[state.depth - 1] : RenderWarp.IDENTITY;
@@ -30,22 +62,24 @@ public enum RenderWarpStack {
     }
 
     public static Scope push(RenderWarp warp) {
-        State state = STATE.get();
+        State state = state();
         if (state.depth >= MAX_DEPTH) {
             throw new IllegalStateException("Render warp stack overflow");
         }
         state.stack[state.depth++] = warp != null ? warp : RenderWarp.IDENTITY;
         TOTAL_DEPTH.incrementAndGet();
+        EPOCH.incrementAndGet();
         return new Scope(state);
     }
 
     public static void pop() {
-        State state = STATE.get();
+        State state = state();
         if (state.depth <= 0) {
             throw new IllegalStateException("Render warp stack underflow");
         }
         state.stack[--state.depth] = null;
         TOTAL_DEPTH.decrementAndGet();
+        EPOCH.incrementAndGet();
     }
 
     private static final class State {
@@ -69,6 +103,7 @@ public enum RenderWarpStack {
             }
             state.stack[--state.depth] = null;
             TOTAL_DEPTH.decrementAndGet();
+            EPOCH.incrementAndGet();
             closed = true;
         }
     }

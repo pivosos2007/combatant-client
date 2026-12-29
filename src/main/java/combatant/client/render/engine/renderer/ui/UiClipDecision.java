@@ -111,6 +111,21 @@ public final class UiClipDecision {
     private static final Decision NONE = new Decision(Mode.NONE, null, UiClipSnapshot.NONE);
     private static final double ALIGN_EPSILON = 1.0e-4;
     private static final ThreadLocal<Probe> EMPTY_INTERSECTION_PROBE = ThreadLocal.withInitial(Probe::new);
+    private static volatile Thread emptyProbeOwner;
+    private static Probe emptyProbePrimary;
+
+    private static Probe emptyProbe() {
+        Thread current = Thread.currentThread();
+        if (emptyProbeOwner == current) return emptyProbePrimary;
+        synchronized (UiClipDecision.class) {
+            if (emptyProbeOwner == null) {
+                emptyProbePrimary = new Probe();
+                emptyProbeOwner = current;
+                return emptyProbePrimary;
+            }
+        }
+        return EMPTY_INTERSECTION_PROBE.get();
+    }
 
     private UiClipDecision() {}
 
@@ -243,12 +258,13 @@ public final class UiClipDecision {
      */
     public static boolean emptyIntersection(UiClipSnapshot clip, UiScissorSnapshot recordedScissor,
                                             @Nullable ViewportContext viewport) {
+        if (clip == null || !clip.active()) return false;
         boolean hasParent = recordedScissor != null && recordedScissor.active();
         int parentX = hasParent ? recordedScissor.x() : 0;
         int parentY = hasParent ? recordedScissor.y() : 0;
         int parentWidth = hasParent ? recordedScissor.width() : 0;
         int parentHeight = hasParent ? recordedScissor.height() : 0;
-        Probe probe = EMPTY_INTERSECTION_PROBE.get();
+        Probe probe = emptyProbe();
         chooseState(probe, clip, recordedScissor, hasParent,
                 parentX, parentY, parentWidth, parentHeight, viewport);
         return probe.empty();

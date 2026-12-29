@@ -182,8 +182,8 @@ public final class UiRendererSubsystem {
         RenderTarget target = mc.gameRenderer.mainRenderTarget();
         if (target == null) return false;
         GpuTextureView view = target.getColorTextureView();
-        var viewport = UiNativeClip.compatibleViewport();
-        return view != null && viewport != null && UiNativeClip.compatibleTarget(view, viewport, null);
+        var viewport = UiDrawTransport.compatibleViewport();
+        return view != null && viewport != null && UiDrawTransport.compatibleTarget(view, viewport, null);
     }
 
     /**

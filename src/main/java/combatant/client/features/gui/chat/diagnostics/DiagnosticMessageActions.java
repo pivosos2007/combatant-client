@@ -5,6 +5,8 @@
  */
 package combatant.client.features.gui.chat.diagnostics;
 
+import combatant.client.features.module.ModuleText;
+
 import combatant.client.features.gui.diagnostics.FailureText;
 import combatant.client.features.command.CommandOutput;
 import combatant.client.features.gui.chat.actions.ChatMessageActions;
@@ -64,7 +66,7 @@ public final class DiagnosticMessageActions implements MessageActionRegistry.Pro
             case "retry" -> {
                 Module module = currentModule(failure);
                 if (module != null && FailureIsolation.retryModule(module))
-                    CommandOutput.success(FailureText.tr("recovery.success", module.getDisplayName()));
+                    CommandOutput.success(FailureText.tr("recovery.success", ModuleText.displayName(module)));
                 else CommandOutput.warning(FailureText.tr("recovery.unavailable"));
             }
             default -> { }

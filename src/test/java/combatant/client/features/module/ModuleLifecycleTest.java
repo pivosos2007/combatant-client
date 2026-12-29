@@ -96,10 +96,7 @@ final class ModuleLifecycleTest {
     @Test
     void annotatedActionBindFieldIsDiscovered() throws Exception {
         AnnotatedBindModule module = new AnnotatedBindModule();
-        var scan = Module.class.getDeclaredMethod("scanAnnotatedSettings");
-        scan.setAccessible(true);
-
-        scan.invoke(module);
+        ModuleAnnotations.scan(module);
 
         try {
             assertNotNull(module.getConfigValue("probe_bind"));
@@ -270,22 +267,16 @@ final class ModuleLifecycleTest {
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private static java.util.List<Object> declaredDefs(Module module) throws Exception {
-        var field = Module.class.getDeclaredField("declaredSettingDefs");
-        field.setAccessible(true);
-        return (java.util.List<Object>) field.get(module);
+    private static int declaredDefCount(Module module) {
+        return module.declarations.rawDefinitionCount();
     }
 
     @Test
     void atomicScanAnnotatedSettingsRejectsDuplicatePersistedKeyWithZeroPartialRegistrations() throws Exception {
         DuplicateKeyAnnotatedModule module = new DuplicateKeyAnnotatedModule();
-        var scan = Module.class.getDeclaredMethod("scanAnnotatedSettings");
-        scan.setAccessible(true);
-
-        var ex = assertThrows(java.lang.reflect.InvocationTargetException.class, () -> scan.invoke(module));
-        assertTrue(ex.getCause() instanceof IllegalStateException);
-        assertTrue(declaredDefs(module).isEmpty());
+        var ex = assertThrows(IllegalStateException.class, () -> ModuleAnnotations.scan(module));
+        assertTrue(ex.getMessage().contains("Duplicate persisted key"));
+        assertEquals(0, declaredDefCount(module));
         assertFalse(module.first.owner() != null || module.second.owner() != null);
     }
 
@@ -306,14 +297,12 @@ final class ModuleLifecycleTest {
         assertEquals(MutationResult.Outcome.APPLIED,
                 blocker.attach(combatant.client.input.CombatantInput.bindings(), collidingId).outcome());
         try {
-            var scan = Module.class.getDeclaredMethod("scanAnnotatedSettings");
-            scan.setAccessible(true);
-            var ex = assertThrows(java.lang.reflect.InvocationTargetException.class, () -> scan.invoke(module));
-            assertTrue(ex.getCause() instanceof IllegalStateException);
+            var ex = assertThrows(IllegalStateException.class, () -> ModuleAnnotations.scan(module));
+            assertTrue(ex.getMessage().contains("Failed to attach ActionBind"));
             assertFalse(module.first.isAttached());
             assertFalse(module.colliding.isAttached());
             assertTrue(combatant.client.input.CombatantInput.bindings().canReplaceOwned(new Object(), firstId));
-            assertTrue(declaredDefs(module).isEmpty());
+            assertEquals(0, declaredDefCount(module));
         } finally {
             blocker.detach();
             module.first.detach();

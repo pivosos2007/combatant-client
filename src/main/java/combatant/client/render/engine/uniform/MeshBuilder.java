@@ -50,6 +50,9 @@ public final class MeshBuilder implements AutoCloseable {
     private final int vertexStride;
     private final int primitiveIndicesCount;
     private final double[] warped2 = new double[2];
+    private int warpEpoch = -1;
+    private RenderWarp warp = RenderWarp.IDENTITY;
+    private boolean warpActive;
     public double alpha = 1.0;
     private ByteBuffer vertices;
     private long verticesPtrStart, verticesPtr;
@@ -197,11 +200,20 @@ public final class MeshBuilder implements AutoCloseable {
         return this;
     }
 
+    private void refreshWarp() {
+        int epoch = RenderWarpStack.epoch();
+        if (epoch == warpEpoch) return;
+        RenderWarp current = RenderWarpStack.current();
+        warp = current;
+        warpActive = current.active();
+        warpEpoch = epoch;
+    }
+
     public MeshBuilder vec2(double x, double y) {
         checkVertexWrite(8, "Position2");
 
-        RenderWarp warp = RenderWarpStack.current();
-        if (warp.active()) {
+        refreshWarp();
+        if (warpActive) {
             warp.map(x, y, warped2);
             x = warped2[0];
             y = warped2[1];
@@ -242,8 +254,8 @@ public final class MeshBuilder implements AutoCloseable {
     public MeshBuilder local2(double x, double y) {
         checkVertexWrite(16, "Local");
 
-        RenderWarp warp = RenderWarpStack.current();
-        double invW = warp.active() ? warp.interpolationInvW(x, y) : 1.0;
+        refreshWarp();
+        double invW = warpActive ? warp.interpolationInvW(x, y) : 1.0;
 
         long p = verticesPtr;
 
@@ -591,7 +603,7 @@ public final class MeshBuilder implements AutoCloseable {
      * This is used by higher level batchers (UI/text) to preserve draw order without flushing per element.
      */
     public void appendMesh(MeshBuilder source) {
-        if (source == null || source.getVertexCount() <= 0 || source.getIndicesCount() <= 0) return;
+        if (source == null || source.vertexI <= 0 || source.indicesCount <= 0) return;
         if (source.isBuilding()) source.end();
         if (!building) {
             throw new IllegalStateException("appendMesh() requires destination mesh to be building.");
@@ -599,23 +611,28 @@ public final class MeshBuilder implements AutoCloseable {
         if (this.vertexStride != source.vertexStride || !this.format.equals(source.format)) {
             throw new IllegalArgumentException("Cannot append mesh with different vertex format/stride.");
         }
+        source.validateComplete("MeshBuilder.appendMesh");
 
-        int sourceVertices = source.getVertexCount();
-        int sourceIndices = source.getIndicesCount();
+        int sourceVertices = source.vertexI;
+        int sourceIndices = source.indicesCount;
         int baseVertex = this.vertexI;
         ensureCapacity(sourceVertices, sourceIndices);
 
-        ByteBuffer vertexSource = source.vertexBufferView();
-        long vertexBytes = source.getVertexBytes();
-        memCopy(memAddress0(vertexSource), verticesPtr, vertexBytes);
-        verticesPtr += vertexBytes;
+        int sourceVertexOffset = source.getVerticesOffset();
+        memCopy(source.verticesPtrStart, verticesPtr, sourceVertexOffset);
+        verticesPtr += sourceVertexOffset;
         vertexI += sourceVertices;
 
-        ByteBuffer indexSource = source.indexBufferView();
-        long indexIn = memAddress0(indexSource);
+        long indexIn = source.indicesPtr;
         long indexOut = indicesPtr + (long) indicesCount * Integer.BYTES;
-        for (int i = 0; i < sourceIndices; i++) {
-            memPutInt(indexOut + (long) i * Integer.BYTES, memGetInt(indexIn + (long) i * Integer.BYTES) + baseVertex);
+        long indexBytes = (long) sourceIndices * Integer.BYTES;
+        if (baseVertex == 0) {
+            memCopy(indexIn, indexOut, indexBytes);
+        } else {
+            for (int i = 0; i < sourceIndices; i++) {
+                memPutInt(indexOut + (long) i * Integer.BYTES,
+                        memGetInt(indexIn + (long) i * Integer.BYTES) + baseVertex);
+            }
         }
         indicesCount += sourceIndices;
     }

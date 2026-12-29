@@ -13,7 +13,6 @@ const { ui } = await import(new URL('ui.js', api));
 globalThis.ui = ui;
 const { paint, color } = await import(new URL('paint.js', api));
 const { renderTracked } = await import(new URL('dependency_tracking.js', api));
-const { buildTemplate } = await import(new URL('../modules/clickgui/settings_panel.js', api));
 
 // BEGIN FIXTURE
 let checks = 0;
@@ -74,19 +73,19 @@ for (const input of [null, [], {}, paint.corners('#000000','#FFFFFF','#FF0000','
 reads=0;
 bad(()=>paint.text({get fill(){reads++;return '#123456'}})); eq(reads,0);
 bad(()=>paint.text(new Proxy(fill,{get(t,k,r){return k==='angle'?12:Reflect.get(t,k,r)}})));
-// Exercise the real SettingsPanel publication, not just a synthetic fragment.
+// Exercise the same stroke composition contract used by panel surfaces.
 for (const [a,b] of [['#00123456','#FF654321'],['#FF123456','#00654321'],['#00123456','#00654321']]) {
   for (const open of [0,.5,1]) {
-    const root = buildTemplate({props:{width:180,height:220,open,hudContext:true,strokeA:a,strokeB:b}});
-    for (const key of ['settings-panel:stroke','settings-panel:hud-stroke']) {
-      const p=find(root,key).props;
-      eq(color.alphaByte(p.stroke),Math.max(color.alphaByte(p.strokeStartColor),color.alphaByte(p.strokeEndColor)));
-      const factor=key==='settings-panel:stroke'?1:.66;
-      eq(p.strokeStartColor,ui.color.alpha(ui.color.alpha(a,open),factor));
-      eq(p.strokeEndColor,ui.color.alpha(ui.color.alpha(b,open),factor));
-      eq(p.strokeWidth>0,true);
+    for (const factor of [1,.66]) {
+      const start = ui.color.alpha(ui.color.alpha(a,open),factor);
+      const end = ui.color.alpha(ui.color.alpha(b,open),factor);
+      const node = ui.box({key:'panel',...paint.linear(start,end),...paint.stroke(paint.linear(start,end)),strokeWidth:1});
+      const q=node.props;
+      eq(color.alphaByte(q.stroke),Math.max(color.alphaByte(q.strokeStartColor),color.alphaByte(q.strokeEndColor)));
+      eq(q.strokeStartColor,start);
+      eq(q.strokeEndColor,end);
+      eq(q.strokeWidth>0,true);
     }
   }
 }
-// END FIXTURE
 console.log('Paint stroke authoring: '+checks+' assertions passed.');

@@ -19,8 +19,7 @@ import combatant.client.config.values.RGBAColorValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.AttackEntityEvent;
 import combatant.client.events.impl.PacketEvent;
-import combatant.client.features.gui.hud.HudRenderUtil;
-import combatant.client.features.gui.hud.draggable.impl.Itemizer;
+import combatant.client.features.theme.ThemeColors;
 import combatant.client.features.module.*;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.modules.combat.KillAura;
@@ -196,7 +195,6 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
     public void onDisable() {
         resetSwapDetector();
         resetOrbizState();
-        Itemizer.hideElytraSwap();
     }
 
     @Override
@@ -366,7 +364,7 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
         if (danger) {
             secondary = primary;
         } else if (mode == AnimatedRenderColors.Mode.THEME) {
-            HudRenderUtil.ThemeGradient themeGradient = HudRenderUtil.themeAccentGradient((configured >>> 24) & 0xFF);
+            ThemeColors.Gradient themeGradient = ThemeColors.accentGradient((configured >>> 24) & 0xFF);
             primary = themeGradient.start();
             secondary = themeGradient.end();
         } else {
@@ -622,7 +620,7 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
             return animatedColor;
         }
         float t = ScalarInterpolation.clampUnitIeee(FastFps.frameTiming().frameDeltaSeconds() * COLOR_SMOOTH_SPEED);
-        animatedColor = HudRenderUtil.mixColor(animatedColor, targetColor, t);
+        animatedColor = ThemeColors.mixColor(animatedColor, targetColor, t);
         if (colorDistance(animatedColor, targetColor) <= 2) {
             animatedColor = targetColor;
         }
@@ -722,7 +720,6 @@ public class Crosshair extends Module implements HudRenderContributions.Contribu
 
         if (candidate && lastSwapCandidate && isElytra != lastChestWasElytra
                 && !ItemStack.isSameItem(current, lastChestStack)) {
-            Itemizer.showElytraSwap(current.copy());
         }
 
         lastSwapCandidate = candidate;

@@ -13,7 +13,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.pipeline.postprocess.ScreenEffectPipelines;
 import combatant.client.render.engine.rhi.pipeline.PipelineKey;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
@@ -26,7 +26,7 @@ final class FullscreenDrawCommandScissorTest {
     void builderCarriesOptionalScissorIntoImmutableCommand() {
         GpuTextureView view = view(320, 180);
         RenderPipelineSpec spec = RenderPipelineSpec.builder(PipelineKey.of("combatant:test_fullscreen")).build();
-        NativeDrawScissor clip = new NativeDrawScissor(10, 20, 100, 50);
+        DrawScissor clip = new DrawScissor(10, 20, 100, 50);
         FullscreenDrawCommand command = FullscreenDrawCommand.builder("test")
                 .pipeline(ScreenEffectPipelines.POSTPROCESS_JUMP_SHOCKWAVE)
                 .pipelineSpec(spec)

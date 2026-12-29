@@ -21,7 +21,7 @@ import combatant.client.render.engine.postprocess.PostProcessRenderResult;
 import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -37,13 +37,15 @@ import java.util.Map;
 public final class WorldScanWaves implements PostProcessRegionedPass {
     private final Matrix4f projection = new Matrix4f();
     private final Matrix4f inverse = new Matrix4f();
-    private static final int MAX_WAVES = 16;
+    private final Vector4f clip = new Vector4f();
+    static final int MAX_WAVES = 16;
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("ScanWaves");
     private static final ShaderUniformBindings.Writer WRITER = BLOCK.writer();
     static {
         if (BLOCK.member("u_Waves").count() != MAX_WAVES * 6) throw new IllegalStateException("ScanWaves capacity mismatch");
     }
     private final Map<Object, List<Wave>> submissions = new LinkedHashMap<>();
+    private final ArrayList<Wave> activeBatch = new ArrayList<>(MAX_WAVES);
     private long frame = Long.MIN_VALUE;
     public record Wave(Vec3 center, float radius, float width, float progress, float intensity,
                        int primary, int secondary, float distortion, float spikes, float desaturate, boolean local) {}
@@ -56,8 +58,24 @@ public final class WorldScanWaves implements PostProcessRegionedPass {
         WorldScanWaves pass = PostProcessManager.get(WorldScanWaves.class);
         long id = frameId();
         if (pass.frame != id) { pass.submissions.clear(); pass.frame = id; }
-        if (requests.isEmpty()) pass.submissions.remove(owner);
-        else pass.submissions.put(owner, List.copyOf(requests));
+        pass.replaceRequests(owner, requests);
+    }
+
+    void replaceRequests(Object owner, List<Wave> requests) {
+        if (requests.isEmpty()) submissions.remove(owner);
+        else submissions.put(owner, List.copyOf(requests));
+    }
+
+    List<Wave> collectBatch() {
+        activeBatch.clear();
+        for (List<Wave> requests : submissions.values()) {
+            for (Wave wave : requests) {
+                if (activeBatch.size() == MAX_WAVES) activeBatch.removeFirst();
+                activeBatch.add(wave);
+            }
+        }
+        submissions.clear();
+        return activeBatch;
     }
     private static long frameId() {
         var context = CombatantRenderSystem.currentContext();
@@ -67,14 +85,18 @@ public final class WorldScanWaves implements PostProcessRegionedPass {
     @Override public int getPriority() { return 4; }
     @Override public PostProcessRenderResult renderRegioned(PostProcessExecutionContext execution, boolean allowLocalRegion) {
         if (!isActive()) return PostProcessRenderResult.NONE;
-        List<Wave> batch = new ArrayList<>(MAX_WAVES);
-        for (List<Wave> requests : submissions.values()) {
-            for (Wave wave : requests) {
-                if (batch.size() == MAX_WAVES) batch.removeFirst();
-                batch.add(wave);
-            }
+        List<Wave> batch = collectBatch();
+        try {
+            if (batch.isEmpty()) return PostProcessRenderResult.NONE;
+            return renderBatch(batch, execution, allowLocalRegion);
+        } finally {
+            batch.clear();
         }
-        submissions.clear();
+    }
+
+    private PostProcessRenderResult renderBatch(List<Wave> batch,
+                                                PostProcessExecutionContext execution,
+                                                boolean allowLocalRegion) {
         if (execution == null || execution.context() == null || execution.source() == null
                 || execution.destination() == null) return PostProcessRenderResult.NONE;
         int width = execution.context().width(), height = execution.context().height();
@@ -91,23 +113,26 @@ public final class WorldScanWaves implements PostProcessRegionedPass {
         if (!matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, inverse)) {
             return PostProcessRenderResult.NONE;
         }
-        NativeDrawScissor region = allowLocalRegion
+        DrawScissor region = allowLocalRegion
                 ? regionForWaves(projection, camera, batch, width, height, 2.0) : null;
         WRITER.mat4("u_InvViewProj",0,inverse)
                 .vec4("u_Frame",batch.size(),hasDepth?1:0,reverseZ?1:2,reverseZ?0:-1)
                 .vec4("u_GridOrigin",grid(camera.x),grid(camera.y),grid(camera.z),0);
-        Vector4f clip = new Vector4f();
         int index = 0;
         for (Wave w : batch) {
-            Vec3 p = w.center.subtract(camera);
-            projection.transform(clip.set((float)p.x,(float)p.y,(float)p.z,1));
+            double relativeX = w.center.x - camera.x;
+            double relativeY = w.center.y - camera.y;
+            double relativeZ = w.center.z - camera.z;
+            float x = (float) relativeX, y = (float) relativeY, z = (float) relativeZ;
+            projection.transform(clip.set(x, y, z, 1));
             boolean front = clip.w > 0.001f;
-            WRITER.vec4("u_Waves",index++,(float)p.x,(float)p.y,(float)p.z,w.radius);
+            WRITER.vec4("u_Waves",index++,x,y,z,w.radius);
             putColor(index++,w.primary); putColor(index++,w.secondary);
             WRITER.vec4("u_Waves",index++,w.width,w.progress,w.intensity,w.local?1:0);
             WRITER.vec4("u_Waves",index++,front?clip.x/clip.w*0.5f+0.5f:0.5f,
                     front?clip.y/clip.w*0.5f+0.5f:0.5f,w.distortion,w.spikes);
-            WRITER.vec4("u_Waves",index++,w.desaturate,front || (w.local && p.lengthSqr() < 4) ? 1 : 0,0,0);
+            WRITER.vec4("u_Waves",index++,w.desaturate,
+                    front || (w.local && relativeX * relativeX + relativeY * relativeY + relativeZ * relativeZ < 4) ? 1 : 0,0,0);
         }
         while (index < MAX_WAVES * 6) WRITER.vec4("u_Waves",index++,0,0,0,0);
         execution.rhi().drawFullscreen(FullscreenDrawCommand.builder("Combatant scan waves")
@@ -121,7 +146,7 @@ public final class WorldScanWaves implements PostProcessRegionedPass {
                 .build());
         return region != null ? PostProcessRenderResult.region(region) : PostProcessRenderResult.FULL;
     }
-    static @Nullable NativeDrawScissor regionForWaves(@Nullable Matrix4f viewProjection,
+    static @Nullable DrawScissor regionForWaves(@Nullable Matrix4f viewProjection,
                                                       @Nullable Vec3 camera,
                                                       @Nullable List<Wave> waves,
                                                       int width,
@@ -129,7 +154,7 @@ public final class WorldScanWaves implements PostProcessRegionedPass {
                                                       double paddingPixels) {
         if (viewProjection == null || camera == null || waves == null || waves.isEmpty()
                 || width <= 0 || height <= 0 || !Double.isFinite(paddingPixels) || paddingPixels < 0.0) return null;
-        NativeDrawScissor union = null;
+        DrawScissor union = null;
         for (Wave wave : waves) {
             if (wave == null || wave.center == null || !Float.isFinite(wave.radius) || wave.radius < 0f
                     || !Float.isFinite(wave.distortion) || !Float.isFinite(wave.spikes)
@@ -141,7 +166,7 @@ public final class WorldScanWaves implements PostProcessRegionedPass {
             // The shader's derivative AA can extend the visible edge by at most 0.30 world units.
             double extent = (double) wave.radius + 0.35;
             if (!Double.isFinite(extent)) return null;
-            NativeDrawScissor part = WorldPostProcessRegion.project(viewProjection, camera,
+            DrawScissor part = WorldPostProcessRegion.project(viewProjection, camera,
                     center.x - extent, center.y - extent, center.z - extent,
                     center.x + extent, center.y + extent, center.z + extent,
                     width, height, paddingPixels);

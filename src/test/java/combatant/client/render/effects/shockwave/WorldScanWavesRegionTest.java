@@ -8,7 +8,7 @@
 package combatant.client.render.effects.shockwave;
 
 import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -42,9 +42,9 @@ final class WorldScanWavesRegionTest {
         Vec3 center = new Vec3(0.0, 0.0, -10.0);
         WorldScanWaves.Wave first = wave(center, 1.0f, 0f, 0f, 0f);
 
-        NativeDrawScissor expected = WorldPostProcessRegion.project(
+        DrawScissor expected = WorldPostProcessRegion.project(
                 viewProjection, camera, sphereBounds(center, 1.0), 800, 600, 2.0);
-        NativeDrawScissor actual = WorldScanWaves.regionForWaves(
+        DrawScissor actual = WorldScanWaves.regionForWaves(
                 viewProjection, camera, List.of(first), 800, 600, 2.0);
         assertNotNull(expected);
         assertEquals(expected, actual);
@@ -52,7 +52,7 @@ final class WorldScanWavesRegionTest {
         assertFalse(WorldPostProcessRegion.coversTarget(actual, 800, 600));
 
         // Negative screen-space terms take the shader's inactive branch and keep the local region.
-        NativeDrawScissor negative = WorldScanWaves.regionForWaves(viewProjection, camera,
+        DrawScissor negative = WorldScanWaves.regionForWaves(viewProjection, camera,
                 List.of(wave(center, 1.0f, -1f, -1f, -1f)), 800, 600, 2.0);
         assertEquals(expected, negative);
     }
@@ -66,9 +66,9 @@ final class WorldScanWavesRegionTest {
         WorldScanWaves.Wave left = wave(leftCenter, 0.8f, 0f, 0f, 0f);
         WorldScanWaves.Wave right = wave(rightCenter, 1.2f, 0f, 0f, 0f);
 
-        NativeDrawScissor first = WorldPostProcessRegion.project(
+        DrawScissor first = WorldPostProcessRegion.project(
                 viewProjection, camera, sphereBounds(leftCenter, 0.8), 800, 600, 2.0);
-        NativeDrawScissor second = WorldPostProcessRegion.project(
+        DrawScissor second = WorldPostProcessRegion.project(
                 viewProjection, camera, sphereBounds(rightCenter, 1.2), 800, 600, 2.0);
         assertNotNull(WorldPostProcessRegion.union(first, second));
         assertEquals(WorldPostProcessRegion.union(first, second),

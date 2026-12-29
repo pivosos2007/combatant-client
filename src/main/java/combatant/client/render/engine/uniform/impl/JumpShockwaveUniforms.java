@@ -37,10 +37,24 @@ public enum JumpShockwaveUniforms {
                               int argb,
                               boolean depthTest,
                               boolean zeroToOneDepth) {
+        update(inverseViewProjection, centerRelative.x, centerRelative.y, centerRelative.z,
+                radius, thickness, strength, argb, depthTest, zeroToOneDepth);
+    }
+
+    public static void update(Matrix4f inverseViewProjection,
+                              double centerX,
+                              double centerY,
+                              double centerZ,
+                              float radius,
+                              float thickness,
+                              float strength,
+                              int argb,
+                              boolean depthTest,
+                              boolean zeroToOneDepth) {
         DATA.inverseViewProjection.set(inverseViewProjection);
-        DATA.centerX = (float) centerRelative.x;
-        DATA.centerY = (float) centerRelative.y;
-        DATA.centerZ = (float) centerRelative.z;
+        DATA.centerX = (float) centerX;
+        DATA.centerY = (float) centerY;
+        DATA.centerZ = (float) centerZ;
         DATA.radius = radius;
         DATA.thickness = thickness;
         DATA.strength = strength;

@@ -10,6 +10,7 @@ package combatant.client.render.engine.renderer.ui.encoder.impl;
 import combatant.client.render.engine.renderer.ui.DrawBatch;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
+import combatant.client.render.engine.ui.material.UiEffectPalette;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import net.minecraft.util.Mth;
 
@@ -113,16 +114,9 @@ public final class UiSurfaceEffectEncoder {
     }
 
     public void haloGlow(double x, double y, double w, double h, float radius,
-                         int variant, float phase, float progress, boolean translucent, boolean emphasized,
-                         int rim, boolean reducedMotion, int color) {
-        haloGlow(x, y, w, h, radius, variant, phase, progress, translucent,
-                emphasized ? 1.0f : 0.0f, rim, reducedMotion, color);
-    }
-
-    public void haloGlow(double x, double y, double w, double h, float radius,
                          int variant, float phase, float progress, boolean translucent, float emphasized,
-                         int rim, boolean reducedMotion, int color) {
-        if (w <= 0.0 || h <= 0.0) return;
+                         boolean reducedMotion, int color, UiEffectPalette palette) {
+        if (w <= 0.0 || h <= 0.0 || palette == null) return;
         boolean auto = context.beginAutoBatch();
         DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.HALO_GLOW, null, null);
         if (batch == null) {
@@ -133,23 +127,20 @@ public final class UiSurfaceEffectEncoder {
         mesh.alpha = drawOpacity();
         mesh.ensureQuadCapacity();
         float safeRadius = Math.max(0.0f, radius);
-        // Phase stays continuous: the shader derives 6/5/4/5.5/1.15 s layer loops from it,
-        // so wrapping every primary cycle would introduce a seam in the longer layers.
         float safePhase = Float.isFinite(phase) ? phase : 0.0f;
         float safeProgress = Float.isFinite(progress) ? Math.max(0.0f, Math.min(1.0f, progress)) : 0.0f;
         float safeVariant = Math.max(0, Math.min(11, variant));
         float translucentFlag = translucent ? 1.0f : 0.0f;
         float emphasizedFlag = Float.isFinite(emphasized) ? Math.max(0.0f, Math.min(1.0f, emphasized)) : 0.0f;
-        float rimFlag = Math.max(0, Math.min(2, rim));
         float reducedFlag = reducedMotion ? 1.0f : 0.0f;
         int i1 = haloGlowVertex(mesh, x, y, x, y, w, h, safeRadius, safePhase, safeVariant, safeProgress,
-                translucentFlag, emphasizedFlag, rimFlag, reducedFlag, color);
+                translucentFlag, emphasizedFlag, reducedFlag, color, palette);
         int i2 = haloGlowVertex(mesh, x, y + h, x, y, w, h, safeRadius, safePhase, safeVariant, safeProgress,
-                translucentFlag, emphasizedFlag, rimFlag, reducedFlag, color);
+                translucentFlag, emphasizedFlag, reducedFlag, color, palette);
         int i3 = haloGlowVertex(mesh, x + w, y + h, x, y, w, h, safeRadius, safePhase, safeVariant, safeProgress,
-                translucentFlag, emphasizedFlag, rimFlag, reducedFlag, color);
+                translucentFlag, emphasizedFlag, reducedFlag, color, palette);
         int i4 = haloGlowVertex(mesh, x + w, y, x, y, w, h, safeRadius, safePhase, safeVariant, safeProgress,
-                translucentFlag, emphasizedFlag, rimFlag, reducedFlag, color);
+                translucentFlag, emphasizedFlag, reducedFlag, color, palette);
         mesh.quad(i1, i2, i3, i4);
         context.endAutoBatch(auto);
     }
@@ -157,24 +148,22 @@ public final class UiSurfaceEffectEncoder {
     private static int haloGlowVertex(MeshBuilder mesh, double px, double py,
                                       double x, double y, double w, double h,
                                       float radius, float phase, float variant, float progress,
-                                      float translucent, float emphasized, float rim,
-                                      float reducedMotion, int color) {
-        return mesh.vec2(px, py).local2(px, py)
+                                      float translucent, float emphasized, float reducedMotion,
+                                      int color, UiEffectPalette palette) {
+        mesh.vec2(px, py).local2(px, py)
                 .color((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF, (color >>> 24) & 0xFF)
                 .vec4((float) x, (float) y, (float) w, (float) h)
                 .vec4(radius, phase, variant, progress)
-                .vec4(translucent, emphasized, rim, reducedMotion)
-                .vec4(0.0f, 0.0f, 0.0f, 0.0f)
-                .vec4(0.0f, 0.0f, 0.0f, 0.0f)
-                .vec4(0.0f, 0.0f, 0.0f, 0.0f)
-                .next();
+                .vec4(translucent, emphasized, reducedMotion, 0.0f)
+                .vec4(palette.param(0), palette.param(1), palette.param(2), palette.param(3));
+        writePalette(mesh, palette);
+        return mesh.next();
     }
 
     public void gridBeam(double x, double y, double w, double h, float radius,
-                         int rows, int cols, int variant, boolean light,
-                         float phase, float duration, float strength, boolean breathe,
-                         boolean active, boolean reducedMotion, float[] colors, int color) {
-        if (w <= 0.0 || h <= 0.0 || colors == null || colors.length != 12) return;
+                         int rows, int cols, float phase, float duration, float strength, boolean breathe,
+                         boolean active, boolean reducedMotion, int color, UiEffectPalette palette) {
+        if (w <= 0.0 || h <= 0.0 || palette == null) return;
         boolean auto = context.beginAutoBatch();
         DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.GRID_BEAM, null, null);
         if (batch == null) {
@@ -187,50 +176,51 @@ public final class UiSurfaceEffectEncoder {
         float safeRadius = Math.max(0.0f, radius);
         float safeRows = Math.max(2.0f, Math.min(16.0f, rows));
         float safeCols = Math.max(2.0f, Math.min(16.0f, cols));
-        float safeVariant = Math.max(0.0f, Math.min(3.0f, variant));
         float safePhase = Float.isFinite(phase) ? phase : 0.0f;
         float safeDuration = Float.isFinite(duration) ? Math.max(0.05f, duration) : 3.0f;
         float safeStrength = Float.isFinite(strength) ? Math.max(0.0f, Math.min(1.0f, strength)) : 1.0f;
         float breatheFlag = breathe ? 1.0f : 0.0f;
-        float lightFlag = light ? 1.0f : 0.0f;
         float activeFlag = active ? 1.0f : 0.0f;
         float reducedFlag = reducedMotion ? 1.0f : 0.0f;
-        int i1 = gridBeamVertex(mesh, x, y, x, y, w, h, safeRadius, safeRows, safeCols, safeVariant,
-                safePhase, safeDuration, safeStrength, breatheFlag, lightFlag, activeFlag, reducedFlag, colors, color);
-        int i2 = gridBeamVertex(mesh, x, y + h, x, y, w, h, safeRadius, safeRows, safeCols, safeVariant,
-                safePhase, safeDuration, safeStrength, breatheFlag, lightFlag, activeFlag, reducedFlag, colors, color);
-        int i3 = gridBeamVertex(mesh, x + w, y + h, x, y, w, h, safeRadius, safeRows, safeCols, safeVariant,
-                safePhase, safeDuration, safeStrength, breatheFlag, lightFlag, activeFlag, reducedFlag, colors, color);
-        int i4 = gridBeamVertex(mesh, x + w, y, x, y, w, h, safeRadius, safeRows, safeCols, safeVariant,
-                safePhase, safeDuration, safeStrength, breatheFlag, lightFlag, activeFlag, reducedFlag, colors, color);
+        float strongOpacity = Math.max(0.0f, Math.min(1.0f, palette.param(0)));
+        float weakOpacity = Math.max(0.0f, Math.min(1.0f, palette.param(1)));
+        int i1 = gridBeamVertex(mesh, x, y, x, y, w, h, safeRadius, safeRows, safeCols,
+                safePhase, safeDuration, safeStrength, breatheFlag, activeFlag, reducedFlag,
+                color, palette, strongOpacity, weakOpacity);
+        int i2 = gridBeamVertex(mesh, x, y + h, x, y, w, h, safeRadius, safeRows, safeCols,
+                safePhase, safeDuration, safeStrength, breatheFlag, activeFlag, reducedFlag,
+                color, palette, strongOpacity, weakOpacity);
+        int i3 = gridBeamVertex(mesh, x + w, y + h, x, y, w, h, safeRadius, safeRows, safeCols,
+                safePhase, safeDuration, safeStrength, breatheFlag, activeFlag, reducedFlag,
+                color, palette, strongOpacity, weakOpacity);
+        int i4 = gridBeamVertex(mesh, x + w, y, x, y, w, h, safeRadius, safeRows, safeCols,
+                safePhase, safeDuration, safeStrength, breatheFlag, activeFlag, reducedFlag,
+                color, palette, strongOpacity, weakOpacity);
         mesh.quad(i1, i2, i3, i4);
         context.endAutoBatch(auto);
     }
 
     private static int gridBeamVertex(MeshBuilder mesh, double px, double py,
                                       double x, double y, double w, double h,
-                                      float radius, float rows, float cols, float variant,
-                                      float phase, float duration, float strength, float breathe,
-                                      float light, float active, float reducedMotion,
-                                      float[] colors, int color) {
-        return mesh.vec2(px, py).local2(px, py)
+                                      float radius, float rows, float cols, float phase,
+                                      float duration, float strength, float breathe,
+                                      float active, float reducedMotion, int color,
+                                      UiEffectPalette palette, float strongOpacity, float weakOpacity) {
+        mesh.vec2(px, py).local2(px, py)
                 .color((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF, (color >>> 24) & 0xFF)
                 .vec4((float) x, (float) y, (float) w, (float) h)
                 .vec4(radius, rows, cols, phase)
-                .vec4(duration, strength, breathe, light)
-                .vec4(variant, active, reducedMotion, 0.0f)
-                .vec4(colors[0], colors[1], colors[2], colors[3])
-                .vec4(colors[4], colors[5], colors[6], colors[7])
-                .vec4(colors[8], colors[9], colors[10], colors[11])
-                .vec4(0.0f, 0.0f, 0.0f, 0.0f)
-                .next();
+                .vec4(duration, strength, breathe, 0.0f)
+                .vec4(active, reducedMotion, strongOpacity, weakOpacity);
+        writePalette(mesh, palette);
+        return mesh.next();
     }
 
     public void metalFx(double x, double y, double w, double h, float radius,
-                        int preset, boolean light, int variant, float phase, float strength,
-                        float ringCssPx, float shaderScale, float scale, boolean paused,
-                        boolean disableGlow, boolean reducedMotion, int color) {
-        if (w <= 0.0 || h <= 0.0) return;
+                        int variant, float phase, float strength, float ringCssPx,
+                        float shaderScale, float scale, boolean paused, boolean disableGlow,
+                        boolean reducedMotion, int color, UiEffectPalette palette) {
+        if (w <= 0.0 || h <= 0.0 || palette == null) return;
         boolean auto = context.beginAutoBatch();
         DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.METAL_FX, null, null);
         if (batch == null) {
@@ -241,8 +231,6 @@ public final class UiSurfaceEffectEncoder {
         mesh.alpha = drawOpacity();
         mesh.ensureQuadCapacity();
         float safeRadius = Math.max(0.0f, radius);
-        float safePreset = Math.max(0.0f, Math.min(2.0f, preset));
-        float lightFlag = light ? 1.0f : 0.0f;
         float safeVariant = Math.max(0.0f, Math.min(1.0f, variant));
         float safePhase = Float.isFinite(phase) ? phase : 0.0f;
         float safeStrength = Float.isFinite(strength) ? Math.max(0.0f, Math.min(1.0f, strength)) : 0.9f;
@@ -252,36 +240,40 @@ public final class UiSurfaceEffectEncoder {
         float pausedFlag = paused ? 1.0f : 0.0f;
         float disableGlowFlag = disableGlow ? 1.0f : 0.0f;
         float reducedFlag = reducedMotion ? 1.0f : 0.0f;
-        int i1 = metalFxVertex(mesh, x, y, x, y, w, h, safeRadius, safePreset, lightFlag, safeVariant,
+        int i1 = metalFxVertex(mesh, x, y, x, y, w, h, safeRadius, safeVariant,
                 safePhase, safeStrength, safeRing, safeShaderScale, safeScale, pausedFlag,
-                disableGlowFlag, reducedFlag, color);
-        int i2 = metalFxVertex(mesh, x, y + h, x, y, w, h, safeRadius, safePreset, lightFlag, safeVariant,
+                disableGlowFlag, reducedFlag, color, palette);
+        int i2 = metalFxVertex(mesh, x, y + h, x, y, w, h, safeRadius, safeVariant,
                 safePhase, safeStrength, safeRing, safeShaderScale, safeScale, pausedFlag,
-                disableGlowFlag, reducedFlag, color);
-        int i3 = metalFxVertex(mesh, x + w, y + h, x, y, w, h, safeRadius, safePreset, lightFlag, safeVariant,
+                disableGlowFlag, reducedFlag, color, palette);
+        int i3 = metalFxVertex(mesh, x + w, y + h, x, y, w, h, safeRadius, safeVariant,
                 safePhase, safeStrength, safeRing, safeShaderScale, safeScale, pausedFlag,
-                disableGlowFlag, reducedFlag, color);
-        int i4 = metalFxVertex(mesh, x + w, y, x, y, w, h, safeRadius, safePreset, lightFlag, safeVariant,
+                disableGlowFlag, reducedFlag, color, palette);
+        int i4 = metalFxVertex(mesh, x + w, y, x, y, w, h, safeRadius, safeVariant,
                 safePhase, safeStrength, safeRing, safeShaderScale, safeScale, pausedFlag,
-                disableGlowFlag, reducedFlag, color);
+                disableGlowFlag, reducedFlag, color, palette);
         mesh.quad(i1, i2, i3, i4);
         context.endAutoBatch(auto);
     }
 
     private static int metalFxVertex(MeshBuilder mesh, double px, double py,
                                      double x, double y, double w, double h,
-                                     float radius, float preset, float light, float variant,
-                                     float phase, float strength, float ringCssPx, float shaderScale,
-                                     float scale, float paused, float disableGlow, float reducedMotion, int color) {
-        return mesh.vec2(px, py).local2(px, py)
+                                     float radius, float variant, float phase, float strength,
+                                     float ringCssPx, float shaderScale, float scale, float paused,
+                                     float disableGlow, float reducedMotion, int color,
+                                     UiEffectPalette palette) {
+        mesh.vec2(px, py).local2(px, py)
                 .color((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF, (color >>> 24) & 0xFF)
                 .vec4((float) x, (float) y, (float) w, (float) h)
-                .vec4(radius, preset, light, variant)
-                .vec4(phase, strength, ringCssPx, shaderScale)
-                .vec4(scale, paused, disableGlow, reducedMotion)
-                .vec4(0.0f, 0.0f, 0.0f, 0.0f)
-                .vec4(0.0f, 0.0f, 0.0f, 0.0f)
-                .next();
+                .vec4(radius, variant, phase, strength)
+                .vec4(ringCssPx, shaderScale, paused, reducedMotion)
+                .vec4(palette.param(0), palette.param(1), palette.param(2), palette.param(3));
+        writePalette(mesh, palette);
+        return mesh.next();
+    }
+
+    private static void writePalette(MeshBuilder mesh, UiEffectPalette palette) {
+        for (int i = 0; i < UiEffectPalette.SLOTS; i++) mesh.uint(palette.color(i));
     }
 
     public void roundedSmokeFill(double x, double y, double w, double h,

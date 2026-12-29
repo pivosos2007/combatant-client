@@ -69,7 +69,7 @@ public final class UiTextEditorSession implements AutoCloseable {
             UiActionRegistry.CapturedAction capture, UiNode origin, String reference,
             int maxUtf16Units, int maxHistoryEntries, int maxHistoryUtf16Units,
             BooleanSupplier leaseCurrent) {
-        var spec = new UiNativeTextEditorSpec(registry, binding, maxUtf16Units,
+        var spec = new UiTextEditorSpec(registry, binding, maxUtf16Units,
                 maxHistoryEntries, maxHistoryUtf16Units);
         var opened = tryOpenSetting(spec, capture, origin, reference, leaseCurrent);
         if (opened.session() != null) return opened.session();
@@ -80,7 +80,7 @@ public final class UiTextEditorSession implements AutoCloseable {
     }
 
     /** Expected model/lease admission failures do not throw during repeated layout claims. */
-    static OpenResult tryOpenSetting(UiNativeTextEditorSpec spec, UiActionRegistry.CapturedAction capture,
+    static OpenResult tryOpenSetting(UiTextEditorSpec spec, UiActionRegistry.CapturedAction capture,
             UiNode origin, String reference, BooleanSupplier leaseCurrent) {
         Objects.requireNonNull(spec);
         Objects.requireNonNull(capture);

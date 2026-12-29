@@ -11,12 +11,16 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import net.minecraft.resources.Identifier;
+import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
@@ -106,6 +110,70 @@ final class RhiDrawCommandBuilderTest {
                 .colorAttachment(-1, primary).build());
     }
 
+    @Test
+    void resetReusesBuilderAndKeepsBuiltCommandsImmutable() {
+        var primary = view(320, 180);
+        var secondary = view(320, 180);
+        var texture = view(32, 32);
+        var sampler = sampler();
+        var firstSlice = new GpuBufferSlice(buffer(), 0, 16);
+        var secondSlice = new GpuBufferSlice(buffer(), 16, 16);
+        var transform = new Matrix4f().translation(1f, 2f, 3f);
+        var scissor = new DrawScissor(5, 6, 70, 80);
+        var builder = RhiDrawCommand.builder("first")
+                .pipeline(PIPELINE).pipelineSpec(SPEC).mesh(mesh())
+                .colorAttachment(primary).colorAttachment(1, secondary)
+                .clearColor(0, 0xFF112233)
+                .uniform("First", firstSlice)
+                .sampler("Texture", texture, sampler)
+                .instanceCount(3).transform(transform).lineWidth(2f)
+                .uiUnderlayReplay(true).scissor(scissor);
+        var first = builder.build();
+
+        var second = builder.reset("second")
+                .pipeline(PIPELINE).pipelineSpec(SPEC).mesh(mesh())
+                .colorAttachment(primary)
+                .uniform("Second", secondSlice)
+                .build();
+
+        assertEquals("second", second.label);
+        assertEquals(1, second.colorAttachments.size());
+        assertSame(primary, second.colorAttachment);
+        assertEquals(OptionalInt.empty(), second.clearColor);
+        assertEquals(1, second.uniforms.size());
+        assertEquals("Second", second.uniforms.getFirst().name());
+        assertSame(secondSlice, second.uniforms.getFirst().slice());
+        assertTrue(second.samplers.isEmpty());
+        assertEquals(1, second.instanceCount);
+        assertEquals(1.0f, second.lineWidth, 0f);
+        assertNull(second.transform);
+        assertNull(second.scissor);
+        assertFalse(second.uiUnderlayReplay);
+
+        assertEquals("first", first.label);
+        assertEquals(2, first.colorAttachments.size());
+        assertSame(secondary, first.colorAttachments.get(1).view());
+        assertEquals(OptionalInt.of(0xFF112233), first.clearColor);
+        assertEquals("First", first.uniforms.getFirst().name());
+        assertSame(firstSlice, first.uniforms.getFirst().slice());
+        assertEquals("Texture", first.samplers.getFirst().name());
+        assertSame(sampler, first.samplers.getFirst().sampler());
+        assertEquals(3, first.instanceCount);
+        assertEquals(2.0f, first.lineWidth, 0f);
+        assertEquals(transform, first.transform);
+        assertSame(scissor, first.scissor);
+        assertTrue(first.uiUnderlayReplay);
+
+        var resetDefaultLabel = builder.reset(null)
+                .pipeline(PIPELINE).pipelineSpec(SPEC).mesh(mesh())
+                .colorAttachment(primary).build();
+        assertEquals("combatant-draw", resetDefaultLabel.label);
+        assertTrue(resetDefaultLabel.uniforms.isEmpty());
+        assertTrue(resetDefaultLabel.samplers.isEmpty());
+        assertTrue(resetDefaultLabel.colorAttachments.size() == 1);
+        assertEquals(OptionalInt.empty(), resetDefaultLabel.clearColor);
+    }
+
     private static GpuMeshHandle mesh() {
         return new GpuMeshHandle(buffer(), buffer(), 0L, 16, 4, 0, 0, 3, 12,
                 IndexType.INT, MeshOwnership.PERSISTENT);
@@ -135,6 +203,16 @@ final class RhiDrawCommandBuilderTest {
                     case "hashCode" -> System.identityHashCode(proxy);
                     case "toString" -> "test-texture-view@" + System.identityHashCode(proxy);
                     default -> throw new AssertionError(method);
+                });
+    }
+
+    private static GpuSampler sampler() {
+        return (GpuSampler) Proxy.newProxyInstance(GpuSampler.class.getClassLoader(),
+                new Class<?>[]{GpuSampler.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("isClosed")) return false;
+                    if (method.getName().equals("equals")) return proxy == args[0];
+                    if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);
+                    throw new AssertionError(method);
                 });
     }
 

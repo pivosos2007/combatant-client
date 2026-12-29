@@ -33,7 +33,7 @@ import combatant.client.render.engine.rhi.upload.RhiTeardownBarrier;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
 import combatant.client.render.engine.rhi.shader.PatchDrawCommand;
 import combatant.client.render.engine.rhi.shader.RhiResourceBarrier;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.rhi.scissor.RhiScissorPlan;
 import combatant.client.render.engine.rhi.state.PipelineStateBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dDynamicMeshBackend;
@@ -55,7 +55,7 @@ import org.joml.Matrix4f;
 public final class CombatantVulkanBackend implements CombatantRhi {
     // Until the framegraph declares exact cross-transport hazards, preserve the
     // dependency at native/ordinary boundaries on the same graphics queue.
-    private static final RhiResourceBarrier NATIVE_BOUNDARY = new RhiResourceBarrier(
+    private static final RhiResourceBarrier PIPELINE_BOUNDARY = new RhiResourceBarrier(
             RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.WRITE,
             RhiResourceBarrier.Stage.ALL, RhiResourceBarrier.Access.READ_WRITE, List.of(), List.of());
     private final RhiStats stats = new RhiStats();
@@ -174,11 +174,11 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                 if (next instanceof PatchDrawCommand nativeDraw) {
                     nativeDraw.requireOrderedDirect();
                     if (nativeDraw.mesh().indexCount() > 0) {
-                        advancedShaders.barrier(NATIVE_BOUNDARY);
+                        advancedShaders.barrier(PIPELINE_BOUNDARY);
                         try {
                             advancedShaders.drawPatches(nativeDraw);
                         } finally {
-                            advancedShaders.barrier(NATIVE_BOUNDARY);
+                            advancedShaders.barrier(PIPELINE_BOUNDARY);
                         }
                     }
                     cursor++;
@@ -278,7 +278,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
                 );
                 int targetWidth = command.colorAttachment.getWidth(0);
                 int targetHeight = command.colorAttachment.getHeight(0);
-                NativeDrawScissor clip = RhiScissorPlan.effective(command.scissor, targetWidth, targetHeight);
+                DrawScissor clip = RhiScissorPlan.effective(command.scissor, targetWidth, targetHeight);
                 if (clip == null) {
                     command.mesh.drawIndexed(pass, command.label, command.instanceCount);
                     stats.drawCall();
@@ -303,7 +303,7 @@ public final class CombatantVulkanBackend implements CombatantRhi {
         {
             int targetWidth = command.colorAttachment.getWidth(0);
             int targetHeight = command.colorAttachment.getHeight(0);
-            NativeDrawScissor clip = RhiScissorPlan.effective(command.scissor, targetWidth, targetHeight);
+            DrawScissor clip = RhiScissorPlan.effective(command.scissor, targetWidth, targetHeight);
             if (clip != null && clip.empty()) return;
             fullscreen.ensureInitialized();
             // Fullscreen vertices are in clip space. Bind identity projection and model-view transforms,

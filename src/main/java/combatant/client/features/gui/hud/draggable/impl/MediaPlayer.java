@@ -11,6 +11,7 @@ import combatant.client.config.values.*;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudElementRegister;
 import combatant.client.features.gui.hud.HudGlassSettings;
+import combatant.client.features.gui.hud.MediaProgressSlider;
 import combatant.client.features.gui.hud.HudGlobalConfig;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
@@ -281,7 +282,7 @@ public final class MediaPlayer extends DraggableHudElement {
         boolean hasSession = currentSnapshot != null && currentSnapshot.hasSession();
         if (!hasSession) return false;
         boolean seekHit = currentSnapshot.supportsSeek() && progressW > 0f
-                && hit(mx, my, progressX - 2f, progressY - 5f, progressW + 4f, progressH + 10f);
+                && MediaProgressSlider.hit(mx, my, progressX, progressY, progressW, progressH);
         if (buttonSize <= 0f) return seekHit;
         boolean showShuffle = currentSnapshot.supportsShuffle();
         boolean showRepeat = currentSnapshot.supportsRepeat();
@@ -302,11 +303,11 @@ public final class MediaPlayer extends DraggableHudElement {
         boolean consumed = false;
         try {
             if (currentSnapshot.supportsSeek() && progressW > 0f
-                    && hit(mx, my, progressX - 2f, progressY - 5f, progressW + 4f, progressH + 10f)) {
+                    && MediaProgressSlider.hit(mx, my, progressX, progressY, progressW, progressH)) {
                 long duration = Math.max(0L, currentSnapshot.durationSeconds());
                 if (duration > 0L) {
-                    float fraction = clamp01((mx - progressX) / progressW);
-                    mediaService.seekTo(Math.round(duration * fraction));
+                    float fraction = MediaProgressSlider.fraction(mx, progressX, progressW);
+                    mediaService.seekTo(MediaProgressSlider.seekSeconds(duration, fraction));
                     progressPress = 1.0f;
                     consumed = true;
                 }
@@ -580,8 +581,7 @@ public final class MediaPlayer extends DraggableHudElement {
         float barW = contentW * scale;
         float baseBarY = drawY + barY * scale;
         float baseBarH = Math.max(0.8f, barH * scale);
-        float progress = predictedDur > 0 ? Math.min(1.0f, Math.max(0.0f,
-                (float) predictedPos / (float) predictedDur)) : 0f;
+        float progress = MediaProgressSlider.progress(predictedPos, predictedDur);
 
         buttonSize = btnSizeBase * scale;
         float controlsReservedW = btnSizeBase * activeControls + buttonGap * Math.max(0, activeControls - 1);
@@ -623,29 +623,23 @@ public final class MediaPlayer extends DraggableHudElement {
         progressPress = lerp(progressPress, 0f, 0.18f);
         updateHover(chatOpen, showShuffle, showRepeat);
 
-        float progressFocus = Math.max(progressHover, progressPress);
-        float hoverExtra = 1.45f * baseScale * scale * progressFocus;
-        float drawBarH = baseBarH + hoverExtra;
-        float drawBarY = baseBarY - hoverExtra * 0.5f;
-        float barRadius = Math.max(1f, drawBarH * 0.5f);
+        MediaProgressSlider.Metrics slider = MediaProgressSlider.metrics(
+                barX, baseBarY, barW, baseBarH, progress, progressHover, progressPress, baseScale * scale);
         int barBg = HudRenderUtil.scaleAlpha(0x55000000, scale);
         int barFill = HudRenderUtil.scaleAlpha(uiAccent, scale);
-        renderer.submit(UiBoxComponent.roundedRect(barX, drawBarY, barW, drawBarH, barRadius, 1.0f, barBg));
-        renderer.submit(UiBoxComponent.roundedRect(barX, drawBarY, barW * progress, drawBarH, barRadius, 1.0f, barFill));
+        renderer.submit(UiBoxComponent.roundedRect(barX, slider.drawY(), barW, slider.drawHeight(), slider.radius(), 1.0f, barBg));
+        renderer.submit(UiBoxComponent.roundedRect(barX, slider.drawY(), barW * progress, slider.drawHeight(), slider.radius(), 1.0f, barFill));
 
-        if (snapshot.supportsSeek() && progressFocus > 0.015f && barW > 0f) {
-            float thumbSize = Math.max(5.2f * baseScale * scale, drawBarH + 2.0f * baseScale * scale);
-            float thumbRadius = thumbSize * 0.5f;
-            float thumbX = barX + barW * progress;
-            float thumbY = drawBarY + drawBarH * 0.5f;
+        if (snapshot.supportsSeek() && slider.thumbVisible()) {
+            float thumbRadius = slider.thumbSize() * 0.5f;
             renderer.submit(UiBoxComponent.roundedRect(
-                    thumbX - thumbRadius,
-                    thumbY - thumbRadius,
-                    thumbSize,
-                    thumbSize,
+                    slider.thumbX() - thumbRadius,
+                    slider.thumbY() - thumbRadius,
+                    slider.thumbSize(),
+                    slider.thumbSize(),
                     thumbRadius,
                     1.0f,
-                    HudRenderUtil.scaleAlpha(uiAccent, scale * progressFocus)
+                    HudRenderUtil.scaleAlpha(uiAccent, scale * slider.focus())
             ));
         }
 
@@ -808,7 +802,7 @@ public final class MediaPlayer extends DraggableHudElement {
         nextHover = lerp(nextHover, hit(mx, my, nextX, nextY, buttonSize, buttonSize) ? 1f : 0f, 0.25f);
         repeatHover = lerp(repeatHover, showRepeat && hit(mx, my, repeatX, repeatY, buttonSize, buttonSize) ? 1f : 0f, 0.25f);
         boolean seekHover = currentSnapshot != null && currentSnapshot.supportsSeek() && progressW > 0f
-                && hit(mx, my, progressX - 2f, progressY - 5f, progressW + 4f, progressH + 10f);
+                && MediaProgressSlider.hit(mx, my, progressX, progressY, progressW, progressH);
         progressHover = lerp(progressHover, seekHover ? 1f : 0f, 0.25f);
     }
 

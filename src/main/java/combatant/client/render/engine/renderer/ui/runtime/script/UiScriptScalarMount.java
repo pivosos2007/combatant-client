@@ -728,6 +728,7 @@ final class UiScriptScalarMount {
     }
 
     private static List<LocatedDeclaration> locateDeclarations(UiNodeSpec root) {
+        if (root == null || !root.hasSubtreeMetadata()) return List.of();
         var found = new ArrayList<LocatedDeclaration>();
         locateDeclarations(root, new ArrayList<>(), found, MAX_ADMISSIONS);
         return found;
@@ -737,13 +738,19 @@ final class UiScriptScalarMount {
     private static int locateDeclarations(UiNodeSpec node, ArrayList<String> path,
                                            ArrayList<LocatedDeclaration> found, int remaining) {
         if (node == null) return remaining;
-        var declarations = UiScriptScalarDeclaration.decodeSet(node.metadata());
-        if (!declarations.isEmpty()) {
-            if (declarations.size() > remaining) throw new IllegalArgumentException("Scalar document declaration capacity");
-            remaining -= declarations.size();
-            found.add(new LocatedDeclaration(List.copyOf(path), declarations));
+        var metadata = node.metadata();
+        if (!metadata.isEmpty()) {
+            var declarations = UiScriptScalarDeclaration.decodeSet(metadata);
+            if (!declarations.isEmpty()) {
+                if (declarations.size() > remaining) throw new IllegalArgumentException("Scalar document declaration capacity");
+                remaining -= declarations.size();
+                found.add(new LocatedDeclaration(List.copyOf(path), declarations));
+            }
         }
-        for (var child : node.children()) {
+        var children = node.children();
+        for (int i = 0, size = children.size(); i < size; i++) {
+            var child = children.get(i);
+            if (!child.hasSubtreeMetadata()) continue;
             path.add(child.key());
             remaining = locateDeclarations(child, path, found, remaining);
             path.removeLast();

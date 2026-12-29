@@ -98,7 +98,7 @@ public final class PlayerModelSelector {
             boolean enable = !(module.isEnabled() && module.replacement(target).get());
             module.replacement(target).set(enable);
             if (enable && !module.isEnabled()) module.setEnabled(true);
-            ConfigSerializer.requestSave(module);
+            ConfigSerializer.requestSave(combatant.client.config.ModuleConfigView.of(module));
             return true;
         });
         for (var choice : choices) runtime.actions().register("models:select:" + choice.id(), action -> {
@@ -106,7 +106,7 @@ public final class PlayerModelSelector {
             module.model(target).set(choice.id());
             module.replacement(target).set(true);
             if (!module.isEnabled()) module.setEnabled(true);
-            ConfigSerializer.requestSave(module);
+            ConfigSerializer.requestSave(combatant.client.config.ModuleConfigView.of(module));
             return true;
         });
         LayoutRender2D.flushRenderer();

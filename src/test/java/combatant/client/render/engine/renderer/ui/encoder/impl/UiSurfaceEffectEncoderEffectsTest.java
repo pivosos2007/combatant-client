@@ -9,6 +9,7 @@ package combatant.client.render.engine.renderer.ui.encoder.impl;
 import combatant.client.render.engine.renderer.ui.DrawBatch;
 import combatant.client.render.engine.renderer.ui.UiRendererSubsystem;
 import combatant.client.render.engine.renderer.ui.batch.UiBatchDescriptors;
+import combatant.client.render.engine.ui.material.UiEffectPalette;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
@@ -24,11 +25,11 @@ final class UiSurfaceEffectEncoderEffectsTest {
         var owner = new UiRendererSubsystem();
         owner.batcher().begin();
         try {
-            float[] colors = new float[]{
-                    0xFF3264, 0x28B4DC, 0x32C850, 0xB428F0, 0xFFA01E, 0x6446FF,
-                    0x288CFF, 0xF032B4, 0x1EB9AA, 0xFF7828, 0x6446FF, 0x32C850};
             owner.drawContext().surfaceEffect().gridBeam(10, 20, 320, 180, 12f,
-                    3, 4, 0, false, 0.25f, 3.4f, 0.8f, true, true, false, colors, color);
+                    3, 4, 0.25f, 3.4f, 0.8f, true, true, false, color,
+                    UiEffectPalette.of(new int[]{0xFFFF3264, 0xFF28B4DC, 0xFF32C850, 0xFFB428F0,
+                            0xFFFFA01E, 0xFF6446FF, 0xFF288CFF, 0xFFF032B4, 0xFF1EB9AA, 0xFFFF7828,
+                            0xFF6446FF, 0xFF32C850}, 0.35f, 0.30f));
             DrawBatch batch = owner.batcher().getOrCreate(UiBatchDescriptors.GRID_BEAM, null, null);
             assertNotNull(batch);
             assertEquals(4, batch.mesh.getVertexCount());
@@ -43,7 +44,8 @@ final class UiSurfaceEffectEncoderEffectsTest {
         owner.batcher().begin();
         try {
             owner.drawContext().surfaceEffect().metalFx(10, 20, 140, 40, 999f,
-                    2, true, 1, 0.3f, 0.9f, 2f, 1.3f, 1f, false, false, false, color);
+                    1, 0.3f, 0.9f, 2f, 1.3f, 1f, false, false, false, color,
+                    UiEffectPalette.solid(0xFFFFFFFF));
             DrawBatch batch = owner.batcher().getOrCreate(UiBatchDescriptors.METAL_FX, null, null);
             assertNotNull(batch);
             assertEquals(4, batch.mesh.getVertexCount());
@@ -99,7 +101,7 @@ final class UiSurfaceEffectEncoderEffectsTest {
         owner.batcher().begin();
         try {
             owner.drawContext().surfaceEffect().haloGlow(10, 20, 100, 40, 8,
-                    1, 0.25f, 0f, true, 3.5f, 0, false, 0xFFFFFFFF);
+                    1, 0.25f, 0f, true, 3.5f, false, 0xFFFFFFFF, UiEffectPalette.solid(0xFFFFFFFF));
             DrawBatch batch = owner.batcher().getOrCreate(UiBatchDescriptors.HALO_GLOW, null, null);
             assertNotNull(batch);
             assertTrue(batch.mesh.getVertexStride() > COLOR_OFFSET + 4);

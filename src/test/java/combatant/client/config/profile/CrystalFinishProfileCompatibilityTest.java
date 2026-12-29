@@ -9,6 +9,7 @@ package combatant.client.config.profile;
 
 import combatant.client.config.ConfigObject;
 import combatant.client.config.ConfigSerializer;
+import combatant.client.config.ModuleConfigView;
 import combatant.client.config.ConfigTestSupport;
 import combatant.client.features.module.modules.visuals.TargetESP;
 import combatant.client.runtime.ClientRuntime;
@@ -45,13 +46,13 @@ final class CrystalFinishProfileCompatibilityTest {
                 @Override
                 public List<Owner> owners(ConfigProfileType type) {
                     return type == ConfigProfileType.HUD
-                            ? List.of(new Owner(OWNER_ID, "TargetESP", owner))
+                            ? List.of(new Owner(OWNER_ID, "TargetESP", ModuleConfigView.of(owner)))
                             : List.of();
                 }
 
                 @Override
                 public ConfigObject resolveOwner(String ownerId) {
-                    return OWNER_ID.equals(ownerId) ? owner : null;
+                    return OWNER_ID.equals(ownerId) ? ModuleConfigView.of(owner) : null;
                 }
             };
             ConfigProfileCatalogs.register(source);

@@ -10,8 +10,6 @@ package combatant.client.features.module.modules.movement;
 import combatant.client.config.values.ActionBind;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.EnumValue;
-import combatant.client.features.gui.clickgui.settings.ModuleSettings;
-import combatant.client.features.gui.clickgui.settings.Setting;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -37,18 +35,11 @@ final class ElytraFlyVulcanKeyTest {
                     .findFirst()
                     .orElseThrow();
 
-            Setting boostSetting = ModuleSettings.get(module).stream()
-                    .filter(s -> "vulcan_boost_key".equals(s.getId()))
-                    .findFirst()
-                    .orElseThrow();
-
             for (ElytraFly.Mode m : ElytraFly.Mode.values()) {
                 mode.set(m);
                 boolean expected = (m == ElytraFly.Mode.VULCAN_297);
                 assertEquals(expected, boostBind.value().isVisible(),
                         "KeyBindValue visibility mismatch for mode " + m);
-                assertEquals(expected, boostSetting.isVisible(),
-                        "ClickGUI Setting visibility mismatch for mode " + m);
             }
         } finally {
             module.toggleBind().detach();

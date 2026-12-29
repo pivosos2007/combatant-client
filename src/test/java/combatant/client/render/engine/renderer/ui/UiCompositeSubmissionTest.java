@@ -134,6 +134,25 @@ final class UiCompositeSubmissionTest {
     }
 
     @Test
+    void spatialSubmissionFiltersMixedLayersAndDetachesInput() {
+        var shadow = new UiSpatialEffect(UiSpatialEffect.Kind.SHADOW, UiSpatialEffect.Placement.OUTER,
+                new UiCoverageFilter(4f, 1f), 1f, 2f, 0xff000000, 1f);
+        var inactive = new UiSpatialEffect(UiSpatialEffect.Kind.GLOW, UiSpatialEffect.Placement.INNER,
+                new UiCoverageFilter(1f, 0f), 0f, 0f, 0xffffffff, 0f);
+        var glow = new UiSpatialEffect(UiSpatialEffect.Kind.GLOW, UiSpatialEffect.Placement.INNER,
+                new UiCoverageFilter(2f, 0f), 0f, 0f, 0xfff0a000, 0.8f);
+        var layers = new ArrayList<>(List.of(shadow, inactive, glow));
+        var submission = UiCompositeSubmission.spatial(
+                new UiCompositeSpec(new UiCompositeSpec.Blend(
+                        combatant.client.render.engine.renderer.ui.blend.UiBackdropBlendMode.NORMAL, 1f), 1f),
+                (frame, rhi) -> fail("Unexpected resolution"),
+                batcher -> fail("Unexpected recording"), layers);
+        layers.clear();
+        assertEquals(List.of(shadow, glow), submission.spatial());
+        assertThrows(UnsupportedOperationException.class, () -> submission.spatial().clear());
+    }
+
+    @Test
     void spatialSubmissionPreservesOrderAndDoesNotResolveUntilExecution() {
         var shadow = new UiSpatialEffect(UiSpatialEffect.Kind.SHADOW, UiSpatialEffect.Placement.OUTER,
                 new UiCoverageFilter(4f, 1f), 1f, 2f, 0xff000000, 1f);

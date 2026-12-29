@@ -19,7 +19,8 @@ final class HandClearGlassShaderCompileTest {
         Path root = Path.of("src/main/resources/assets/combatant/shaders");
         String[] shaders = {"hand_clear_glass.frag", "hand_projection_bounds.frag",
                 "hand_projection_filter.frag", "hand_projection_outline.frag", "hand_projection_hologram.frag",
-                "hand_projection_flame_history.frag", "hand_projection_flame_composite.frag"};
+                "hand_projection_flame_history.frag", "hand_projection_flame_composite.frag",
+                "hand_plasma.frag"};
         long compiler = shaderc_compiler_initialize();
         long options = shaderc_compile_options_initialize();
         try {
@@ -33,6 +34,8 @@ final class HandClearGlassShaderCompileTest {
                                 Files.readString(root.resolve("entity/hand/includes/hand_palette.glsl")))
                         .replace("#include <combatant:shaders/entity/hand/includes/hand_projection_bounds.glsl>",
                                 Files.readString(root.resolve("entity/hand/includes/hand_projection_bounds.glsl")))
+                        .replace("#include <combatant:shaders/entity/hand/includes/hand_edge_coverage.glsl>",
+                                Files.readString(root.resolve("entity/hand/includes/hand_edge_coverage.glsl")))
                         .replace("#include <combatant:shared/scene_color.glsl>",
                                 Files.readString(root.resolve("include/shared/scene_color.glsl")));
                 assertFalse(source.contains("#include"));

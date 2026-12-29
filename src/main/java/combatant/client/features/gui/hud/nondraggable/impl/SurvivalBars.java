@@ -6,7 +6,6 @@
  */
 
 package combatant.client.features.gui.hud.nondraggable.impl;
-import combatant.client.config.ConfigSingleton;
 import combatant.client.config.values.BooleanGroupValue;
 import combatant.client.config.CommonSetting;
 
@@ -57,7 +56,6 @@ import java.util.List;
 import static combatant.client.features.theme.Theme.theme;
 
 @HudElementRegister(order = 50)
-@ConfigSingleton
 public final class SurvivalBars extends AbstractHudElement {
     private static final BooleanGroupValue.Member OPTION_HEALTH = BooleanGroupValue.Member.of("health", true);
     private static final BooleanGroupValue.Member OPTION_ARMOR = BooleanGroupValue.Member.of("armor", true);

@@ -20,6 +20,7 @@ import combatant.client.render.engine.ui.geometry.impl.UiBoxPathBuilder;
 import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
 import combatant.client.render.engine.ui.material.UiPaint;
 import combatant.client.render.engine.ui.material.UiStroke;
+import combatant.client.render.engine.ui.material.UiEffectPalette;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import java.awt.Color;
 import net.minecraft.util.Mth;
@@ -178,6 +179,15 @@ public final class UiBoxEncoder {
     public void roundedRectStrokeAngularGradient(double x, double y, double w, double h,
                                                  float radius, float softness, float thickness,
                                                  int startArgb, int endArgb, float offset) {
+        roundedRectStrokeAngularGradient(x, y, w, h, radius, softness, thickness, startArgb, endArgb, offset,
+                UiEffectPalette.of(new int[]{startArgb, endArgb}));
+    }
+
+    public void roundedRectStrokeAngularGradient(double x, double y, double w, double h,
+                                                 float radius, float softness, float thickness,
+                                                 int startArgb, int endArgb, float offset,
+                                                 UiEffectPalette palette) {
+        if (palette == null) return;
         context.record(UiCommandKind.SHAPE);
         boolean auto = context.beginAutoBatch();
         DrawBatch batch = context.batches().getOrCreate(UiBatchDescriptors.ROUNDED_STROKE_ANGULAR, null, null);
@@ -187,33 +197,38 @@ public final class UiBoxEncoder {
         }
         MeshBuilder mesh = batch.mesh;
         mesh.alpha = drawOpacity();
-
         mesh.ensureQuadCapacity();
-
-        int sa = (startArgb >>> 24) & 0xFF;
-        int sr = (startArgb >>> 16) & 0xFF;
-        int sg = (startArgb >>> 8) & 0xFF;
-        int sb = startArgb & 0xFF;
-        float ea = ((endArgb >>> 24) & 0xFF) / 255.0f;
-        float er = ((endArgb >>> 16) & 0xFF) / 255.0f;
-        float eg = ((endArgb >>> 8) & 0xFF) / 255.0f;
-        float eb = (endArgb & 0xFF) / 255.0f;
+        int first = palette.color(0);
+        float sr = ((first >>> 16) & 0xFF) / 255.0f;
+        float sg = ((first >>> 8) & 0xFF) / 255.0f;
+        float sb = (first & 0xFF) / 255.0f;
+        float sa = ((first >>> 24) & 0xFF) / 255.0f;
         float clampedRadius = clampRoundedRadius(radius, w, h);
         float stroke = Math.max(0.0f, thickness);
         float phase = offset - (float) Math.floor(offset);
-
-        // Rasterize outside the mathematical stroke boundary as well. Keep the
-        // original rounded-rectangle coordinates in SDF uniforms.
         double fringe = 2.0 + Math.max(0.0, softness) + stroke * 0.5;
         double qx = x - fringe, qy = y - fringe;
         double qr = x + w + fringe, qb = y + h + fringe;
-        int i1 = mesh.vec2(qx, qy).local2(qx, qy).color(sr, sg, sb, sa).vec4(x, y, w, h).vec4(clampedRadius, 0.0f, stroke, phase).vec4(er, eg, eb, ea).next();
-        int i2 = mesh.vec2(qx, qb).local2(qx, qb).color(sr, sg, sb, sa).vec4(x, y, w, h).vec4(clampedRadius, 0.0f, stroke, phase).vec4(er, eg, eb, ea).next();
-        int i3 = mesh.vec2(qr, qb).local2(qr, qb).color(sr, sg, sb, sa).vec4(x, y, w, h).vec4(clampedRadius, 0.0f, stroke, phase).vec4(er, eg, eb, ea).next();
-        int i4 = mesh.vec2(qr, qy).local2(qr, qy).color(sr, sg, sb, sa).vec4(x, y, w, h).vec4(clampedRadius, 0.0f, stroke, phase).vec4(er, eg, eb, ea).next();
+        int i1 = angularVertex(mesh, qx, qy, x, y, w, h, clampedRadius, stroke, phase, sa, sr, sg, sb, palette);
+        int i2 = angularVertex(mesh, qx, qb, x, y, w, h, clampedRadius, stroke, phase, sa, sr, sg, sb, palette);
+        int i3 = angularVertex(mesh, qr, qb, x, y, w, h, clampedRadius, stroke, phase, sa, sr, sg, sb, palette);
+        int i4 = angularVertex(mesh, qr, qy, x, y, w, h, clampedRadius, stroke, phase, sa, sr, sg, sb, palette);
         mesh.quad(i1, i2, i3, i4);
-
         context.endAutoBatch(auto);
+    }
+
+    private static int angularVertex(MeshBuilder mesh, double px, double py,
+                                     double x, double y, double w, double h,
+                                     float radius, float stroke, float phase,
+                                     float alpha, float r, float g, float b,
+                                     UiEffectPalette palette) {
+        mesh.vec2(px, py).local2(px, py).color(r, g, b, alpha)
+                .vec4((float) x, (float) y, (float) w, (float) h)
+                .vec4(radius, 0.0f, stroke, phase)
+                .vec4(0.0f, palette.slotCount(), 0.0f, 0.0f)
+                .vec4(0.0f, 0.0f, 0.0f, 0.0f);
+        for (int i = 0; i < UiEffectPalette.SLOTS; i++) mesh.uint(palette.color(i));
+        return mesh.next();
     }
 
     public void roundedRectStrokeCorners(double x, double y, double w, double h,

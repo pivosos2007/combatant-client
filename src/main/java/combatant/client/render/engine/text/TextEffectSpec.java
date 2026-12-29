@@ -20,6 +20,7 @@ public record TextEffectSpec(String kind,
     public static final TextEffectSpec NONE = new TextEffectSpec("none", 0.0f, 0.0f, 0.0f, false);
 
     public static TextEffectSpec of(String kind, float speed) {
+        if (kind == null || kind.isEmpty() || "none".equals(kind)) return NONE;
         String normalized = normalize(kind);
         if ("none".equals(normalized)) return NONE;
         return new TextEffectSpec(normalized, Math.max(0.01f, speed), 0.0f, 1.0f, true);
@@ -32,6 +33,7 @@ public record TextEffectSpec(String kind,
     }
 
     public TextEffectSpec withPhase(float value) {
+        if (this == NONE || Float.floatToIntBits(this.phase) == Float.floatToIntBits(value)) return this;
         return new TextEffectSpec(kind, speed, value, intensity, perGlyph);
     }
 

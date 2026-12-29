@@ -19,7 +19,7 @@ public interface IGlBackendInfo {
     GlStateManager combatant$stateManager();
 
     /** Native DSA selected by Mojang after capability and driver checks. */
-    boolean combatant$nativeDirectStateAccess();
+    boolean combatant$directStateAccessAvailable();
 
     /** KHR_debug selected by Mojang for this device. */
     boolean combatant$khrDebug();

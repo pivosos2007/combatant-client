@@ -28,6 +28,8 @@ public enum CombatantVertexFormatElements {
     public static final GpuFormat PARAMS10 = GpuFormat.RGBA32_FLOAT;
     public static final GpuFormat PARAMS11 = GpuFormat.RGBA32_FLOAT;
     public static final GpuFormat LOCAL = GpuFormat.RGBA32_FLOAT;
+    /** One RGBA32_UINT attribute carries four packed AARRGGBB palette slots. */
+    public static final GpuFormat PALETTE = GpuFormat.RGBA32_UINT;
 
     // Rigged 3D geometry. The resulting player-oriented layout stays exactly 64 bytes/vertex.
     public static final GpuFormat NORMAL = GpuFormat.RGB32_FLOAT;

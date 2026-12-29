@@ -7,7 +7,7 @@
 
 package combatant.client.features.gui.hud.draggable;
 
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import org.jetbrains.annotations.Nullable;
 
@@ -21,7 +21,7 @@ public final class HudDragWaveRegion {
 
     private HudDragWaveRegion() { }
 
-    public static @Nullable NativeDrawScissor resolve(@Nullable UiRect bounds,
+    public static @Nullable DrawScissor resolve(@Nullable UiRect bounds,
                                                        float virtualWidth, float virtualHeight,
                                                        int targetWidth, int targetHeight,
                                                        float phase, float footprint, float thickness) {
@@ -52,13 +52,13 @@ public final class HudDragWaveRegion {
             return null;
         }
         if (!(right > left) || !(bottom > top)) {
-            return new NativeDrawScissor(0, 0, 0, 0);
+            return new DrawScissor(0, 0, 0, 0);
         }
         int x = (int) left;
         int y = (int) top;
         int width = (int) (right - left);
         int height = (int) (bottom - top);
         if (x == 0 && y == 0 && width == targetWidth && height == targetHeight) return null;
-        return new NativeDrawScissor(x, y, width, height);
+        return new DrawScissor(x, y, width, height);
     }
 }

@@ -147,11 +147,8 @@ final class CombatantAddonContextImpl implements CombatantAddonContext {
 
     @Override
     public void registerClickGuiSection(String sectionId, String label, CombatantClickGuiSection section) {
-        if (ClickGuiSectionManager.register(addonId(), sectionId, label, section)) {
-            registration.clickGuiSections.add(sectionId);
-        } else {
-            registration.issue(AddonIssue.Severity.WARNING, "ClickGui section registration failed", sectionId);
-        }
+        registration.issue(AddonIssue.Severity.WARNING,
+                "ClickGUI section host is unavailable until the new UI is installed", sectionId);
     }
 
     @Override

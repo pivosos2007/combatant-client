@@ -130,6 +130,13 @@ enum DiscordSdk {
         void Discord_Client_UpdateRichPresence(Pointer client, Pointer activity, Result callback,
                                                Release freeUserData, Pointer userData);
         void Discord_Client_ClearRichPresence(Pointer client);
+        void Discord_Client_GetDiscordClientConnectedUser(Pointer client, long applicationId, ConnectedUser callback,
+                                                           Release freeUserData, Pointer userData);
+        void Discord_UserHandle_Username(Pointer user, Pointer text);
+        void Discord_UserHandle_DisplayName(Pointer user, Pointer text);
+        void Discord_UserHandle_AvatarUrl(Pointer user, int animatedType, int staticType, Pointer text);
+        void Discord_UserHandle_Drop(Pointer user);
+        void Discord_Free(Pointer allocation);
         byte Discord_ClientResult_Successful(Pointer result);
         void Discord_ClientResult_Drop(Pointer result);
         void Discord_RunCallbacks();
@@ -138,6 +145,11 @@ enum DiscordSdk {
     /** Receives an owned client result and an opaque sequence number during callback dispatch. */
     interface Result extends Callback {
         void invoke(Pointer result, Pointer sequence);
+    }
+
+    /** Both the result and any non-null user handle transfer to the callback. */
+    interface ConnectedUser extends Callback {
+        void invoke(Pointer result, Pointer user, Pointer sequence);
     }
 
     /** Matches Discord_FreeFn when the SDK releases a completed or cancelled callback context. */

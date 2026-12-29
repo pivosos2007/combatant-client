@@ -22,7 +22,7 @@ import combatant.client.render.engine.rhi.RhiSamplerBinding;
 import combatant.client.render.engine.rhi.RhiUniformBinding;
 import combatant.client.render.engine.rhi.pipeline.PipelineDomain;
 import combatant.client.render.engine.rhi.pipeline.PipelineMetadata;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.rhi.scissor.RhiScissorPlan;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
@@ -42,7 +42,7 @@ final class RhiBackendPlannerParityTest {
                                   int drawCalls) { }
 
     private record Draw(List<RhiColorAttachment> colors, GpuTextureView depth, boolean clearsDepth,
-                        GpuMeshHandle mesh, float lineWidth, NativeDrawScissor scissor,
+                        GpuMeshHandle mesh, float lineWidth, DrawScissor scissor,
                         List<RhiUniformBinding> uniforms, List<RhiSamplerBinding> samplers,
                         int instanceCount) { }
 
@@ -58,7 +58,7 @@ final class RhiBackendPlannerParityTest {
         List<RhiColorAttachment> colors = List.of(RhiColorAttachment.clear(colorView, 0x80112233));
         List<RhiColorAttachment> loadColors = List.of(RhiColorAttachment.load(colorView));
         List<RhiColorAttachment> clearColors = List.of(RhiColorAttachment.clear(colorView, 0xFF336699));
-        NativeDrawScissor scissor = new NativeDrawScissor(10, 15, 200, 40);
+        DrawScissor scissor = new DrawScissor(10, 15, 200, 40);
         List<RhiUniformBinding> uniforms = List.of();
         List<RhiSamplerBinding> samplers = List.of();
         List<Draw> draws = List.of(
@@ -66,7 +66,7 @@ final class RhiBackendPlannerParityTest {
                 new Draw(loadColors, depthView, false, mesh, 1f, scissor, uniforms, samplers, 1),
                 new Draw(loadColors, depthView, false, mesh, 2f, scissor, uniforms, samplers, 1),
                 new Draw(clearColors, depthView, false, mesh, 1f, scissor, uniforms, samplers, 1),
-                new Draw(loadColors, null, false, mesh, 1f, new NativeDrawScissor(400, 0, 10, 10), uniforms, samplers, 1));
+                new Draw(loadColors, null, false, mesh, 1f, new DrawScissor(400, 0, 10, 10), uniforms, samplers, 1));
 
         PlannerOutcome gl = simulate("GL", draws, pipeline);
         PlannerOutcome vulkan = simulate("Vulkan", draws, pipeline);
@@ -129,7 +129,7 @@ final class RhiBackendPlannerParityTest {
             }
             RhiScissorPlan scissorPlan = new RhiScissorPlan(draw.scissor(),
                     draw.colors().getFirst().view().getWidth(0), draw.colors().getFirst().view().getHeight(0));
-            NativeDrawScissor effective = scissorPlan.effective();
+            DrawScissor effective = scissorPlan.effective();
             if (effective == null || effective.empty()) {
                 if (effective != null) scissorCalls.add("skip-empty:" + effective.width() + "x" + effective.height());
                 continue;

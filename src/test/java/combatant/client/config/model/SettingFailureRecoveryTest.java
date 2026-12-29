@@ -2,8 +2,6 @@ package combatant.client.config.model;
 
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ConfigValue;
-import combatant.client.features.gui.clickgui.settings.Setting;
-import combatant.client.features.gui.clickgui.settings.SettingIsolation;
 import combatant.client.runtime.error.ErrorHandler;
 import combatant.client.runtime.error.FailureIsolation;
 import combatant.client.runtime.error.FailureRegistry;
@@ -116,30 +114,6 @@ class SettingFailureRecoveryTest {
     }
 
     @Test
-    void presentationFailureDoesNotQuarantineModelValue() {
-        BooleanValue value = new BooleanValue("pres_flag", false);
-        Setting first = testSetting(value);
-        try {
-            SettingIsolation.reportSetting(first, "render", new RuntimeException("boom"));
-            assertNull(ErrorHandler.failure(value));
-            assertNotNull(ErrorHandler.failure(first));
-            assertEquals(FailureRegistry.Scope.PRESENTATION, ErrorHandler.failure(first).scope());
-            assertTrue(SettingIsolation.settingBlocked(first));
-
-            Setting recreated = testSetting(value);
-            try {
-                assertFalse(SettingIsolation.settingBlocked(recreated));
-                assertNull(SettingIsolation.settingFailure(recreated));
-            } finally {
-                ErrorHandler.unregister(recreated);
-            }
-        } finally {
-            ErrorHandler.unregister(first);
-            ErrorHandler.unregister(value);
-        }
-    }
-
-    @Test
     void modelReportAutoQuarantinesAndVerifyRecoveryRequiresRealPredicateHeal() {
         AtomicBoolean throwing = new AtomicBoolean(true);
         BooleanValue value = new BooleanValue("auto_q", false)
@@ -147,40 +121,20 @@ class SettingFailureRecoveryTest {
                     if (throwing.get()) throw new IllegalStateException("predicate down");
                     return false;
                 }, Reason.of("value.restricted", "auto_q"));
-        Setting first = testSetting(value);
-        Setting recreated = testSetting(value);
         try {
-            // Reporting model failure auto-quarantines without manual ErrorHandler.quarantine
             SettingFailure.report(value, "restriction", new IllegalStateException("predicate down"));
             assertEquals(SettingStatus.Health.QUARANTINED, SettingFailure.health(value));
             assertEquals(FailureRegistry.Scope.SETTING, ErrorHandler.failure(value).scope());
-
-            // Recreating the widget cannot clear the model incident
-            assertTrue(SettingIsolation.settingBlocked(recreated));
-            assertNotNull(SettingIsolation.settingFailure(recreated));
             assertNotNull(FailureIsolation.modelSettingFailure(() -> java.util.List.of(value)));
 
-            // Recovery fails while predicate still throws
             assertFalse(SettingFailure.retry(value));
             assertEquals(SettingStatus.Health.QUARANTINED, SettingFailure.health(value));
 
-            // Once predicate heals, canonical recovery clears the incident
             throwing.set(false);
             assertTrue(SettingFailure.retry(value));
             assertEquals(SettingStatus.Health.OPERATIONAL, SettingFailure.health(value));
-            assertFalse(SettingIsolation.settingBlocked(recreated));
         } finally {
-            ErrorHandler.unregister(first);
-            ErrorHandler.unregister(recreated);
             ErrorHandler.unregister(value);
         }
-    }
-
-    private static Setting testSetting(BooleanValue value) {
-        return new Setting("pres_flag", value) {
-            @Override public void render(float x, float y, float width, float mouseX, float mouseY) { }
-            @Override public void mouseClicked(double mx, double my, int button) { }
-            @Override public float getHeight() { return 12f; }
-        };
     }
 }

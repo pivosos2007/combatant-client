@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui;
 
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -28,7 +28,7 @@ final class UiRetainedLayerCache<K, V> {
         private K key;
         private long revision;
         private long lastUse;
-        private @Nullable NativeDrawScissor damage;
+        private @Nullable DrawScissor damage;
         private @Nullable V value;
 
         private Layer(int slot) {
@@ -47,7 +47,7 @@ final class UiRetainedLayerCache<K, V> {
             return revision;
         }
 
-        @Nullable NativeDrawScissor damage() {
+        @Nullable DrawScissor damage() {
             return damage;
         }
 
@@ -66,7 +66,7 @@ final class UiRetainedLayerCache<K, V> {
         this.layers = new ArrayList<>(maxEntries);
     }
 
-    @Nullable Layer<K, V> lookup(K key, long revision, @Nullable NativeDrawScissor requiredDamage) {
+    @Nullable Layer<K, V> lookup(K key, long revision, @Nullable DrawScissor requiredDamage) {
         if (key == null) return null;
         for (Layer<K, V> layer : layers) {
             if (layer.key != null && layer.revision == revision
@@ -129,14 +129,14 @@ final class UiRetainedLayerCache<K, V> {
         return target;
     }
 
-    void complete(Layer<K, V> layer, @Nullable NativeDrawScissor damage, @Nullable V value) {
+    void complete(Layer<K, V> layer, @Nullable DrawScissor damage, @Nullable V value) {
         if (layer == null || layer.key == null) return;
         layer.damage = union(layer.damage, damage);
         if (value != null) layer.value = value;
         layer.lastUse = ++useCounter;
     }
 
-    void markDamaged(Layer<K, V> layer, @Nullable NativeDrawScissor damage) {
+    void markDamaged(Layer<K, V> layer, @Nullable DrawScissor damage) {
         if (layer == null || layer.key == null) return;
         layer.damage = union(layer.damage, damage);
         layer.lastUse = ++useCounter;
@@ -165,13 +165,13 @@ final class UiRetainedLayerCache<K, V> {
         return maxEntries;
     }
 
-    static boolean covers(@Nullable NativeDrawScissor damage, @Nullable NativeDrawScissor required) {
+    static boolean covers(@Nullable DrawScissor damage, @Nullable DrawScissor required) {
         if (damage == null) return false;
         if (required == null || required.empty()) return true;
         return covers(damage, required.x(), required.y(), required.width(), required.height());
     }
 
-    private static boolean covers(@Nullable NativeDrawScissor damage,
+    private static boolean covers(@Nullable DrawScissor damage,
                                   int requiredX, int requiredY, int requiredWidth, int requiredHeight) {
         if (damage == null) return false;
         if (requiredWidth <= 0 || requiredHeight <= 0) return true;
@@ -183,8 +183,8 @@ final class UiRetainedLayerCache<K, V> {
                 && bottom >= (long) requiredY + requiredHeight;
     }
 
-    static @Nullable NativeDrawScissor union(@Nullable NativeDrawScissor first,
-                                             @Nullable NativeDrawScissor second) {
+    static @Nullable DrawScissor union(@Nullable DrawScissor first,
+                                             @Nullable DrawScissor second) {
         if (first == null) return second;
         if (second == null) return first;
         if (first.empty()) return second;
@@ -196,6 +196,6 @@ final class UiRetainedLayerCache<K, V> {
         long width = right - left;
         long height = bottom - top;
         if (width > Integer.MAX_VALUE || height > Integer.MAX_VALUE) return null;
-        return new NativeDrawScissor(left, top, (int) width, (int) height);
+        return new DrawScissor(left, top, (int) width, (int) height);
     }
 }

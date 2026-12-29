@@ -7,7 +7,7 @@
 
 package combatant.client.mixins;
 
-import combatant.client.features.gui.clickgui.sound.GuiSound;
+import combatant.client.features.gui.presentation.GuiSound;
 import combatant.client.features.gui.hud.nondraggable.impl.BetterButtons;
 import combatant.client.runtime.RuntimeGate;
 import combatant.client.util.sound.SoundSystem;

@@ -7,6 +7,8 @@
 
 package combatant.client.features.command.impl;
 
+import combatant.client.features.module.ModuleText;
+
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import combatant.client.features.command.ClientCommand;
@@ -65,12 +67,12 @@ public final class ModulesCommand implements ClientCommand {
             Module module = modules.get(i);
             int color = module.isEnabled() ? 0xFF70E0A0 : 0xFF9AA7B5;
             message.append(Component.literal("\n "));
-            message.append(Component.literal(module.getDisplayName())
+            message.append(Component.literal(ModuleText.displayName(module))
                     .withStyle(style -> style
                             .withColor(color)
                             .withClickEvent(new ClickEvent.RunCommand("@toggle " + module.name()))
                             .withHoverEvent(new HoverEvent.ShowText(Component.literal(
-                                    module.getDescription() + "\nClick to toggle\nID: " + module.name())))));
+                                    ModuleText.description(module) + "\nClick to toggle\nID: " + module.name())))));
             message.append(Component.literal(" [" + (module.isEnabled() ? "ON" : "OFF") + "]")
                     .withStyle(style -> style.withColor(color)));
         }

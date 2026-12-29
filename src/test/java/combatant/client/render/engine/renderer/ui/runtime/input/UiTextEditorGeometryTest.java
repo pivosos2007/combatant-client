@@ -164,7 +164,7 @@ class UiTextEditorGeometryTest {
             var identity = node.componentIdentities().getFirst();
             var model = new StringValue("name", "draft");
             var binding = UiSettingBinding.open(identity.owner(), model, String.class, () -> true, () -> true);
-            var spec = UiNativeTextEditorSpec.forScalar(runtime.actions(), binding, 64, 4, 256);
+            var spec = UiTextEditorSpec.forScalar(runtime.actions(), binding, 64, 4, 256);
             var scope = runtime.actions().scoped(identity.owner());
             scope.registerMounted(identity, "edit", UiControlEvent.class, ref -> ref.argument().isEmpty(),
                     (context, event) -> { fail("Native primary input must not reach the authored action"); return false; });
@@ -172,7 +172,7 @@ class UiTextEditorGeometryTest {
                 @Override public boolean dragEnabled() { return false; }
                 @Override public boolean keyboardEnabled() { return true; }
                 @Override public boolean textEnabled() { return true; }
-                @Override public UiNativeTextEditorSpec nativeTextEditor() { return spec; }
+                @Override public UiTextEditorSpec nativeTextEditor() { return spec; }
                 @Override public boolean canBeginDrag() { return false; }
                 @Override public void cancel() { }
                 @Override public boolean pump() { return false; }
@@ -180,18 +180,18 @@ class UiTextEditorGeometryTest {
             var input = runtime.input();
             var host = input.attachCombatantInput(owner, () -> true);
             assertTrue(input.pointerDown(node, new UiPointerEvent(10, 10, 0)));
-            assertTrue(host.nativePointerPending(node));
+            assertTrue(host.pointerPending(node));
             var captured = input.captureFocusedTarget(true);
             assertNotNull(captured);
             assertSame(input.state().pressedRegistration(), captured.capture());
             assertFalse(input.pointerUp(node, new UiPointerEvent(10, 10, 1)));
-            assertTrue(host.nativePointerPending(node));
+            assertTrue(host.pointerPending(node));
             assertTrue(input.pointerUp(node, new UiPointerEvent(150, 10, 0)));
-            assertFalse(host.nativePointerPending(node));
+            assertFalse(host.pointerPending(node));
             assertNull(input.state().pressedNode());
             assertTrue(input.pointerDown(node, new UiPointerEvent(10, 10, 0)));
             input.cancelPointer();
-            assertFalse(host.nativePointerPending(node));
+            assertFalse(host.pointerPending(node));
             assertNull(input.state().pressedNode());
             assertEquals(0L, model.revision());
         } finally { runtime.releaseDocument(); }

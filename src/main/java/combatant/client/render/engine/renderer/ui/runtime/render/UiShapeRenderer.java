@@ -20,6 +20,7 @@ import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.renderer.ui.primitive.UiSurfaceEffectComponent;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiPropBits;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.ui.geometry.UiRect;
@@ -29,6 +30,7 @@ import combatant.client.render.engine.ui.geometry.impl.UiBoxShape;
 import combatant.client.render.engine.ui.geometry.impl.UiCompoundSdf;
 import combatant.client.render.engine.ui.geometry.impl.UiPrimitive;
 import combatant.client.render.engine.ui.material.LiquidGlassPreset;
+import combatant.client.render.engine.ui.material.UiEffectPalette;
 import combatant.client.render.engine.ui.material.UiCellularStructureSpec;
 import combatant.client.render.engine.ui.material.UiIceMaterialSpec;
 import combatant.client.render.engine.ui.material.UiGlowSpec;
@@ -121,10 +123,14 @@ public final class UiShapeRenderer {
                                                double x, double y, double w, double h,
                                                float tl, float tr, float br, float bl,
                                                UiPaint fillPaint, boolean glassActive) {
-        UiSurfaceMaterialSpec material = surfaceMaterial(props);
-        boolean voronoiSelection = "voronoi".equalsIgnoreCase(props.string("materialMode", ""));
-        String structureMode = props.string("structureMode", voronoiSelection ? "voronoi" : "")
-                .strip().toLowerCase(Locale.ROOT);
+        long features = props.features();
+        boolean hasMaterial = (features & (UiPropBits.MATERIAL | UiPropBits.MATERIAL_MODE)) != 0L;
+        boolean hasStructure = (features & UiPropBits.STRUCTURE_MODE) != 0L;
+        if (!hasMaterial && !hasStructure) return false;
+        UiSurfaceMaterialSpec material = hasMaterial ? surfaceMaterial(props) : null;
+        boolean voronoiSelection = hasMaterial && "voronoi".equalsIgnoreCase(props.string("materialMode", ""));
+        String structureMode = hasStructure ? props.string("structureMode", voronoiSelection ? "voronoi" : "")
+                .strip().toLowerCase(Locale.ROOT) : "";
         UiCellularStructureSpec preset = switch (structureMode) {
             case "voronoi", "cells", "voronoi-cells" -> UiCellularStructureSpec.CELLS;
             case "voronoi-cracks", "cracks" -> UiCellularStructureSpec.CRACKS;
@@ -169,7 +175,13 @@ public final class UiShapeRenderer {
         return true;
     }
 
+    private static boolean liquidGlass(UiProps props, UiStyle style) {
+        return (props.features() & UiPropBits.LIQUID_GLASS) != 0L
+                ? props.bool("liquidGlass", style.liquidGlass()) : style.liquidGlass();
+    }
+
     private static boolean hasFillCornerColors(UiProps props) {
+        if ((props.features() & UiPropBits.FILL_CORNERS) == 0L) return false;
         return first(props, "topLeftColor", "cTopLeft") != null
                 || first(props, "topRightColor", "cTopRight") != null
                 || first(props, "bottomRightColor", "cBottomRight") != null
@@ -177,6 +189,7 @@ public final class UiShapeRenderer {
     }
 
     private static boolean hasStrokeCornerColors(UiProps props) {
+        if ((props.features() & UiPropBits.STROKE_CORNERS) == 0L) return false;
         return props.get("strokeTopLeftColor") != null
                 || props.get("strokeTopRightColor") != null
                 || props.get("strokeBottomRightColor") != null
@@ -184,10 +197,12 @@ public final class UiShapeRenderer {
     }
 
     private static boolean hasLinearGradient(UiProps props) {
+        if ((props.features() & (UiPropBits.START_COLOR | UiPropBits.END_COLOR)) == 0L) return false;
         return props.get("startColor") != null || props.get("endColor") != null;
     }
 
     private static boolean hasStrokeLinearGradient(UiProps props) {
+        if ((props.features() & (UiPropBits.STROKE_START_COLOR | UiPropBits.STROKE_END_COLOR)) == 0L) return false;
         return props.get("strokeStartColor") != null || props.get("strokeEndColor") != null;
     }
 
@@ -296,41 +311,68 @@ public final class UiShapeRenderer {
                                      UiAssetRegistry registry, UiAssetTextureAccess assetAccess) {
         UiProps props = node.props();
         UiStyle style = node.style();
+        long features = props.features();
         UiDrawContext renderer = context.commands();
-        String shape = props.string("shape", "chamfered").toLowerCase(Locale.ROOT);
-        UiVectorSpace vector = vectorSpace(props, context.vectorSpace());
-        UiBounds primitiveLogicalBounds = vectorPrimitiveBounds(props, vector, logicalBounds);
+        String shape = normalizedShape(props.string("shape", "chamfered"));
+        UiVectorSpace contextVector = context.vectorSpace();
+        UiVectorSpace vector = contextVector != null && (features & UiPropBits.COORDINATE_SPACE) != 0L
+                ? vectorSpace(props, contextVector) : contextVector;
+        UiBounds primitiveLogicalBounds = vector != null && (features & UiPropBits.VECTOR_RECT) != 0L
+                ? vectorPrimitiveBounds(props, vector, logicalBounds) : logicalBounds;
         UiBounds bounds = context.renderBounds(primitiveLogicalBounds);
-        var nativeFill = props.get("fill") instanceof UiGradientDescriptor.Binding binding ? binding : null;
-        var nativeStroke = props.get("stroke") instanceof UiGradientDescriptor.Binding binding ? binding : null;
-        int fill = nativeFill != null ? 0 : UiRenderColors.applyAlpha(UiReactiveVisual.color(node, "fill", style.backgroundColor() != null ? style.backgroundColor() : 0x00000000), alpha);
-        int stroke = nativeStroke != null ? 0 : UiRenderColors.applyAlpha(UiReactiveVisual.color(node, "stroke", style.strokeColor() != null ? style.strokeColor() : 0x00000000), alpha);
+        Object fillValue = (features & UiPropBits.FILL) != 0L ? props.get("fill") : null;
+        Object strokeValue = (features & UiPropBits.STROKE) != 0L ? props.get("stroke") : null;
+        var nativeFill = fillValue instanceof UiGradientDescriptor.Binding binding ? binding : null;
+        var nativeStroke = strokeValue instanceof UiGradientDescriptor.Binding binding ? binding : null;
+        int fill = nativeFill != null ? 0 : UiRenderColors.applyAlpha(UiReactiveVisual.colorValue(node, "fill", fillValue,
+                style.backgroundColor() != null ? style.backgroundColor() : 0x00000000), alpha);
+        int stroke = nativeStroke != null ? 0 : UiRenderColors.applyAlpha(UiReactiveVisual.colorValue(node, "stroke", strokeValue,
+                style.strokeColor() != null ? style.strokeColor() : 0x00000000), alpha);
         float strokeWidth = context.renderLength(props.number("strokeWidth", style.strokeWidth()));
-        if (props.get("strokeWidthMorphTo") != null) {
+        if ((features & UiPropBits.MORPH_TO) != 0L && props.get("strokeWidthMorphTo") != null) {
             float target = context.renderLength(props.number("strokeWidthMorphTo", style.strokeWidth()));
             float motion = UiReactiveVisual.signal(node, props.string("strokeWidthMorphSignal", "selected"));
             strokeWidth += (target - strokeWidth) * motion;
         }
         // Retained selection-driven translation for controls such as a Switch thumb.
         // Applied in logical units after projection; no per-component Java geometry patches.
-        double translateX = context.renderLength(props.number("translateXTo", 0.0f))
-                * UiReactiveVisual.signal(node, props.string("translateXSignal", "selected"));
+        double translateX = 0.0;
+        if ((features & UiPropBits.TRANSLATE_TO) != 0L && props.get("translateXTo") != null) {
+            translateX = context.renderLength(props.number("translateXTo", 0.0f))
+                    * UiReactiveVisual.signal(node, props.string("translateXSignal", "selected"));
+        }
         double x = bounds.x() + translateX;
         double y = bounds.y();
-        double w = Math.max(0.0, context.renderLength(props.number("renderWidth", primitiveLogicalBounds.width())));
-        double h = Math.max(0.0, context.renderLength(props.number("renderHeight", primitiveLogicalBounds.height())));
-        float logicalCut = props.number("cut", props.number("chamfer", style.radius()));
+        double w = Math.max(0.0, context.renderLength((features & UiPropBits.RENDER_SIZE) != 0L
+                ? props.number("renderWidth", primitiveLogicalBounds.width()) : primitiveLogicalBounds.width()));
+        double h = Math.max(0.0, context.renderLength((features & UiPropBits.RENDER_SIZE) != 0L
+                ? props.number("renderHeight", primitiveLogicalBounds.height()) : primitiveLogicalBounds.height()));
+        float logicalCut = (features & UiPropBits.CUT) != 0L
+                ? props.number("cut", props.number("chamfer", style.radius())) : style.radius();
         double cut = context.renderLength(logicalCut);
         boolean linearGradient = hasLinearGradient(props);
-        int gradientStart = resolveColor(props.get("startColor"), fill, alpha);
-        int gradientEnd = resolveColor(props.get("endColor"), fill, alpha);
-        float gradientAngle = props.number("angle", 90.0f);
-        float gradientOffset = context.renderLength(props.number("offset", 0.0f));
+        boolean strokeGradient = !linearGradient && hasStrokeLinearGradient(props);
+        int gradientStart = fill;
+        int gradientEnd = fill;
+        float gradientAngle = 90.0f;
+        float gradientOffset = 0.0f;
+        if (linearGradient || strokeGradient) {
+            if (linearGradient) {
+                gradientStart = resolveColor(props.get("startColor"), fill, alpha);
+                gradientEnd = resolveColor(props.get("endColor"), fill, alpha);
+            }
+            gradientAngle = props.number("angle", 90.0f);
+            gradientOffset = context.renderLength(props.number("offset", 0.0f));
+        }
 
-        boolean primitiveShape = UiShapeGeometry.isPrimitiveShape(shape);
-        boolean compoundShape = UiShapeGeometry.isCompoundShape(shape);
-        boolean flexibleBox = !primitiveShape && !compoundShape && UiShapeGeometry.isBoxShape(shape, props);
-        var nativeMaterial = props.get("material") instanceof UiRetainedMaterial<?> binding ? binding : null;
+        int shapeFlags = shapeFlags(shape);
+        boolean primitiveShape = (shapeFlags & FLAG_PRIMITIVE) != 0;
+        boolean compoundShape = (shapeFlags & FLAG_COMPOUND) != 0;
+        boolean flexibleBox = !primitiveShape && !compoundShape
+                && ((shapeFlags & FLAG_BOX) != 0
+                    || (features & UiPropBits.BOX_EDGES) != 0L && hasBoxEdgeProps(props));
+        var nativeMaterial = (features & UiPropBits.MATERIAL) != 0L && props.get("material") instanceof UiRetainedMaterial<?> binding
+                ? binding : null;
         if (nativeMaterial != null && !UiRetainedMaterial.supportsRoute(props, primitiveShape, compoundShape, flexibleBox)) {
             nativeMaterial.reject("Unsupported shape or conflicting legacy material mode");
             return;
@@ -340,8 +382,11 @@ public final class UiShapeRenderer {
             requireNativeGradients(props, shape, primitiveShape, compoundShape, flexibleBox, nativeFill, nativeStroke);
             if (!(w > 0.0) || !(h > 0.0)) return;
         }
+        boolean liquidGlass = style.liquidGlass();
+        if ((features & UiPropBits.LIQUID_GLASS) != 0L) liquidGlass = props.bool("liquidGlass", liquidGlass);
         // Backdrop effects must use the same authored silhouette as the painted shape.
-        if (!primitiveShape && !compoundShape && !(nativeGradient && flexibleBox)) {
+        if (!primitiveShape && !compoundShape && !(nativeGradient && flexibleBox)
+                && ((features & (UiPropBits.BLUR | UiPropBits.LIQUID_GLASS)) != 0L || style.liquidGlass())) {
             renderShapeBlur(renderer, props, style, shape, x, y, w, h, cut, alpha, context);
             renderShapeLiquidGlass(renderer, node, props, style, shape, x, y, w, h, alpha, context);
         }
@@ -350,7 +395,7 @@ public final class UiShapeRenderer {
             UiCompoundSdf compound = UiShapeGeometry.buildCompoundSdf(props, shape, x, y, w, h, context.transform().scale());
             UiPaint preparedFill = nativeFill == null ? null : nativeFill.resolve(compound.bounds(), context.transform().scale(), alpha);
             UiPaint preparedStroke = nativeStrokePaint(nativeStroke, compound.bounds(), context.transform().scale(), alpha, strokeWidth);
-            if (props.bool("liquidGlass", style.liquidGlass())) {
+            if (liquidGlass) {
                 UiBackdropRuntime.drawLiquidGlass(renderer, node, UiRect.of(x, y, w, h), props, () ->
                         renderer.submit(UiGlassComponent.liquidGlassCompound(
                                 compound,
@@ -383,8 +428,10 @@ public final class UiShapeRenderer {
             UiPrimitive primitive = UiShapeGeometry.buildPrimitive(props, style, shape, x, y, w, h, context.transform().scale());
             UiPaint preparedFill = nativeFill == null ? null : nativeFill.resolve(primitive.bounds(), context.transform().scale(), alpha);
             UiPaint preparedStroke = nativeStrokePaint(nativeStroke, primitive.bounds(), context.transform().scale(), alpha, strokeWidth);
-            renderPrimitiveBlur(renderer, props, style, shape, x, y, w, h, cut, alpha, context);
-            if (props.bool("liquidGlass", style.liquidGlass())) {
+            if ((features & UiPropBits.BLUR) != 0L) {
+                renderPrimitiveBlur(renderer, props, style, shape, x, y, w, h, cut, alpha, context);
+            }
+            if (liquidGlass) {
                 UiBackdropRuntime.drawLiquidGlass(renderer, node, UiRect.of(x, y, w, h), props, () -> {
                     int glassTint = resolveColor(props.get("glassTint"), 0xFFFFFFFF, alpha);
                     float glassAlpha = props.number("glassAlpha", 1.0f) * alpha;
@@ -409,7 +456,7 @@ public final class UiShapeRenderer {
                 nativeMaterial.draw(renderer, primitive, fillPaint, registry, assetAccess);
             } else if (fillPaint.hasVisibleAlpha()) {
                 UiSurfaceMaterialSpec material = surfaceMaterial(props);
-                boolean glassActive = props.bool("liquidGlass", style.liquidGlass());
+                boolean glassActive = liquidGlass;
                 if (material != null) {
                     if (!(glassActive && material.mode() == UiSurfaceMaterialSpec.Mode.ICE)) {
                         renderer.submit(UiMaterialComponent.materialPrimitive(primitive,
@@ -423,9 +470,12 @@ public final class UiShapeRenderer {
             }
             // Optional structure is an independent translucent material layer;
             // it never replaces the underlying solid, PBR or glass appearance.
-            String structureName = props.string("structureMode",
-                    "voronoi".equalsIgnoreCase(props.string("materialMode", "")) ? "voronoi" : "")
-                    .strip().toLowerCase(Locale.ROOT);
+            String structureName = (features & UiPropBits.STRUCTURE_MODE) != 0L
+                    ? props.string("structureMode",
+                            (features & UiPropBits.MATERIAL_MODE) != 0L
+                                    && "voronoi".equalsIgnoreCase(props.string("materialMode", "")) ? "voronoi" : "")
+                            .strip().toLowerCase(Locale.ROOT)
+                    : "";
             if (!structureName.isEmpty() && UiPolygonLowering.supportsAnalytic(primitive)) {
                 UiCellularStructureSpec preset = switch (structureName) {
                     case "voronoi", "cells", "voronoi-cells" -> UiCellularStructureSpec.CELLS;
@@ -497,6 +547,226 @@ public final class UiShapeRenderer {
     // method over 8000 bytes of bytecode (HugeMethodLimit), and as one method this had reached
     // 8068, so every scripted HUD shape was drawn by the interpreter on every frame.
 
+    private static final int SHAPE_OTHER = 0;
+    private static final int SHAPE_ROUNDED = 1;
+    private static final int SHAPE_ROUNDED_GRADIENT = 2;
+    private static final int SHAPE_RECT = 3;
+    private static final int SHAPE_CIRCLE = 4;
+    private static final int SHAPE_HALO_GLOW = 5;
+    private static final int SHAPE_CACHE_MASK = 63;
+    private static final int FLAG_PRIMITIVE = 1;
+    private static final int FLAG_COMPOUND = 2;
+    private static final int FLAG_BOX = 4;
+    private final String[] shapeKindKeys = new String[SHAPE_CACHE_MASK + 1];
+    private final int[] shapeKindValues = new int[SHAPE_CACHE_MASK + 1];
+    private final String[] shapeFlagKeys = new String[SHAPE_CACHE_MASK + 1];
+    private final int[] shapeFlagValues = new int[SHAPE_CACHE_MASK + 1];
+    private final String[] normalizedShapeKeys = new String[SHAPE_CACHE_MASK + 1];
+    private final String[] normalizedShapeValues = new String[SHAPE_CACHE_MASK + 1];
+
+    private String normalizedShape(String raw) {
+        if (raw == null) return "chamfered";
+        int hash = raw.hashCode();
+        int slot = (hash ^ (hash >>> 16)) & SHAPE_CACHE_MASK;
+        if (normalizedShapeKeys[slot] == raw) return normalizedShapeValues[slot];
+        String normalized = raw.toLowerCase(Locale.ROOT);
+        normalizedShapeKeys[slot] = raw;
+        normalizedShapeValues[slot] = normalized;
+        return normalized;
+    }
+
+    private int shapeFlags(String shape) {
+        int hash = shape.hashCode();
+        int slot = (hash ^ (hash >>> 16)) & SHAPE_CACHE_MASK;
+        String cached = shapeFlagKeys[slot];
+        if (cached == shape || cached != null && cached.equals(shape)) return shapeFlagValues[slot];
+        int flags = (UiShapeGeometry.isPrimitiveShape(shape) ? FLAG_PRIMITIVE : 0)
+                | (UiShapeGeometry.isCompoundShape(shape) ? FLAG_COMPOUND : 0)
+                | (UiShapeGeometry.isBoxName(shape) ? FLAG_BOX : 0);
+        shapeFlagKeys[slot] = shape;
+        shapeFlagValues[slot] = flags;
+        return flags;
+    }
+
+    boolean clipCullable(UiNode node, UiBounds bounds, UiRenderContext context, UiBounds clip) {
+        UiRenderTransform transform = context.transform();
+        float scale = transform.scale();
+        float x = transform.x(bounds.x());
+        float y = transform.y(bounds.y());
+        float w = bounds.width() * scale;
+        float h = bounds.height() * scale;
+        float margin = Math.max(1.0f, scale);
+        if (!(x + w + margin <= clip.x() || x - margin >= clip.x() + clip.width()
+                || y + h + margin <= clip.y() || y - margin >= clip.y() + clip.height())) return false;
+        UiProps props = node.props();
+        long features = props.features();
+        if ((features & (UiPropBits.STROKE | UiPropBits.MATERIAL | UiPropBits.MATERIAL_MODE
+                | UiPropBits.LIQUID_GLASS | UiPropBits.BLUR | UiPropBits.STRUCTURE_MODE
+                | UiPropBits.CUT | UiPropBits.MORPH_TO | UiPropBits.SHAPE_PARAMS
+                | UiPropBits.RENDER_SIZE | UiPropBits.VECTOR_RECT | UiPropBits.COORDINATE_SPACE
+                | UiPropBits.TRANSLATE_TO | UiPropBits.SCALE_TO)) != 0L) return false;
+        UiStyle style = node.style();
+        if (style.blur() || style.liquidGlass()) return false;
+        String shape = normalizedShape(props.string("shape", "chamfered"));
+        int kind = shapeKind(shape);
+        return kind == SHAPE_RECT && (style.strokeColor() == null || style.strokeWidth() <= 0.0f)
+                || "category-surface".equals(shape);
+    }
+
+    private static boolean hasBoxEdgeProps(UiProps props) {
+        return props.get("corners") != null || props.get("edges") != null
+                || props.get("cornerTL") != null || props.get("cornerTopLeft") != null
+                || props.get("cornerTR") != null || props.get("cornerTopRight") != null
+                || props.get("cornerBR") != null || props.get("cornerBottomRight") != null
+                || props.get("cornerBL") != null || props.get("cornerBottomLeft") != null
+                || props.get("edgeTop") != null || props.get("topEdge") != null
+                || props.get("edgeRight") != null || props.get("rightEdge") != null
+                || props.get("edgeBottom") != null || props.get("bottomEdge") != null
+                || props.get("edgeLeft") != null || props.get("leftEdge") != null;
+    }
+
+    private int shapeKind(String shape) {
+        int hash = shape.hashCode();
+        int slot = (hash ^ (hash >>> 16)) & SHAPE_CACHE_MASK;
+        String cached = shapeKindKeys[slot];
+        if (cached == shape || cached != null && cached.equals(shape)) return shapeKindValues[slot];
+        int kind = switch (shape) {
+            case "rounded", "rounded-rect", "rounded_rect" -> SHAPE_ROUNDED;
+            case "rounded-gradient", "rounded_gradient", "rounded-rect-gradient", "rounded_rect_gradient" ->
+                    SHAPE_ROUNDED_GRADIENT;
+            case "rect", "quad" -> SHAPE_RECT;
+            case "circle" -> SHAPE_CIRCLE;
+            case "halo-glow", "halo_glow" -> SHAPE_HALO_GLOW;
+            default -> SHAPE_OTHER;
+        };
+        shapeKindKeys[slot] = shape;
+        shapeKindValues[slot] = kind;
+        return kind;
+    }
+
+    private static boolean hasRoundedMaterial(UiProps props) {
+        return (props.features() & (UiPropBits.MATERIAL | UiPropBits.MATERIAL_MODE
+                | UiPropBits.STRUCTURE_MODE)) != 0L;
+    }
+
+    private void drawRoundedShape(UiDrawContext renderer, UiProps props, UiStyle style, UiRenderContext context,
+                                  double x, double y, double w, double h,
+                                  int fill, int stroke, float strokeWidth, float alpha) {
+        float radius = context.renderLength(props.number("radius", style.radius()));
+        if ((fill >>> 24) > 0) {
+            boolean material = hasRoundedMaterial(props) && drawRoundedMaterial(renderer, props, x, y, w, h,
+                    radius, radius, radius, radius, UiPaint.solid(fill), liquidGlass(props, style));
+            if (!material) renderer.submit(UiBoxComponent.roundedRect(x, y, w, h, radius, fill));
+        }
+        if ((stroke >>> 24) > 0 && strokeWidth > 0.0f) {
+            renderer.submit(UiBoxComponent.roundedRectStroke(x, y, w, h, radius, strokeWidth, stroke));
+        }
+    }
+
+    private void drawRoundedGradientShape(UiDrawContext renderer, UiProps props, UiStyle style, UiRenderContext context,
+                                          double x, double y, double w, double h,
+                                          int fill, int stroke, float strokeWidth, float alpha,
+                                          boolean linearGradient, int gradientStart, int gradientEnd,
+                                          float gradientAngle, float gradientOffset) {
+        float radius = context.renderLength(props.number("radius", style.radius()));
+        int start = gradientStart;
+        int end = gradientEnd;
+        boolean materialHandled = hasRoundedMaterial(props) && drawRoundedMaterial(renderer, props, x, y, w, h,
+                radius, radius, radius, radius,
+                buildPaint(props, fill, linearGradient, start, end, gradientAngle, gradientOffset, alpha),
+                liquidGlass(props, style));
+        if (materialHandled) {
+            // Material already submitted, retain the existing stroke below.
+        } else if (hasFillCornerColors(props)) {
+            renderer.submit(UiBoxComponent.roundedRectGradientQuad(x, y, w, h, radius,
+                    resolveColor(first(props, "topLeftColor", "cTopLeft"), start, alpha),
+                    resolveColor(first(props, "topRightColor", "cTopRight"), end, alpha),
+                    resolveColor(first(props, "bottomRightColor", "cBottomRight"), end, alpha),
+                    resolveColor(first(props, "bottomLeftColor", "cBottomLeft"), start, alpha)));
+        } else if (((start | end) >>> 24) > 0) {
+            renderer.submit(UiBoxComponent.roundedRectGradient(x, y, w, h, radius, start, end,
+                    gradientAngle, gradientOffset));
+        }
+        if ((stroke >>> 24) > 0 && strokeWidth > 0.0f) {
+            if (hasStrokeCornerColors(props)) {
+                renderer.submit(UiBoxComponent.roundedRectStrokeGradientQuad(x, y, w, h, radius, strokeWidth,
+                        resolveColor(props.get("strokeTopLeftColor"), stroke, alpha),
+                        resolveColor(props.get("strokeTopRightColor"), stroke, alpha),
+                        resolveColor(props.get("strokeBottomRightColor"), stroke, alpha),
+                        resolveColor(props.get("strokeBottomLeftColor"), stroke, alpha)));
+            } else {
+                renderer.submit(UiBoxComponent.roundedRectStrokeGradient(x, y, w, h, radius, strokeWidth,
+                        resolveColor(props.get("strokeStartColor"), stroke, alpha),
+                        resolveColor(props.get("strokeEndColor"), stroke, alpha),
+                        props.get("strokeAngle") != null ? props.number("strokeAngle", gradientAngle) : gradientAngle,
+                        props.get("strokeOffset") != null
+                                ? context.renderLength(props.number("strokeOffset", 0.0f)) : gradientOffset));
+            }
+        }
+    }
+
+    private void drawRectShape(UiDrawContext renderer, double x, double y, double w, double h,
+                               int fill, int stroke, float strokeWidth) {
+        if ((fill >>> 24) > 0) {
+            renderer.submit(UiRectComponent.fill(x, y, w, h, fill));
+        }
+        if ((stroke >>> 24) > 0 && strokeWidth > 0.0f) {
+            renderer.submit(UiBoxComponent.roundedRectStroke(x, y, w, h, 0.0f, 0.0f, strokeWidth, stroke));
+        }
+    }
+
+    private static void drawCircleShape(UiDrawContext renderer, UiProps props, UiRenderContext context,
+                                        UiVectorSpace vector, UiBounds logicalBounds,
+                                        double x, double y,
+                                        int fill, int stroke, float strokeWidth) {
+        double radius = context.renderLength(props.number("radius",
+                vector != null ? 2.0f : Math.min(logicalBounds.width(), logicalBounds.height()) * 0.5f));
+        double cx = vector != null
+                ? context.renderVectorX(props.number("cx", (float) (vector.minX() + vector.width() * 0.5)))
+                : x + context.renderLength(props.number("cx", logicalBounds.width() * 0.5f));
+        double cy = vector != null
+                ? context.renderVectorY(props.number("cy", (float) (vector.minY() + vector.height() * 0.5)))
+                : y + context.renderLength(props.number("cy", logicalBounds.height() * 0.5f));
+        if ((fill >>> 24) > 0) {
+            renderer.submit(UiRadialComponent.circle(cx, cy, radius, fill));
+        }
+        if ((stroke >>> 24) > 0 && strokeWidth > 0.0f) {
+            renderer.submit(UiRadialComponent.circleStroke(cx, cy, radius, strokeWidth, stroke));
+        }
+    }
+
+    private static void drawHaloGlowShape(UiNode node, UiDrawContext renderer, UiProps props, UiStyle style,
+                                          UiRenderContext context, double x, double y, double w, double h,
+                                          int fill, float alpha) {
+        float radius = context.renderLength(props.number("radius", style.radius()));
+        String variantName = props.string("variant", "button").trim().toLowerCase(Locale.ROOT);
+        int variant = switch (variantName) {
+            case "card" -> 1;
+            case "input" -> 2;
+            case "shell" -> 3;
+            case "switch" -> 4;
+            case "segmented", "toggle-group" -> 5;
+            case "progress" -> 6;
+            case "progress-indeterminate" -> 7;
+            case "badge" -> 8;
+            case "badge-live" -> 9;
+            case "spinner" -> 10;
+            case "blob" -> 11;
+            default -> 0;
+        };
+        int color = haloGlowColor(props, fill, alpha);
+        UiEffectPalette palette = UiEffectPaletteParser.read(props, color, 1.0f, 1.0f, 1.0f, 0.0f);
+        float phase = props.number("phase", 0.32f);
+        boolean translucent = props.bool("translucent", true);
+        boolean emphasized = props.bool("emphasized", false);
+        float emphasis = UiReactiveVisual.number(node, "emphasized", emphasized ? 1.0f : 0.0f);
+        float progress = props.number("progress", emphasis > 0.5f ? 1.0f : 0.0f);
+        boolean reducedMotion = props.bool("reducedMotion", false);
+        renderer.submit(UiSurfaceEffectComponent.haloGlow(x, y, w, h, radius,
+                variant, phase, progress, translucent, emphasis, reducedMotion,
+                color, palette));
+    }
+
     /** @return {@code false} for cut/chamfer shapes handled by {@link #renderCutShape} */
     private boolean renderNamedShape(UiNode node,
                                      UiDrawContext renderer,
@@ -519,6 +789,23 @@ public final class UiShapeRenderer {
                                      int gradientEnd,
                                      float gradientAngle,
                                      float gradientOffset) {
+        int kind = shapeKind(shape);
+        if (kind != SHAPE_OTHER) {
+            switch (kind) {
+                case SHAPE_ROUNDED -> drawRoundedShape(renderer, props, style, context,
+                        x, y, w, h, fill, stroke, strokeWidth, alpha);
+                case SHAPE_ROUNDED_GRADIENT -> drawRoundedGradientShape(renderer, props, style, context,
+                        x, y, w, h, fill, stroke, strokeWidth, alpha,
+                        linearGradient, gradientStart, gradientEnd, gradientAngle, gradientOffset);
+                case SHAPE_RECT -> drawRectShape(renderer, x, y, w, h, fill, stroke, strokeWidth);
+                case SHAPE_CIRCLE -> drawCircleShape(renderer, props, context, vector, logicalBounds,
+                        x, y, fill, stroke, strokeWidth);
+                case SHAPE_HALO_GLOW -> drawHaloGlowShape(node, renderer, props, style, context,
+                        x, y, w, h, fill, alpha);
+                default -> { }
+            }
+            return true;
+        }
         switch (shape) {
             case "rounded-soft-shadow", "rounded_soft_shadow", "soft-shadow", "soft_shadow" -> {
                 float radius = context.renderLength(props.number("radius", style.radius()));
@@ -580,6 +867,15 @@ public final class UiShapeRenderer {
                 if (conicStroke != null) renderer.submit(UiBoxComponent.boxStroke(box, conicStroke, UiStroke.of(strokeWidth)));
                 return true;
             }
+            case "rounded-radial-gradient", "rounded_radial_gradient", "radial-gradient", "radial_gradient" -> {
+                float radius = context.renderLength(props.number("radius", style.radius()));
+                UiBoxShape box = UiShape.roundedRect(x, y, w, h, radius);
+                UiPaint radial = radialGradientPaint(props, fill, alpha);
+                if (radial.hasVisibleAlpha()) renderer.submit(UiBoxComponent.box(box, radial));
+                UiPaint radialStroke = visibleStrokePaint(props, stroke, strokeWidth, gradientAngle, gradientOffset, alpha, context);
+                if (radialStroke != null) renderer.submit(UiBoxComponent.boxStroke(box, radialStroke, UiStroke.of(strokeWidth)));
+                return true;
+            }
             case "rounded-stroke-angular", "rounded_stroke_angular" -> {
                 float radius = context.renderLength(props.number("radius", style.radius()));
                 float thickness = context.renderLength(props.number("thickness", Math.max(1.0f, style.strokeWidth())));
@@ -593,8 +889,11 @@ public final class UiShapeRenderer {
                     if (!reducedMotion && Float.isFinite(seconds) && seconds > 0.0f && Float.isFinite(phase)) {
                         offset += (float) (phase * 6.0 / seconds);
                     }
+                    UiEffectPalette palette = props.get("effectPalette") != null || props.get("effectColors") != null
+                            ? UiEffectPaletteParser.read(props, start)
+                            : UiEffectPalette.of(new int[]{start, end});
                     renderer.submit(UiBoxComponent.roundedRectStrokeAngularGradient(
-                            x, y, w, h, radius, 0.4f, thickness, start, end, offset));
+                            x, y, w, h, radius, 0.4f, thickness, start, end, offset, palette));
                 }
                 return true;
             }
@@ -602,8 +901,6 @@ public final class UiShapeRenderer {
                 float beamRadius = context.renderLength(props.number("radius", style.radius()));
                 int rows = Math.max(2, Math.min(16, Math.round(props.number("rows", 3.0f))));
                 int cols = Math.max(2, Math.min(16, Math.round(props.number("cols", 4.0f))));
-                int variant = UiGridBeamPalette.variant(props.string("colorVariant", "colorful"));
-                boolean light = UiGridBeamPalette.light(props.string("theme", "dark"));
                 float phase = props.number("phase", 0.0f);
                 float duration = Math.max(0.05f, props.number("duration", 3.0f));
                 float strength = Math.max(0.0f, Math.min(1.0f, props.number("strength", 1.0f)));
@@ -611,19 +908,44 @@ public final class UiShapeRenderer {
                 boolean active = props.bool("active", true);
                 boolean reducedMotion = props.bool("reducedMotion", false);
                 int color = resolveColor(props.get("fill"), 0xFFFFFFFF, alpha);
+                UiEffectPalette palette = UiEffectPaletteParser.read(props, color, 0.35f, 0.30f);
                 renderer.submit(UiSurfaceEffectComponent.gridBeam(x, y, w, h, beamRadius,
-                        rows, cols, variant, light, phase, duration, strength, breathe,
-                        active, reducedMotion, UiGridBeamPalette.colors(variant, light), color));
+                        rows, cols, phase, duration, strength, breathe, active, reducedMotion,
+                        color, palette));
+                return true;
+            }
+            case "category-surface" -> {
+                float reveal = UiReactiveVisual.signal(node, "hover");
+                if (reveal <= 0.001f) return true;
+                var palette = UiEffectPaletteParser.read(props, fill);
+                var viewport = combatant.client.render.engine.core.ViewportContext.current();
+                var mc = net.minecraft.client.Minecraft.getInstance();
+                float mx = (float) (x + w * .5), my = (float) (y + h * .5);
+                if (viewport != null && mc != null && mc.getWindow() != null && mc.mouseHandler != null) {
+                    mx = (float) combatant.client.input.MousePosition.xpos(mc) * viewport.width()
+                            / Math.max(1, mc.getWindow().getScreenWidth());
+                    my = (float) combatant.client.input.MousePosition.ypos(mc) * viewport.height()
+                            / Math.max(1, mc.getWindow().getScreenHeight());
+                }
+                float radius = context.renderLength(props.number("radius", 0));
+                String clipKey = props.string("effectClipKey", "");
+                UiNode clip = node.parent();
+                while (clip != null && !clipKey.equals(clip.key())) clip = clip.parent();
+                var mask = context.renderBounds(clip == null ? node.bounds() : clip.bounds());
+                int hash = props.string("effectSeedKey", node.key()).hashCode();
+                hash ^= hash >>> 16;
+                float seed = (hash & 0x00FFFFFF) / 16777215f;
+                renderer.submit(UiSurfaceEffectComponent.moduleCategorySurface(
+                        x, y, w, h, radius, mask.x(), mask.y(), mask.width(), mask.height(),
+                        context.renderLength(props.number("effectClipRadius", props.number("radius", 0))),
+                        Math.clamp((int) props.number("effectMode", 0), 0, 4), reveal,
+                        (System.nanoTime() % 120_000_000_000L) / 1_000_000_000f, mx, my, seed,
+                        UiRenderColors.applyAlpha(palette.color(0), alpha), UiRenderColors.applyAlpha(palette.color(1), alpha),
+                        UiRenderColors.applyAlpha(palette.color(2), alpha), 1f));
                 return true;
             }
             case "metal-fx", "metal_fx" -> {
                 float metalRadius = context.renderLength(props.number("radius", style.radius()));
-                int preset = switch (props.string("preset", "chromatic").trim().toLowerCase(Locale.ROOT)) {
-                    case "silver" -> 1;
-                    case "gold" -> 2;
-                    default -> 0;
-                };
-                boolean light = "light".equalsIgnoreCase(props.string("theme", "dark").trim());
                 int variant = "circle".equalsIgnoreCase(props.string("metalVariant", "button").trim()) ? 1 : 0;
                 float phase = props.number("phase", 0.0f);
                 float strength = props.number("strength", 0.9f);
@@ -634,43 +956,14 @@ public final class UiShapeRenderer {
                 boolean disableGlow = props.bool("disableGlow", false);
                 boolean reducedMotion = props.bool("reducedMotion", false);
                 int color = resolveColor(props.get("fill"), 0xFFFFFFFF, alpha);
+                UiEffectPalette palette = UiEffectPaletteParser.read(props, color, 1.0f, 0.24f, 0.30f, 1.2f);
                 renderer.submit(UiSurfaceEffectComponent.metalFx(x, y, w, h, metalRadius,
-                        preset, light, variant, phase, strength, ring, shaderScale, metalScale,
-                        paused, disableGlow, reducedMotion, color));
+                        variant, phase, strength, ring, shaderScale, metalScale,
+                        paused, disableGlow, reducedMotion, color, palette));
                 return true;
             }
             case "halo-glow", "halo_glow" -> {
-                float radius = context.renderLength(props.number("radius", style.radius()));
-                String variantName = props.string("variant", "button").trim().toLowerCase(Locale.ROOT);
-                int variant = switch (variantName) {
-                    case "card" -> 1;
-                    case "input" -> 2;
-                    case "shell" -> 3;
-                    case "switch" -> 4;
-                    case "segmented", "toggle-group" -> 5;
-                    case "progress" -> 6;
-                    case "progress-indeterminate" -> 7;
-                    case "badge" -> 8;
-                    case "badge-live" -> 9;
-                    case "spinner" -> 10;
-                    case "blob" -> 11;
-                    default -> 0;
-                };
-                String rimName = props.string("rim", "default").trim().toLowerCase(Locale.ROOT);
-                int rim = switch (rimName) {
-                    case "success" -> 1;
-                    case "destructive" -> 2;
-                    default -> 0;
-                };
-                int color = haloGlowColor(props, fill, alpha);
-                float phase = props.number("phase", 0.32f);
-                boolean translucent = props.bool("translucent", true);
-                boolean emphasized = props.bool("emphasized", false);
-                float emphasis = UiReactiveVisual.number(node, "emphasized", emphasized ? 1.0f : 0.0f);
-                float progress = props.number("progress", emphasis > 0.5f ? 1.0f : 0.0f);
-                boolean reducedMotion = props.bool("reducedMotion", false);
-                renderer.submit(UiSurfaceEffectComponent.haloGlow(x, y, w, h, radius,
-                        variant, phase, progress, translucent, emphasis, rim, reducedMotion, color));
+                drawHaloGlowShape(node, renderer, props, style, context, x, y, w, h, fill, alpha);
                 return true;
             }
             case "rounded-gradient-quad", "rounded_gradient_quad", "rounded-quad-gradient", "rounded_quad_gradient" -> {
@@ -714,17 +1007,12 @@ public final class UiShapeRenderer {
                 return true;
             }
             case "rect", "quad" -> {
-                if ((fill >>> 24) > 0) {
-                    renderer.submit(UiRectComponent.fill(x, y, w, h, fill));
-                }
-                if ((stroke >>> 24) > 0 && strokeWidth > 0.0f) {
-                    renderer.submit(UiBoxComponent.roundedRectStroke(x, y, w, h, 0.0f, 0.0f, strokeWidth, stroke));
-                }
+                drawRectShape(renderer, x, y, w, h, fill, stroke, strokeWidth);
                 return true;
             }
             case "gradient", "rect-gradient", "rect_gradient", "quad-gradient", "quad_gradient" -> {
-                int start = resolveColor(props.get("startColor"), fill, alpha);
-                int end = resolveColor(props.get("endColor"), fill, alpha);
+                int start = gradientStart;
+                int end = gradientEnd;
                 if (hasFillCornerColors(props)) {
                     renderer.submit(UiRectComponent.fill(x, y, w, h,
                             resolveColor(first(props, "topLeftColor", "cTopLeft"), start, alpha),
@@ -732,9 +1020,9 @@ public final class UiShapeRenderer {
                             resolveColor(first(props, "bottomRightColor", "cBottomRight"), end, alpha),
                             resolveColor(first(props, "bottomLeftColor", "cBottomLeft"), start, alpha)));
                 } else if (((start | end) >>> 24) > 0) {
+                    float quadAngle = props.get("angle") != null ? props.number("angle", 0.0f) : 0.0f;
                     renderer.submit(UiBoxComponent.quadGradientLinear(x, y, w, h, start, end,
-                            props.number("angle", 0.0f),
-                            context.renderLength(props.number("offset", 0.0f))));
+                            quadAngle, gradientOffset));
                 }
                 if ((stroke >>> 24) > 0 && strokeWidth > 0.0f) {
                     if (hasStrokeCornerColors(props)) {
@@ -744,64 +1032,26 @@ public final class UiShapeRenderer {
                                 resolveColor(props.get("strokeBottomRightColor"), stroke, alpha),
                                 resolveColor(props.get("strokeBottomLeftColor"), stroke, alpha)));
                     } else {
+                        float quadAngle = props.get("angle") != null ? props.number("angle", 0.0f) : 0.0f;
+                        float strokeAngle = props.get("strokeAngle") != null ? props.number("strokeAngle", quadAngle)
+                                : quadAngle;
                         renderer.submit(UiBoxComponent.quadStrokeGradientLinear(x, y, w, h, strokeWidth,
                                 resolveColor(props.get("strokeStartColor"), stroke, alpha),
                                 resolveColor(props.get("strokeEndColor"), stroke, alpha),
-                                props.number("strokeAngle", props.number("angle", 0.0f)),
-                                props.get("strokeOffset") != null ? context.renderLength(props.number("strokeOffset", 0.0f)) : context.renderLength(props.number("offset", 0.0f))));
+                                strokeAngle,
+                                props.get("strokeOffset") != null ? context.renderLength(props.number("strokeOffset", 0.0f)) : gradientOffset));
                     }
                 }
                 return true;
             }
             case "rounded", "rounded-rect", "rounded_rect" -> {
-                float radius = context.renderLength(props.number("radius", style.radius()));
-                if ((fill >>> 24) > 0 && !drawRoundedMaterial(renderer, props, x, y, w, h,
-                        radius, radius, radius, radius, UiPaint.solid(fill),
-                        props.bool("liquidGlass", style.liquidGlass()))) {
-                    renderer.submit(UiBoxComponent.roundedRect(x, y, w, h, radius, fill));
-                }
-                if ((stroke >>> 24) > 0 && strokeWidth > 0.0f) {
-                    renderer.submit(UiBoxComponent.roundedRectStroke(x, y, w, h, radius, strokeWidth, stroke));
-                }
+                drawRoundedShape(renderer, props, style, context, x, y, w, h, fill, stroke, strokeWidth, alpha);
                 return true;
             }
             case "rounded-gradient", "rounded_gradient", "rounded-rect-gradient", "rounded_rect_gradient" -> {
-                float radius = context.renderLength(props.number("radius", style.radius()));
-                int start = resolveColor(props.get("startColor"), fill, alpha);
-                int end = resolveColor(props.get("endColor"), fill, alpha);
-                UiPaint roundedFill = buildPaint(props, fill, hasLinearGradient(props),
-                        start, end, props.number("angle", 90.0f),
-                        context.renderLength(props.number("offset", 0.0f)), alpha);
-                if (drawRoundedMaterial(renderer, props, x, y, w, h,
-                        radius, radius, radius, radius, roundedFill,
-                        props.bool("liquidGlass", style.liquidGlass()))) {
-                    // Material already submitted, retain the existing stroke below.
-                } else if (hasFillCornerColors(props)) {
-                    renderer.submit(UiBoxComponent.roundedRectGradientQuad(x, y, w, h, radius,
-                            resolveColor(first(props, "topLeftColor", "cTopLeft"), start, alpha),
-                            resolveColor(first(props, "topRightColor", "cTopRight"), end, alpha),
-                            resolveColor(first(props, "bottomRightColor", "cBottomRight"), end, alpha),
-                            resolveColor(first(props, "bottomLeftColor", "cBottomLeft"), start, alpha)));
-                } else if (((start | end) >>> 24) > 0) {
-                    renderer.submit(UiBoxComponent.roundedRectGradient(x, y, w, h, radius, start, end,
-                            props.number("angle", 90.0f),
-                            context.renderLength(props.number("offset", 0.0f))));
-                }
-                if ((stroke >>> 24) > 0 && strokeWidth > 0.0f) {
-                    if (hasStrokeCornerColors(props)) {
-                        renderer.submit(UiBoxComponent.roundedRectStrokeGradientQuad(x, y, w, h, radius, strokeWidth,
-                                resolveColor(props.get("strokeTopLeftColor"), stroke, alpha),
-                                resolveColor(props.get("strokeTopRightColor"), stroke, alpha),
-                                resolveColor(props.get("strokeBottomRightColor"), stroke, alpha),
-                                resolveColor(props.get("strokeBottomLeftColor"), stroke, alpha)));
-                    } else {
-                        renderer.submit(UiBoxComponent.roundedRectStrokeGradient(x, y, w, h, radius, strokeWidth,
-                                resolveColor(props.get("strokeStartColor"), stroke, alpha),
-                                resolveColor(props.get("strokeEndColor"), stroke, alpha),
-                                props.number("strokeAngle", props.number("angle", 90.0f)),
-                                props.get("strokeOffset") != null ? context.renderLength(props.number("strokeOffset", 0.0f)) : context.renderLength(props.number("offset", 0.0f))));
-                    }
-                }
+                drawRoundedGradientShape(renderer, props, style, context, x, y, w, h,
+                        fill, stroke, strokeWidth, alpha,
+                        linearGradient, gradientStart, gradientEnd, gradientAngle, gradientOffset);
                 return true;
             }
             case "rounded-progress-gradient", "rounded_progress_gradient", "progress-rounded-gradient",
@@ -857,7 +1107,7 @@ public final class UiShapeRenderer {
                         gradientStart, gradientEnd, gradientAngle, gradientOffset, alpha);
                 if (drawRoundedMaterial(renderer, props, x, y, w, h,
                         radiusTL, radiusTR, radiusBR, radiusBL, cornerPaint,
-                        props.bool("liquidGlass", style.liquidGlass()))) {
+                        liquidGlass(props, style))) {
                     // Corner-aware stroke and blur continue through their original paths.
                 } else if (hasFillCornerColors(props)) {
                     renderer.submit(UiBoxComponent.roundedRectCornersQuad(x, y, w, h, radiusTL, radiusTR, radiusBR, radiusBL,
@@ -883,20 +1133,7 @@ public final class UiShapeRenderer {
                 return true;
             }
             case "circle" -> {
-                double radius = context.renderLength(props.number("radius",
-                        vector != null ? 2.0f : Math.min(logicalBounds.width(), logicalBounds.height()) * 0.5f));
-                double cx = vector != null
-                        ? context.renderVectorX(props.number("cx", (float) (vector.minX() + vector.width() * 0.5)))
-                        : x + context.renderLength(props.number("cx", logicalBounds.width() * 0.5f));
-                double cy = vector != null
-                        ? context.renderVectorY(props.number("cy", (float) (vector.minY() + vector.height() * 0.5)))
-                        : y + context.renderLength(props.number("cy", logicalBounds.height() * 0.5f));
-                if ((fill >>> 24) > 0) {
-                    renderer.submit(UiRadialComponent.circle(cx, cy, radius, fill));
-                }
-                if ((stroke >>> 24) > 0 && strokeWidth > 0.0f) {
-                    renderer.submit(UiRadialComponent.circleStroke(cx, cy, radius, strokeWidth, stroke));
-                }
+                drawCircleShape(renderer, props, context, vector, logicalBounds, x, y, fill, stroke, strokeWidth);
                 return true;
             }
             case "circle-stroke", "circle_stroke", "ring" -> {
@@ -1172,6 +1409,92 @@ public final class UiShapeRenderer {
         return value == null ? fallback : UiRenderColors.resolve(value, fallback, alpha);
     }
 
+    /** Native rounded radial paint. Stops are authored as ordered color/position arrays. */
+    static UiPaint radialGradientPaint(UiProps props, int fill, float alpha) {
+        float centerX = finite(props.number("centerX", 0.5f), 0.5f);
+        float centerY = finite(props.number("centerY", 0.5f), 0.5f);
+        float radiusX = Math.max(0.0001f, finite(props.number("radiusX", 0.5f), 0.5f));
+        float radiusY = Math.max(0.0001f, finite(props.number("radiusY", 0.5f), 0.5f));
+        var colorValues = entries(props, "gradientColors", "radialColors");
+        if (colorValues.isEmpty()) {
+            int start = resolveColor(props.get("startColor"), fill, alpha);
+            int end = resolveColor(props.get("endColor"), start, alpha);
+            if (props.get("startColor") == null && props.get("endColor") == null) return UiPaint.solid(fill);
+            return UiPaint.gradient(new UiGradient(
+                    new UiGradient.Radial(centerX, centerY, radiusX, radiusY),
+                    UiGradientStops.of(new float[]{0f, 1f}, new int[]{start, end},
+                            UiGradientStops.Spread.PAD, UiGradientStops.Interpolation.PREMULTIPLIED_SRGB)));
+        }
+        int count = Math.min(colorValues.size(), 256);
+        var positionValues = entries(props, "gradientPositions", "radialPositions");
+        int[] colors = new int[count];
+        float[] positions = new float[count];
+        boolean explicitPositions = positionValues.size() == count;
+        for (int i = 0; i < count; i++) {
+            colors[i] = resolveColor(colorValues.get(i), fill, alpha);
+            float fallback = count == 1 ? 0f : (float) i / (count - 1);
+            positions[i] = explicitPositions
+                    ? Math.max(-10000f, Math.min(10000f, numberOr(positionValues.get(i), fallback)))
+                    : fallback;
+        }
+        return UiPaint.gradient(new UiGradient(
+                new UiGradient.Radial(centerX, centerY, radiusX, radiusY),
+                UiGradientStops.of(positions, colors,
+                        UiGradientStops.Spread.PAD, UiGradientStops.Interpolation.PREMULTIPLIED_SRGB)));
+    }
+
+    private static float finite(float value, float fallback) {
+        return Float.isFinite(value) ? value : fallback;
+    }
+
+    private static float numberOr(Object value, float fallback) {
+        if (value instanceof Number number) {
+            float parsed = number.floatValue();
+            return Float.isFinite(parsed) ? parsed : fallback;
+        }
+        if (value instanceof CharSequence text) {
+            try {
+                float parsed = Float.parseFloat(text.toString().trim());
+                return Float.isFinite(parsed) ? parsed : fallback;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return fallback;
+    }
+
+    private static java.util.List<Object> entries(UiProps props, String primary, String secondary) {
+        java.util.List<Object> values = entries(props == null ? null : props.get(primary));
+        return values.isEmpty() ? entries(props == null ? null : props.get(secondary)) : values;
+    }
+
+    private static java.util.List<Object> entries(Object raw) {
+        if (raw == null) return java.util.List.of();
+        if (raw instanceof CharSequence text) {
+            String value = text.toString().trim();
+            if (value.isEmpty()) return java.util.List.of();
+            if (value.contains(",") || value.contains(" ") || value.contains(";")) {
+                java.util.ArrayList<Object> out = new java.util.ArrayList<>();
+                for (String part : value.split("[,;\\s]+")) {
+                    if (!part.isBlank()) out.add(part);
+                }
+                return out;
+            }
+            return java.util.List.of(value);
+        }
+        if (raw instanceof Iterable<?> iterable) {
+            java.util.ArrayList<Object> out = new java.util.ArrayList<>();
+            for (Object item : iterable) out.add(item);
+            return out;
+        }
+        if (raw.getClass().isArray()) {
+            int length = java.lang.reflect.Array.getLength(raw);
+            java.util.ArrayList<Object> out = new java.util.ArrayList<>(length);
+            for (int i = 0; i < length; i++) out.add(java.lang.reflect.Array.get(raw, i));
+            return out;
+        }
+        return java.util.List.of(raw);
+    }
+
     /** Native rounded conic paint with optional host-phase rotation and pulse. */
     static UiPaint conicGradientPaint(UiProps props, int fill, float alpha, UiRect bounds, float scale) {
         int start = resolveColor(props.get("startColor"), fill, alpha);
@@ -1220,7 +1543,7 @@ public final class UiShapeRenderer {
                                      float alpha,
                                      UiRenderContext context) {
         // The glass draw uses the same prepared blur as its optical scene.
-        if (!props.bool("blur", false) || props.bool("liquidGlass", style.liquidGlass())) return;
+        if (!props.bool("blur", false) || liquidGlass(props, style)) return;
         float quality = props.number("blurQuality", style.blurQuality());
         float brightness = props.number("blurBrightness", style.blurBrightness());
         float blurAlpha = props.number("blurAlpha", style.blurAlpha()) * alpha;
@@ -1253,7 +1576,7 @@ public final class UiShapeRenderer {
                                         double h,
                                         float alpha,
                                         UiRenderContext context) {
-        if (!props.bool("liquidGlass", style.liquidGlass())) return;
+        if (!liquidGlass(props, style)) return;
 
         int glassTint = resolveColor(props.get("glassTint"), 0xFFFFFFFF, alpha);
         float glassAlpha = props.number("glassAlpha", 1.0f) * alpha;
@@ -1301,7 +1624,7 @@ public final class UiShapeRenderer {
         // The glass draw uses the same prepared blur as its optical scene. Soft-shadow shapes use "blur" as their
         // shadow radius (a number), so only a boolean "blur" asks for the backdrop blur.
         if (!(props.get("blur") instanceof Boolean backdrop) || !backdrop
-                || props.bool("liquidGlass", style.liquidGlass())) return;
+                || liquidGlass(props, style)) return;
         float quality = props.number("blurQuality", style.blurQuality());
         float brightness = props.number("blurBrightness", style.blurBrightness());
         float blurAlpha = props.number("blurAlpha", style.blurAlpha()) * alpha;

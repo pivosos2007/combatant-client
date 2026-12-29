@@ -8,6 +8,7 @@ package combatant.client.render.engine.renderer.ui.runtime.render;
 
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiPropBits;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiLayerClip;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
@@ -41,6 +42,8 @@ public final class UiLayerTransform {
      * @param scale positive uniform scale
      */
     public record NodeTransform(float originX, float originY, float translateX, float translateY, float scale) {
+        public static final NodeTransform IDENTITY = new NodeTransform(0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+
         public NodeTransform {
             if (!Float.isFinite(originX) || !Float.isFinite(originY)
                     || !Float.isFinite(translateX) || !Float.isFinite(translateY)
@@ -87,27 +90,38 @@ public final class UiLayerTransform {
     public static NodeTransform resolve(UiNode node, UiBounds bounds, long nowNanos) {
         UiStyle style = node.style();
         UiProps props = node.props();
-        float tx = style.translateX() + props.number("paintTranslateX", 0.0f);
-        float ty = style.translateY() + props.number("paintTranslateY", 0.0f);
-        float scale = style.scale() * props.number("paintScale", 1.0f);
-        Object txTo = props.get("translateXTo");
-        if (txTo != null) tx += props.number("translateXTo", 0.0f) * signal(node, "translateXSignal", nowNanos);
-        Object tyTo = props.get("translateYTo");
-        if (tyTo != null) ty += props.number("translateYTo", 0.0f) * signal(node, "translateYSignal", nowNanos);
-        Object scaleTo = props.get("scaleTo");
-        if (scaleTo != null) {
+        long features = props.features();
+        float tx = style.translateX();
+        float ty = style.translateY();
+        float scale = style.scale();
+        if ((features & UiPropBits.PAINT_TRANSLATE) != 0) {
+            if (props.get("paintTranslateX") != null) tx += props.number("paintTranslateX", 0.0f);
+            if (props.get("paintTranslateY") != null) ty += props.number("paintTranslateY", 0.0f);
+        }
+        if ((features & UiPropBits.PAINT_SCALE) != 0 && props.get("paintScale") != null) {
+            scale *= props.number("paintScale", 1.0f);
+        }
+        if ((features & UiPropBits.TRANSLATE_TO) != 0) {
+            if (props.get("translateXTo") != null) {
+                tx += props.number("translateXTo", 0.0f) * signal(node, "translateXSignal", nowNanos);
+            }
+            if (props.get("translateYTo") != null) {
+                ty += props.number("translateYTo", 0.0f) * signal(node, "translateYSignal", nowNanos);
+            }
+        }
+        if ((features & UiPropBits.SCALE_TO) != 0 && props.get("scaleTo") != null) {
             float target = props.number("scaleTo", scale);
             if (Float.isFinite(target) && target > 0.0f) {
                 scale += (target - scale) * signal(node, "scaleSignal", nowNanos);
             }
         }
+        if (tx == 0.0f && ty == 0.0f && scale == 1.0f) return NodeTransform.IDENTITY;
         if (!Float.isFinite(tx)) tx = 0.0f;
         if (!Float.isFinite(ty)) ty = 0.0f;
         if (!Float.isFinite(scale) || !(scale > 0.0f)) scale = 1.0f;
         float originX = bounds.x() + style.transformOriginX().resolve(bounds.width());
         float originY = bounds.y() + style.transformOriginY().resolve(bounds.height());
-        NodeTransform local = new NodeTransform(finite(originX), finite(originY), tx, ty, scale);
-        return local;
+        return new NodeTransform(finite(originX), finite(originY), tx, ty, scale);
     }
 
     /**
@@ -119,7 +133,23 @@ public final class UiLayerTransform {
      * @param nowNanos monotonic time for reactive signals
      * @return the same context when the local transform is identity, otherwise a transformed copy
      */
+    public static UiRenderContext apply(UiNode node, UiBounds bounds, UiRenderContext context) {
+        UiStyle style = node.style();
+        if (style.translateX() == 0.0f && style.translateY() == 0.0f && style.scale() == 1.0f
+                && (node.props().features() & (UiPropBits.PAINT_TRANSLATE | UiPropBits.PAINT_SCALE
+                | UiPropBits.TRANSLATE_TO | UiPropBits.SCALE_TO)) == 0L) {
+            return context;
+        }
+        return apply(node, bounds, context, System.nanoTime());
+    }
+
     public static UiRenderContext apply(UiNode node, UiBounds bounds, UiRenderContext context, long nowNanos) {
+        UiStyle style = node.style();
+        if (style.translateX() == 0.0f && style.translateY() == 0.0f && style.scale() == 1.0f
+                && (node.props().features() & (UiPropBits.PAINT_TRANSLATE | UiPropBits.PAINT_SCALE
+                | UiPropBits.TRANSLATE_TO | UiPropBits.SCALE_TO)) == 0L) {
+            return context;
+        }
         NodeTransform local = resolve(node, bounds, nowNanos);
         if (local.identity()) return context;
         UiRenderTransform parent = context.transform();

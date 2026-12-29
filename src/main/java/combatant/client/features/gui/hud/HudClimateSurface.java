@@ -218,7 +218,7 @@ public final class HudClimateSurface {
         CombatantRhi backend = CombatantRenderSystem.rhi();
         if (backend != capabilityBackend) {
             var capabilities = backend.capabilities();
-            capabilitySupported = capabilities.nativeComputeSubmission()
+            capabilitySupported = capabilities.computeSubmission()
                     && capabilities.imageLoadStore();
             capabilityBackend = backend;
         }

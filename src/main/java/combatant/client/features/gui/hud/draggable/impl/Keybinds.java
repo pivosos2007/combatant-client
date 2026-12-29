@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.gui.hud.draggable.impl;
+
+import combatant.client.features.module.ModuleText;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.text.Fonts;
@@ -479,7 +481,7 @@ public final class Keybinds extends DraggableHudElement {
         List<Row> rows = new ArrayList<>();
         for (Module module : ModuleManager.getModules()) {
             if (module == null || !module.isEnabled()) continue;
-            String name = module.getDisplayName();
+            String name = ModuleText.displayName(module);
             if (name == null || name.isBlank()) name = module.name();
             String moduleIcon = iconFor(module.getCategory());
 

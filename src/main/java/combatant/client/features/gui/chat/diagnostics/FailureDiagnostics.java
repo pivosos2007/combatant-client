@@ -5,6 +5,8 @@
  */
 package combatant.client.features.gui.chat.diagnostics;
 
+import combatant.client.features.module.ModuleText;
+
 import combatant.client.features.gui.diagnostics.FailureText;
 import combatant.client.features.command.CommandOutput;
 import combatant.client.features.gui.chat.actions.ChatMessageActions;
@@ -97,7 +99,7 @@ public final class FailureDiagnostics {
                     failure.owner(), failure.component());
         } else if (failure.scope() == Scope.MODULE) {
             Module module = ModuleManager.get(failure.component());
-            description = module == null ? failure.component() : module.getDisplayName();
+            description = module == null ? failure.component() : ModuleText.displayName(module);
         } else {
             description = failure.component();
         }

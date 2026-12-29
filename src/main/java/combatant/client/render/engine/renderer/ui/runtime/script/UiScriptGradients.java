@@ -159,9 +159,9 @@ public final class UiScriptGradients {
                 props.put(slot, decode(slots.get(slot)).bind());
             }
         }
-        var nativeProps = new UiProps(props);
-        if (shape) UiShapePaintAdmission.require(nativeProps);
-        return new UiNodeSpec(root.key(), root.type(), nativeProps, root.style(), root.styleClass(),
+        var snapshotProps = new UiProps(props);
+        if (shape) UiShapePaintAdmission.require(snapshotProps);
+        return new UiNodeSpec(root.key(), root.type(), snapshotProps, root.style(), root.styleClass(),
                 root.inlineStyle(), root.events(), root.metadata(), root.children());
     }
 

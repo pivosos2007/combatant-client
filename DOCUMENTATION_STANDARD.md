@@ -127,6 +127,9 @@ Delete or rewrite inaccurate, obsolete or meaningless prose. In particular:
 - No line-by-line code narration, rendering walkthroughs, subjective visuals, hypothetical future architecture, invented intent or made-up guarantees.
 - No agent names, task IDs, patch numbers, stage labels, temporary assignment commentary, completion claims or artificial changelogs in production comments. Genuine issue identifiers and relevant upstream version constraints are allowed.
 - No `// FIX` without the actual defect; no vague TODOs; no mechanically generated comments of identical shape on every member.
+- Do not use `native` as a synonym for built-in, internal, hand-written, Java-side, retained, fast or preferred. That usage is misleading because it conflates ordinary Java/runtime code with actual platform or FFI work. Use the concrete term (`retained`, `renderer`, `draw transport`, `built-in`, `compiled`, `direct`) and rename identifiers consistently.
+
+Reserve `native` for literal platform/FFI/foreign-memory concepts: JNI/JNA/Javet native libraries, OS-native dialogs, foreign memory segments, `ByteOrder.nativeOrder()`, or an upstream API whose name is fixed (for example Minecraft's `NativeImage`). Do not introduce it into project-owned class, method, field, enum, test or file names unless that literal meaning applies.
 
 Do not remove verified legal attribution, protocol constraints, compatibility rationale or significant correctness notes as stylistic cleanup.
 

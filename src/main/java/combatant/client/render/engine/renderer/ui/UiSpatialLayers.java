@@ -15,7 +15,6 @@ import combatant.client.render.engine.postprocess.PostProcessManager;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.RhiColorReplay;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
-import combatant.client.render.engine.ui.effect.UiCoverageFilter.PixelSupport;
 import combatant.client.render.engine.ui.effect.UiSpatialEffect;
 import org.jetbrains.annotations.Nullable;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
@@ -32,6 +31,7 @@ final class UiSpatialLayers {
     private static final int INNER_SHADOW = 0, OUTER_SHADOW = 1, MERGE = 2, FIRST_OUTER = 3;
     private static final ShaderUniformBindings.Block EMISSION_BLOCK = ShaderUniformBindings.block("UIEmission");
     private static final ShaderUniformBindings.Writer EMISSION = EMISSION_BLOCK.writer();
+    private static final ThreadLocal<MaskReader> MASK_READERS = ThreadLocal.withInitial(MaskReader::new);
 
     /** Color is premultiplied RGBA8; emission is independent linear RGB16F with alpha zero. */
     record Result(GpuTextureView color, @Nullable GpuTextureView emission) {}
@@ -56,10 +56,29 @@ final class UiSpatialLayers {
         return outer == 0 ? Math.min(inner, 2) : inner == 0 ? 2 : 3;
     }
 
+    static int scratchCount(UiSpatialLayerPlan layers) {
+        int inner = 0, outer = 0;
+        for (int index = 0; index < layers.size(); index++) {
+            UiSpatialEffect effect = layers.effect(index);
+            if (effect.kind() != UiSpatialEffect.Kind.SHADOW) continue;
+            if (effect.placement() == UiSpatialEffect.Placement.INNER) inner++;
+            else outer++;
+        }
+        return outer == 0 ? Math.min(inner, 2) : inner == 0 ? 2 : 3;
+    }
+
     static int emissionScratchCount(List<UiSpatialEffect.Resolved> layers) {
         int count = 0;
         for (var layer : layers) {
             if (layer.effect().kind() == UiSpatialEffect.Kind.GLOW && ++count == 2) return 2;
+        }
+        return count;
+    }
+
+    static int emissionScratchCount(UiSpatialLayerPlan layers) {
+        int count = 0;
+        for (int index = 0; index < layers.size(); index++) {
+            if (layers.effect(index).kind() == UiSpatialEffect.Kind.GLOW && ++count == 2) return 2;
         }
         return count;
     }
@@ -80,85 +99,118 @@ final class UiSpatialLayers {
     static Result render(GpuTextureView source, GpuTextureView maskA, GpuTextureView maskB,
                          List<GpuTextureView> scratch, List<GpuTextureView> energy,
                          List<UiSpatialEffect.Resolved> layers) {
+        UiSpatialLayerPlan plan = new UiSpatialLayerPlan();
+        plan.loadResolved(layers);
+        return render(source, maskA, maskB, scratch, energy, plan);
+    }
+
+    static Result render(GpuTextureView source, GpuTextureView maskA, GpuTextureView maskB,
+                         List<GpuTextureView> scratch, List<GpuTextureView> energy,
+                         UiSpatialLayerPlan layers) {
         if (scratch.size() != scratchCount(layers) || energy.size() != emissionScratchCount(layers))
             throw new IllegalArgumentException("Wrong spatial scratch count");
         if (layers.isEmpty()) return new Result(source, null);
         // Preflight every physical alias before the first pass, including the shared mask slots.
         boolean hasMasks = false;
         for (int index = 0; index < layers.size(); index++) {
-            if (!layers.get(index).support().identity()) {
+            if (!layers.supportIdentity(index)) {
                 hasMasks = true;
                 break;
             }
         }
-        GpuTextureView[] views = new GpuTextureView[1 + (hasMasks ? 2 : 0) + scratch.size() + energy.size()];
-        int viewCount = 0;
-        views[viewCount++] = source;
         if (hasMasks) {
-            views[viewCount++] = maskA;
-            views[viewCount++] = maskB;
+            requireIndependentView(maskA, source);
+            requireIndependentView(maskB, source);
+            requireIndependentView(maskB, maskA);
         }
-        for (int index = 0; index < scratch.size(); index++) views[viewCount++] = scratch.get(index);
-        for (int index = 0; index < viewCount; index++) {
+        for (int index = 0; index < scratch.size(); index++) {
+            GpuTextureView current = scratch.get(index);
+            requireIndependentView(current, source);
+            if (hasMasks) {
+                requireIndependentView(current, maskA);
+                requireIndependentView(current, maskB);
+            }
             for (int previous = 0; previous < index; previous++) {
-                if (!RhiColorReplay.compatible(views[index], views[previous])
-                        || !RhiColorReplay.canSample(views[index], views[previous]))
-                    throw new IllegalArgumentException("Spatial scratch aliases or differs from source storage");
+                requireIndependentView(current, scratch.get(previous));
             }
         }
         for (int index = 0; index < energy.size(); index++) {
-            var target = energy.get(index);
+            GpuTextureView target = energy.get(index);
             requireEmissionLayout(source, target);
-            for (int view = 0; view < viewCount; view++) {
-                if (!RhiColorReplay.canSample(target, views[view]))
-                    throw new IllegalArgumentException("Emission scratch aliases live spatial storage");
+            requireEmissionSample(target, source);
+            if (hasMasks) {
+                requireEmissionSample(target, maskA);
+                requireEmissionSample(target, maskB);
             }
-            views[viewCount++] = target;
+            for (var view : scratch) requireEmissionSample(target, view);
+            for (int previous = 0; previous < index; previous++) {
+                requireEmissionSample(target, energy.get(previous));
+            }
         }
         GpuSampler sampler = PostProcessManager.getSampler();
         if (sampler == null) throw new IllegalStateException("No UI spatial sampler");
-        var masks = new MaskReader(source, maskA, maskB, sampler);
-        GpuTextureView inner = source;
-        for (var layer : layers) {
-            if (layer.effect().kind() != UiSpatialEffect.Kind.SHADOW
-                    || layer.effect().placement() != UiSpatialEffect.Placement.INNER) continue;
-            var mask = masks.read(layer.support());
-            var output = free(scratch, inner, null);
-            pass(inner, mask, output, sampler, INNER_SHADOW, layer);
-            inner = output;
+        var masks = acquireMaskReader(source, maskA, maskB, sampler);
+        try {
+            GpuTextureView inner = source;
+            for (int index = 0; index < layers.size(); index++) {
+                UiSpatialEffect effect = layers.effect(index);
+                if (effect.kind() != UiSpatialEffect.Kind.SHADOW
+                        || effect.placement() != UiSpatialEffect.Placement.INNER) continue;
+                var mask = masks.read(layers, index);
+                var output = free(scratch, inner, null);
+                pass(inner, mask, output, sampler, INNER_SHADOW, effect, layers.offsetX(index), layers.offsetY(index));
+                inner = output;
+            }
+            GpuTextureView outer = null;
+            for (int index = 0; index < layers.size(); index++) {
+                UiSpatialEffect effect = layers.effect(index);
+                if (effect.kind() != UiSpatialEffect.Kind.SHADOW
+                        || effect.placement() != UiSpatialEffect.Placement.OUTER) continue;
+                var mask = masks.read(layers, index);
+                var output = free(scratch, inner, outer);
+                pass(outer == null ? source : outer, mask, output, sampler,
+                        outer == null ? FIRST_OUTER : OUTER_SHADOW,
+                        effect, layers.offsetX(index), layers.offsetY(index));
+                outer = output;
+            }
+            GpuTextureView color = inner;
+            if (outer != null) {
+                color = free(scratch, inner, outer);
+                pass(outer, inner, color, sampler, MERGE, null, 0f, 0f);
+            }
+            // Glow is not a color layer. Accumulate from the unmodified source coverage only.
+            GpuTextureView emission = null;
+            for (int index = 0; index < layers.size(); index++) {
+                UiSpatialEffect effect = layers.effect(index);
+                if (effect.kind() != UiSpatialEffect.Kind.GLOW) continue;
+                var output = free(energy, emission, null);
+                emit(source, masks.read(layers, index), emission, output, sampler,
+                        effect, layers.offsetX(index), layers.offsetY(index));
+                emission = output;
+            }
+            return new Result(color, emission);
+        } finally {
+            releaseMaskReader(masks);
         }
-        GpuTextureView outer = null;
-        for (var layer : layers) {
-            if (layer.effect().kind() != UiSpatialEffect.Kind.SHADOW
-                    || layer.effect().placement() != UiSpatialEffect.Placement.OUTER) continue;
-            var mask = masks.read(layer.support());
-            var output = free(scratch, inner, outer);
-            pass(outer == null ? source : outer, mask, output, sampler,
-                    outer == null ? FIRST_OUTER : OUTER_SHADOW, layer);
-            outer = output;
-        }
-        GpuTextureView color = inner;
-        if (outer != null) {
-            color = free(scratch, inner, outer);
-            pass(outer, inner, color, sampler, MERGE, null);
-        }
-        // Glow is not a color layer. Accumulate from the unmodified source coverage only.
-        GpuTextureView emission = null;
-        for (var layer : layers) {
-            if (layer.effect().kind() != UiSpatialEffect.Kind.GLOW) continue;
-            var output = free(energy, emission, null);
-            emit(source, masks.read(layer.support()), emission, output, sampler, layer);
-            emission = output;
-        }
-        return new Result(color, emission);
+    }
+
+    private static void requireIndependentView(GpuTextureView current, GpuTextureView previous) {
+        if (!RhiColorReplay.compatible(current, previous) || !RhiColorReplay.canSample(current, previous))
+            throw new IllegalArgumentException("Spatial scratch aliases or differs from source storage");
+    }
+
+    private static void requireEmissionSample(GpuTextureView emission, GpuTextureView sample) {
+        if (!RhiColorReplay.canSample(emission, sample))
+            throw new IllegalArgumentException("Emission scratch aliases live spatial storage");
     }
 
     private static void emit(GpuTextureView source, GpuTextureView mask, @Nullable GpuTextureView previous,
-                             GpuTextureView output, GpuSampler sampler, UiSpatialEffect.Resolved layer) {
-        int argb = layer.effect().argb();
+                             GpuTextureView output, GpuSampler sampler, UiSpatialEffect effect,
+                             float offsetX, float offsetY) {
+        int argb = effect.argb();
         var state = EMISSION.vec4("uEmissionParams",
-                        layer.effect().placement() == UiSpatialEffect.Placement.INNER ? 1f : 0f,
-                        layer.offsetX(), layer.offsetY(), layer.effect().intensity())
+                        effect.placement() == UiSpatialEffect.Placement.INNER ? 1f : 0f,
+                        offsetX, offsetY, effect.intensity())
                 .vec4("uEmissionTint", ((argb >>> 16) & 255) / 255f, ((argb >>> 8) & 255) / 255f,
                         (argb & 255) / 255f, ((argb >>> 24) & 255) / 255f)
                 .vec4("uEmissionState", previous == null ? 0f : 1f, 0f, 0f, 0f).upload(64);
@@ -171,27 +223,66 @@ final class UiSpatialLayers {
         CombatantRenderSystem.rhi().drawFullscreen(command);
     }
 
+    static MaskReader acquireMaskReader(GpuTextureView source, GpuTextureView first,
+                                        GpuTextureView second, GpuSampler sampler) {
+        MaskReader reader = MASK_READERS.get();
+        reader.source = source;
+        reader.first = first;
+        reader.second = second;
+        reader.sampler = sampler;
+        reader.reset();
+        return reader;
+    }
+
+    static void releaseMaskReader(MaskReader reader) {
+        if (reader == null) return;
+        reader.source = null;
+        reader.first = null;
+        reader.second = null;
+        reader.sampler = null;
+        reader.reset();
+    }
+
     /** Reuses the last filtered coverage for adjacent paints with identical physical support.
      * Layer writes never touch mask scratch, and no user code runs during the sequence.
      */
-    private static final class MaskReader {
-        private final GpuTextureView source, first, second;
-        private final GpuSampler sampler;
-        private PixelSupport previous;
-        private GpuTextureView result;
+    static final class MaskReader {
+        GpuTextureView source, first, second, result;
+        GpuSampler sampler;
+        float previousRadiusX, previousRadiusY, previousSpreadX, previousSpreadY;
+        boolean hasPrevious;
 
-        private MaskReader(GpuTextureView source, GpuTextureView first, GpuTextureView second, GpuSampler sampler) {
-            this.source = source;
-            this.first = first;
-            this.second = second;
-            this.sampler = sampler;
+        private MaskReader() {}
+
+        void reset() {
+            result = null;
+            hasPrevious = false;
+            previousRadiusX = 0f;
+            previousRadiusY = 0f;
+            previousSpreadX = 0f;
+            previousSpreadY = 0f;
         }
 
-        private GpuTextureView read(PixelSupport support) {
-            if (support.identity()) return source;
-            if (!support.equals(previous)) {
-                result = UiCoverageMask.filter(source, first, second, support, sampler);
-                previous = support;
+        boolean retainsReferences() {
+            return source != null || first != null || second != null || sampler != null || result != null;
+        }
+
+        GpuTextureView read(UiSpatialLayerPlan layers, int index) {
+            if (layers.supportIdentity(index)) return source;
+            float radiusX = layers.radiusX(index), radiusY = layers.radiusY(index);
+            float spreadX = layers.spreadX(index), spreadY = layers.spreadY(index);
+            if (!hasPrevious
+                    || Float.compare(radiusX, previousRadiusX) != 0
+                    || Float.compare(radiusY, previousRadiusY) != 0
+                    || Float.compare(spreadX, previousSpreadX) != 0
+                    || Float.compare(spreadY, previousSpreadY) != 0) {
+                result = UiCoverageMask.filter(source, first, second,
+                        radiusX, radiusY, spreadX, spreadY, sampler);
+                previousRadiusX = radiusX;
+                previousRadiusY = radiusY;
+                previousSpreadX = spreadX;
+                previousSpreadY = spreadY;
+                hasPrevious = true;
             }
             return result;
         }
@@ -203,10 +294,11 @@ final class UiSpatialLayers {
     }
 
     private static void pass(GpuTextureView current, GpuTextureView mask, GpuTextureView output,
-                             GpuSampler sampler, int mode, UiSpatialEffect.Resolved layer) {
-        int argb = layer == null ? 0 : layer.effect().argb();
-        var uniform = WRITER.vec4("uSpatialParams", mode, layer == null ? 0f : layer.offsetX(),
-                        layer == null ? 0f : layer.offsetY(), layer == null ? 0f : layer.effect().intensity())
+                             GpuSampler sampler, int mode, @Nullable UiSpatialEffect effect,
+                             float offsetX, float offsetY) {
+        int argb = effect == null ? 0 : effect.argb();
+        var uniform = WRITER.vec4("uSpatialParams", mode, effect == null ? 0f : offsetX,
+                        effect == null ? 0f : offsetY, effect == null ? 0f : effect.intensity())
                 .vec4("uSpatialTint", ((argb >>> 16) & 255) / 255f, ((argb >>> 8) & 255) / 255f,
                         (argb & 255) / 255f, ((argb >>> 24) & 255) / 255f).upload(64);
         var command = FullscreenDrawCommand.builder("UI spatial layer")

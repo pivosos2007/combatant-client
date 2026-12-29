@@ -53,9 +53,8 @@ source, DOM or React runtime code.
   `toggleButton`, `checkbox`, `radio`, `singleChoice`, `multipleChoice`,
   `numberStepper`, `disclosure`, `tabs`, `panel`, `section`, `card`,
   `settingRow`, `detailRow`).
-- Existing production consumers keep their raw-key `.render(props)` contracts
-  (including `config_assignments.js`, `config_directory_setting.js`,
-  `schematic/workspace.js`). Semantic entry points are additive:
+- Existing production consumers keep their raw-key `.render(props)` contracts.
+  Semantic entry points are additive:
   `SpectrumSemanticButton` (`button.js`) and `SpectrumSliderControl`
   (`slider.js`); the raw `.render` wrappers remain for the Java host's key
   routing.

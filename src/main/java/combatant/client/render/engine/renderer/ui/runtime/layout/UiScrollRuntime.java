@@ -20,15 +20,11 @@ public final class UiScrollRuntime {
     }
 
     public static boolean scrollsX(UiNode node) {
-        UiOverflow overflow = node.style().overflow();
-        return overflow == UiOverflow.SCROLL_X || overflow == UiOverflow.SCROLL
-                || (node.type() == UiNodeType.SCROLL && overflow != UiOverflow.SCROLL_Y);
+        return (node.scrollAxes() & 1) != 0;
     }
 
     public static boolean scrollsY(UiNode node) {
-        UiOverflow overflow = node.style().overflow();
-        return overflow == UiOverflow.SCROLL_Y || overflow == UiOverflow.SCROLL
-                || (node.type() == UiNodeType.SCROLL && overflow != UiOverflow.SCROLL_X);
+        return (node.scrollAxes() & 2) != 0;
     }
 
     public static float viewportWidth(UiNode node) {
@@ -88,14 +84,23 @@ public final class UiScrollRuntime {
     public static boolean tick(UiNode root, long nowNanos) {
         if (root == null) return false;
         boolean changed = tickOne(root, nowNanos);
-        for (UiNode child : root.children()) changed |= tick(child, nowNanos);
+        if (!root.scrollChildRelevant()) return changed;
+        var children = root.children();
+        for (int i = 0, size = children.size(); i < size; i++) {
+            UiNode child = children.get(i);
+            if (child.scrollRelevant()) changed |= tick(child, nowNanos);
+        }
         return changed;
     }
 
     private static boolean tickOne(UiNode node, long nowNanos) {
+        int axes = node.scrollAxes();
         UiState state = node.state();
+        if (axes == 0 && !state.hasAnyScrollState()) return false;
+        boolean scrollX = (axes & 1) != 0;
+        boolean scrollY = (axes & 2) != 0;
         boolean direct = state.consumeDirectScrollTarget();
-        if (!scrollsX(node) && !scrollsY(node)) {
+        if (!scrollX && !scrollY) {
             state.interruptDirectScroll();
             boolean changed = state.scrollX() != 0.0f || state.scrollY() != 0.0f;
             if (changed || state.targetScrollX() != 0.0f || state.targetScrollY() != 0.0f) {
@@ -104,7 +109,16 @@ public final class UiScrollRuntime {
             if (state.hasScrollTick()) state.clearScrollTick();
             return changed;
         }
-        float maxX = maxScrollX(node), maxY = maxScrollY(node);
+        if (!direct && Float.compare(state.scrollX(), 0.0f) == 0 && Float.compare(state.scrollY(), 0.0f) == 0
+                && Float.compare(state.targetScrollX(), 0.0f) == 0
+                && Float.compare(state.targetScrollY(), 0.0f) == 0) {
+            state.setLastScrollTickNanos(nowNanos);
+            return false;
+        }
+        var style = node.style();
+        var bounds = node.bounds();
+        float maxX = scrollX ? nonnegative(state.contentWidth() - nonnegative(bounds.width() - style.paddingX())) : 0.0f;
+        float maxY = scrollY ? nonnegative(state.contentHeight() - nonnegative(bounds.height() - style.paddingY())) : 0.0f;
         float targetX = clamp(state.targetScrollX(), maxX);
         float targetY = clamp(state.targetScrollY(), maxY);
         // Geometry correction is not a new input writer. The direct owner rebases against
@@ -116,9 +130,13 @@ public final class UiScrollRuntime {
         long last = state.lastScrollTickNanos();
         boolean hadLast = state.hasScrollTick();
         state.setLastScrollTickNanos(nowNanos);
-        boolean reducedMotion = node.environment(UiEnvironment.REDUCED_MOTION);
         float currentX = clamp(state.scrollX(), maxX);
         float currentY = clamp(state.scrollY(), maxY);
+        if (!direct && Float.compare(currentX, targetX) == 0 && Float.compare(currentY, targetY) == 0
+                && Float.compare(currentX, state.scrollX()) == 0 && Float.compare(currentY, state.scrollY()) == 0) {
+            return false;
+        }
+        boolean reducedMotion = node.environment(UiEnvironment.REDUCED_MOTION);
         boolean smooth = !direct && !reducedMotion && node.props().bool("smoothScroll", true);
         float nextX;
         float nextY;

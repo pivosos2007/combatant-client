@@ -42,11 +42,9 @@ import combatant.client.config.values.SetValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.MovementInputEvent;
 import combatant.client.events.impl.PacketEvent;
-import combatant.client.features.gui.clickgui.ClickGuiEditorScreen;
-import combatant.client.features.gui.clickgui.ClickGuiPickerScreen;
-import combatant.client.features.gui.clickgui.ClickGuiRenderer;
-import combatant.client.features.gui.clickgui.ClickGuiScreen;
-import combatant.client.features.gui.clickgui.layout.screen.settings.implement.relations.RelationsComponent;
+import combatant.client.features.gui.api.GuiSessions;
+import combatant.client.features.gui.application.GuiMovementPolicy;
+import combatant.client.features.gui.domain.GuiInputSnapshot;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -83,6 +81,7 @@ public class InventoryMove extends Module {
     private static final BooleanGroupValue.Member SECTION_MAP = BooleanGroupValue.Member.of("Map", false);
     private static final BooleanGroupValue.Member SECTION_SCHEMATICS = BooleanGroupValue.Member.of("Schematics", false);
     private static final BooleanGroupValue.Member SECTION_LITEMATICA = BooleanGroupValue.Member.of("Litematica", false);
+    private static final GuiMovementPolicy GUI_MOVEMENT_POLICY = new GuiMovementPolicy();
     private final Minecraft mc = Minecraft.getInstance();
     @SettingId("mode") private final EnumValue<Mode> mode = new EnumValue<>("mode", Mode.GRIM, Mode.values());
     @SettingId private final BooleanValue cancelServerClose =
@@ -450,24 +449,22 @@ public class InventoryMove extends Module {
 
     private boolean isMovementAllowed(Screen screen) {
         if (screen == null || mc.player == null) return false;
-        if (screen instanceof ClickGuiScreen) {
-            if (isClickGuiTextInputActive(screen)) return false;
-            BooleanGroupValue.Member section = switch (ClickGuiRenderer.activeSectionId()) {
-                case "combatant:modules" -> SECTION_MODULES;
-                case "combatant:settings" -> SECTION_SETTINGS;
-                case "combatant:map" -> SECTION_MAP;
-                case "combatant:schematics" -> SECTION_SCHEMATICS;
-                default -> null; // Unknown or addon sections are locked by default.
-            };
-            return section != null && clickGuiSections.get(section);
-        }
-        // Key bind editing and color picking are modal, never movement-allowed.
-        if (screen instanceof ClickGuiEditorScreen || screen instanceof ClickGuiPickerScreen) return false;
-        if (isClickGuiTextInputActive(screen)) return false;
+        GuiInputSnapshot guiInput = GuiSessions.get().snapshotFor(screen);
+        GuiMovementPolicy.Movement guiMovement = GUI_MOVEMENT_POLICY.evaluate(guiInput, this::isClickGuiSectionEnabled);
+        if (guiMovement == GuiMovementPolicy.Movement.BLOCKED) return false;
+        if (guiMovement == GuiMovementPolicy.Movement.ALLOWED) return true;
         if (textFieldDisablesMovement.get() && hasActiveTextField(screen)) return false;
         if (ScreenCatalog.matches(screen, blockedScreens.get())) return false;
         if (isSafeVanillaNonInventoryScreen(screen)) return true;
         return ScreenCatalog.matches(screen, allowedScreens.get());
+    }
+
+    private boolean isClickGuiSectionEnabled(String sectionSettingId) {
+        if (sectionSettingId == null) return false;
+        for (BooleanGroupValue.Member member : clickGuiSections.members()) {
+            if (sectionSettingId.equals(member.settingId())) return clickGuiSections.get(member);
+        }
+        return false;
     }
 
     private boolean isSafeVanillaNonInventoryScreen(Screen screen) {
@@ -475,17 +472,6 @@ public class InventoryMove extends Module {
 
         String name = screen.getClass().getName();
         return name.startsWith("net.minecraft.client.gui.screens.");
-    }
-
-    private boolean isClickGuiTextInputActive(Screen screen) {
-        if (!(screen instanceof ClickGuiScreen
-                || screen instanceof ClickGuiEditorScreen
-                || screen instanceof ClickGuiPickerScreen)) {
-            return false;
-        }
-        return ClickGuiRenderer.isBlockingModuleKeybinds()
-                || ClickGuiRenderer.activeSectionBlocksMovement()
-                || RelationsComponent.isMovementInputBlocked();
     }
 
     private boolean hasActiveTextField(Screen screen) {

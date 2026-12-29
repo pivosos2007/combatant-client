@@ -63,6 +63,7 @@ public final class UiStyle {
     private final float shadowInnerAlpha;
     private final boolean blur;
     private final boolean liquidGlass;
+    private final byte boxPaintFlags;
     private final boolean clip;
     private final boolean marquee;
     private final float blurQuality;
@@ -148,6 +149,11 @@ public final class UiStyle {
         this.shadowInnerAlpha = builder.shadowInnerAlpha;
         this.blur = builder.blur;
         this.liquidGlass = builder.liquidGlass;
+        this.boxPaintFlags = (byte) ((builder.backgroundColor != null ? 1 : 0)
+                | (builder.strokeColor != null && builder.strokeWidth > 0.0f ? 2 : 0)
+                | (builder.shadowColor != null && builder.shadowBlur > 0.0f ? 4 : 0)
+                | (builder.blur ? 8 : 0)
+                | (builder.liquidGlass ? 16 : 0));
         this.clip = builder.clip;
         this.marquee = builder.marquee;
         this.blurQuality = builder.blurQuality;
@@ -383,6 +389,11 @@ public final class UiStyle {
 
     public boolean liquidGlass() {
         return liquidGlass;
+    }
+
+    /** Bitmask of box surface paint inputs: background, stroke, shadow, blur and liquid glass. */
+    public int boxPaintFlags() {
+        return boxPaintFlags;
     }
 
     public boolean clip() {

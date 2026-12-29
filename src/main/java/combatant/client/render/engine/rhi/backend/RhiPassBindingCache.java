@@ -15,8 +15,8 @@ import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiSamplerBinding;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * Per-pass cache of redundant uniform, sampler and mesh bindings shared by both backends.
@@ -27,27 +27,60 @@ import java.util.Map;
  * it after a failed or interrupted pass setup before reusing the cache.</p>
  */
 public final class RhiPassBindingCache {
-    private final Map<String, GpuBufferSlice> uniforms = new HashMap<>();
-    private final Map<String, RhiSamplerBinding> samplers = new HashMap<>();
+    private static final int INITIAL_BINDINGS = 4;
+    private String[] uniformNames = new String[INITIAL_BINDINGS];
+    private GpuBufferSlice[] uniformSlices = new GpuBufferSlice[INITIAL_BINDINGS];
+    private int uniformCount;
+    private String[] samplerNames = new String[INITIAL_BINDINGS];
+    private RhiSamplerBinding[] samplerBindings = new RhiSamplerBinding[INITIAL_BINDINGS];
+    private int samplerCount;
     private @Nullable GpuBuffer vertexBuffer;
     private @Nullable GpuBuffer indexBuffer;
     private @Nullable IndexType indexType;
 
     /** Binds a uniform slice only when the same name/slice pair is not already cached. */
     public boolean bindUniform(RenderPass pass, String name, GpuBufferSlice slice) {
-        if (slice.equals(uniforms.get(name))) return false;
+        for (int index = 0; index < uniformCount; index++) {
+            if (Objects.equals(uniformNames[index], name)) {
+                if (slice.equals(uniformSlices[index])) return false;
+                pass.setUniform(name, slice);
+                uniformSlices[index] = slice;
+                return true;
+            }
+        }
+        if (uniformCount == uniformNames.length) {
+            int next = uniformNames.length * 2;
+            uniformNames = Arrays.copyOf(uniformNames, next);
+            uniformSlices = Arrays.copyOf(uniformSlices, next);
+        }
         pass.setUniform(name, slice);
-        uniforms.put(name, slice);
+        uniformNames[uniformCount] = name;
+        uniformSlices[uniformCount] = slice;
+        uniformCount++;
         return true;
     }
 
     /** Binds a sampler/view pair only when the same name, view and sampler are not cached. */
     public boolean bindSampler(RenderPass pass, RhiSamplerBinding binding) {
-        RhiSamplerBinding previous = samplers.get(binding.name());
-        if (previous != null && previous.view() == binding.view()
-                && previous.sampler() == binding.sampler()) return false;
+        for (int index = 0; index < samplerCount; index++) {
+            if (Objects.equals(samplerNames[index], binding.name())) {
+                RhiSamplerBinding previous = samplerBindings[index];
+                if (previous != null && previous.view() == binding.view()
+                        && previous.sampler() == binding.sampler()) return false;
+                pass.setUniform(binding.name(), binding.view(), binding.sampler());
+                samplerBindings[index] = binding;
+                return true;
+            }
+        }
+        if (samplerCount == samplerNames.length) {
+            int next = samplerNames.length * 2;
+            samplerNames = Arrays.copyOf(samplerNames, next);
+            samplerBindings = Arrays.copyOf(samplerBindings, next);
+        }
         pass.setUniform(binding.name(), binding.view(), binding.sampler());
-        samplers.put(binding.name(), binding);
+        samplerNames[samplerCount] = binding.name();
+        samplerBindings[samplerCount] = binding;
+        samplerCount++;
         return true;
     }
 
@@ -66,8 +99,16 @@ public final class RhiPassBindingCache {
 
     /** Clears all cached comparisons after a failed call or when pass bindings may have reset. */
     public void invalidate() {
-        uniforms.clear();
-        samplers.clear();
+        for (int index = 0; index < uniformCount; index++) {
+            uniformNames[index] = null;
+            uniformSlices[index] = null;
+        }
+        uniformCount = 0;
+        for (int index = 0; index < samplerCount; index++) {
+            samplerNames[index] = null;
+            samplerBindings[index] = null;
+        }
+        samplerCount = 0;
         vertexBuffer = null;
         indexBuffer = null;
         indexType = null;

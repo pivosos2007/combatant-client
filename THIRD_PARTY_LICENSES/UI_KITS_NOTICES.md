@@ -55,12 +55,13 @@ Cult UI reference and native Halo elements (`kits/common/cult.js`, `ui/effects/u
   https://www.cult-ui.com/docs/components/metal-button,
   https://www.cult-ui.com/docs/components/cutout-card,
   https://www.cult-ui.com/docs/components/grid-beam,
-  https://www.cult-ui.com/docs/components/text-animate
+  https://www.cult-ui.com/docs/components/text-animate,
+  https://www.cult-ui.com/docs/components/color-picker
 - Source repository: https://github.com/nolly-studio/cult-ui
   verified commit `d71b1428b811c2779d46ea41b7ef8c9f9c9991c2`; updated HaloButton/HaloCard/
   CopyButton/BorderBeamButton audit files: `halo-button.tsx`, `halo-card.tsx`,
   `copy-button.tsx`, `border-beam-button.tsx`; new files `metal-button.tsx`,
-  `cutout-card.tsx`, `grid-beam.tsx`, `text-animate.tsx`.
+  `cutout-card.tsx`, `grid-beam.tsx`, `text-animate.tsx`, `color-picker.tsx`.
 - License: MIT, Copyright (c) 2023 Jordan-Gilliam (LICENSE.md). Permission is hereby
   granted, free of charge, to any person obtaining a copy of this software and associated
   documentation files, to deal in the Software without restriction, subject to inclusion of
@@ -86,8 +87,21 @@ Cult UI reference and native Halo elements (`kits/common/cult.js`, `ui/effects/u
   `CultTextureCard` (TextureCard/Styled), `CultMetalButton` (MetalButton),
   `CultMetalIconButton` (MetalIconButton), `CultCutoutCard` (CutoutCard),
   `CultCompactCard` (CompactCard), `CultGridBeam` (GridBeam) and `CultTextAnimate`
-  (TextAnimate). All use the same shared abstract bases and native primitives. `cultKit`
-  exposes 30 elements.
+  (TextAnimate). All use the same shared abstract bases and native primitives.
+- Color picker (1): `CultColorPicker` (ColorPicker) ports the source trigger (16px
+  round swatch, 20-character trimmed hex/HSL value, chevron), 240px panel with 160px
+  saturation/value area, hue track, hex/HSL text input, preview swatch and the
+  twelve preset swatches with selected check. Source `color-picker.tsx` owns open and
+  draft state in React; the native version is a controlled `AbstractFieldComponent`
+  whose host owns open/draft/focus state and pointer geometry through action props,
+  keeps dark Cult tokens instead of the source white input/border, sizes the six-column
+  presets to 28px so they fit the 216px panel content width, exposes
+  `CULT_COLOR_PRESETS`, supports `#RRGGBB`/`#AARRGGBB`/HSL parsing and uses native mount
+  motion with reduced-motion fallback (no React/Motion/Tailwind). The 2D area maps
+  saturation/value in HSV to match its white/black gradient and keeps its handle
+  centered on the pointer through the edges; the trigger hover layer covers the whole
+  control and input caret/selection use the padded field content origin. `cultKit`
+  exposes 31 elements.
 - Shared declarative animation API: `ui/api/animate.js`/`animate.d.ts` exports
   `animate` (`tween`, `keyframes`, `spring`, `loop`, `plan`, `glyphs`) producing a
   serializable `node.props.animation` descriptor (`mount` finite tracks, `loop` infinite

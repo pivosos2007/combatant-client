@@ -38,7 +38,11 @@ final class LegacySettingsAuditTest {
         assertThrows(ClassNotFoundException.class,
                 () -> Class.forName("combatant.client.features.module.modules.movement.Phase"));
         assertThrows(ClassNotFoundException.class,
+                () -> Class.forName("combatant.client.mixininterface.IMsaaDevice"));
+        assertThrows(ClassNotFoundException.class,
                 () -> Class.forName("combatant.client.features.gui.clickgui.material.PrismaticGlassTransition"));
+        assertThrows(ClassNotFoundException.class,
+                () -> Class.forName("combatant.client.features.gui.legacy.clickgui.material.PrismaticGlassTransition"));
         assertFalse(Arrays.stream(TickDelta.class.getDeclaredMethods())
                         .map(Method::getName)
                         .anyMatch("get"::equals),

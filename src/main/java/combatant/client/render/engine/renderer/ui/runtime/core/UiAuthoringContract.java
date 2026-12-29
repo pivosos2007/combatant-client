@@ -88,19 +88,34 @@ public final class UiAuthoringContract {
         return DATA.normalizedStyleKeys.contains(normalizeStyleKey(raw));
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<String, Set<String>> ACCEPTED_VALUES =
+            new java.util.concurrent.ConcurrentHashMap<>(128);
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> CANONICAL_KEYS =
+            new java.util.concurrent.ConcurrentHashMap<>(256);
+
     public static Set<String> acceptedStyleValues(String key) {
         if (key == null) return Set.of();
+        Set<String> cached = ACCEPTED_VALUES.get(key);
+        if (cached != null) return cached;
         Set<String> accepted = DATA.styleValues.get(key);
-        if (accepted == null) {
-            accepted = DATA.styleValues.get(canonicalStyleKey(key));
-        }
-        return accepted != null ? accepted : Set.of();
+        if (accepted == null) accepted = DATA.styleValues.get(canonicalStyleKey(key));
+        Set<String> resolved = accepted != null ? accepted : Set.of();
+        ACCEPTED_VALUES.putIfAbsent(key, resolved);
+        return resolved;
     }
 
     public static boolean acceptsStyleValue(String key, String value) {
         if (key == null || value == null) return true;
         Set<String> accepted = acceptedStyleValues(key);
-        return accepted.isEmpty() || accepted.contains(value.trim().toLowerCase(Locale.ROOT));
+        if (accepted.isEmpty()) return true;
+        if (accepted.contains(value)) return true;
+        boolean simple = true;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c <= ' ' || (c >= 'A' && c <= 'Z')) { simple = false; break; }
+        }
+        if (simple) return false;
+        return accepted.contains(value.trim().toLowerCase(Locale.ROOT));
     }
 
     private static ContractData load() {
@@ -242,16 +257,31 @@ public final class UiAuthoringContract {
     }
 
     private static String normalizeStyleKey(String key) {
-        StringBuilder out = new StringBuilder(key.length());
+        char[] out = new char[key.length()];
+        int length = 0;
         for (int i = 0; i < key.length(); i++) {
             char c = key.charAt(i);
             if (c == '-' || c == '_' || Character.isWhitespace(c)) continue;
-            out.append(Character.toLowerCase(c));
+            out[length++] = c >= 'A' && c <= 'Z' ? (char) (c + 32) : c;
         }
-        return out.toString();
+        return new String(out, 0, length);
     }
 
     private static String canonicalStyleKey(String raw) {
+        String cached = CANONICAL_KEYS.get(raw);
+        if (cached != null) return cached;
+        String normalized = normalizeStyleKey(raw);
+        for (String key : DATA.styleKeys) {
+            if (normalizeStyleKey(key).equals(normalized)) {
+                CANONICAL_KEYS.putIfAbsent(raw, key);
+                return key;
+            }
+        }
+        CANONICAL_KEYS.putIfAbsent(raw, raw);
+        return raw;
+    }
+
+    private static String canonicalStyleKeyUncached(String raw) {
         String normalized = normalizeStyleKey(raw);
         for (String key : DATA.styleKeys) {
             if (normalizeStyleKey(key).equals(normalized)) return key;

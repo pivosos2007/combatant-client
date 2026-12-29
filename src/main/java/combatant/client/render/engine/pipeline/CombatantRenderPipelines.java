@@ -305,7 +305,7 @@ public enum CombatantRenderPipelines {
 
         if (REGISTERED_PIPELINES.add(pipeline)) {
             PIPELINES.add(pipeline);
-            RenderPipelineRegistry.global().registerNative(pipeline);
+            RenderPipelineRegistry.global().registerPipeline(pipeline);
         }
         return pipeline;
     }

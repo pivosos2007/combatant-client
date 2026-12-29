@@ -26,7 +26,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import combatant.client.features.gui.chat.BetterChatRenderer;
-import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
 import combatant.client.features.gui.hud.nondraggable.impl.DynamicIsland;
 import combatant.client.features.module.ModuleManager;
@@ -96,13 +95,6 @@ public class MouseHandlerMixin implements IMouseHandlerAccess {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (RuntimeGate.canRunClientLogic()
-                && ModuleManager.isEnabled("clickgui")
-                && ClientScreen.current() == null) {
-            ClickGuiRenderer.onMouseScroll(lastX, lastY, vertical);
-            ci.cancel();
-            return;
-        }
         if (RuntimeGate.canRunHud()
                 && ClientScreen.current(net.minecraft.client.Minecraft.getInstance()) instanceof net.minecraft.client.gui.screens.ChatScreen) {
             if (BetterChatRenderer.onScroll(vertical)) {
@@ -158,14 +150,6 @@ public class MouseHandlerMixin implements IMouseHandlerAccess {
                 ci.cancel();
             }
         }
-        if (ci.isCancelled()) return;
-        if (RuntimeGate.canRunClientLogic()
-                && ModuleManager.isEnabled("clickgui")
-                && ClientScreen.current() == null) {
-            ClickGuiRenderer.onMouseButton(lastX, lastY, event.key().physicalKey(), event.action().isDown());
-
-            ci.cancel();
-        }
     }
 
     @Unique
@@ -185,14 +169,6 @@ public class MouseHandlerMixin implements IMouseHandlerAccess {
         lastX = x;
         lastY = y;
         MinecraftInputAdapter.mouseMoved(x, y);
-
-        if (RuntimeGate.canRunClientLogic()
-                && ModuleManager.isEnabled("clickgui")
-                && ClientScreen.current() == null) {
-            ClickGuiRenderer.onMouseMove(x, y);
-            ci.cancel();
-            return;
-        }
 
         if (RuntimeGate.canRunHud()
                 && ClientScreen.current() instanceof net.minecraft.client.gui.screens.ChatScreen) {

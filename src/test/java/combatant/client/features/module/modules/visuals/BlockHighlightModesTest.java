@@ -9,8 +9,10 @@ package combatant.client.features.module.modules.visuals;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import combatant.client.features.gui.clickgui.settings.ModuleSettings;
-import combatant.client.features.gui.clickgui.settings.Setting;
+import combatant.client.config.SettingDef;
+import combatant.client.config.SettingTextMetadata;
+import combatant.client.config.values.Selection;
+import combatant.client.features.module.Module;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -26,34 +28,41 @@ final class BlockHighlightModesTest {
     void astolfoModesAndNewSettingsResolveInBothLanguages() throws Exception {
         BlockHighlight module = new BlockHighlight();
         try {
-            List<Setting> rows = ModuleSettings.get(module);
-            Setting mode = find(rows, "glow_animation");
             JsonObject en = language("en_us.json");
             JsonObject ru = language("ru_ru.json");
+            SettingDef mode = find(module, "glow_animation");
+            assertTrue(mode.value() instanceof Selection<?>);
             for (String option : List.of("pulse_wave", "cosmos", "neon_glow", "rainbow_wave", "cyber_grid", "clean")) {
-                assertNotNull(firstResolved(en, mode.text().optionTranslationKeys(option)), option + " en");
-                assertNotNull(firstResolved(ru, mode.text().optionTranslationKeys(option)), option + " ru");
+                assertNotNull(firstResolved(en, optionKeys(module, "glow_animation", option)), option + " en");
+                assertNotNull(firstResolved(ru, optionKeys(module, "glow_animation", option)), option + " ru");
             }
-            assertNotNull(find(rows, "glow_pulse_width"));
-            assertNotNull(find(rows, "glow_distortion"));
-            assertNotNull(find(rows, "glow_chromatic"));
             for (String name : List.of("glow_pulse_width", "glow_distortion", "glow_chromatic")) {
-                Setting row = find(rows, name);
-                assertNotNull(firstResolved(en, row.text().translationKeys()), name + " en");
-                assertNotNull(firstResolved(ru, row.text().translationKeys()), name + " ru");
+                find(module, name);
+                assertNotNull(firstResolved(en, nameKeys(module, name)), name + " en");
+                assertNotNull(firstResolved(ru, nameKeys(module, name)), name + " ru");
             }
-            assertTrue(mode.text().translationKeys().stream().anyMatch(en::has));
+            SettingTextMetadata metadata = module.settingOwner().textMetadata(mode.value());
+            assertTrue(metadata == null || metadata.optionsEnabled());
+            assertTrue(nameKeys(module, "glow_animation").stream().anyMatch(en::has));
         } finally {
             for (var bind : module.getActionBinds()) bind.detach();
             module.toggleBind().detach();
         }
     }
 
-    private static Setting find(List<Setting> rows, String name) {
-        return rows.stream()
-                .filter(setting -> name.equals(setting.getName()))
+    private static SettingDef find(Module module, String name) {
+        return module.getSettingDefs().stream()
+                .filter(setting -> name.equals(setting.id()))
                 .findFirst()
-                .orElseThrow(() -> new AssertionError("Missing setting row: " + name));
+                .orElseThrow(() -> new AssertionError("Missing setting declaration: " + name));
+    }
+
+    private static List<String> nameKeys(Module module, String id) {
+        return List.of("setting." + module.name() + "." + id);
+    }
+
+    private static List<String> optionKeys(Module module, String id, String option) {
+        return List.of("setting." + module.name() + "." + id + ".option." + option);
     }
 
     private static String firstResolved(JsonObject language, List<String> keys) {

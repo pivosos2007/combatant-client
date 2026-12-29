@@ -15,7 +15,7 @@ import org.jetbrains.annotations.Nullable;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.hdr.HdrFullscreenPipelines;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -53,7 +53,7 @@ public final class FullscreenDrawCommand {
     /** Immutable named sampler bindings applied in list order. */
     public final List<RhiSamplerBinding> samplers;
     /** Optional target-local top-left scissor; null draws the complete target. */
-    public final @Nullable NativeDrawScissor scissor;
+    public final @Nullable DrawScissor scissor;
 
     private FullscreenDrawCommand(Builder b) {
         this.label = b.label;
@@ -82,7 +82,7 @@ public final class FullscreenDrawCommand {
         private @Nullable GpuTextureView depthAttachment;
         private OptionalInt clearColor = OptionalInt.empty();
         private OptionalDouble clearDepth = OptionalDouble.empty();
-        private @Nullable NativeDrawScissor scissor;
+        private @Nullable DrawScissor scissor;
 
         private Builder(String label) {
             this.label = label;
@@ -136,7 +136,7 @@ public final class FullscreenDrawCommand {
         }
 
         /** Restricts the draw to a clipped target-local rectangle; empty regions skip the draw. */
-        public Builder scissor(@Nullable NativeDrawScissor scissor) {
+        public Builder scissor(@Nullable DrawScissor scissor) {
             this.scissor = scissor;
             return this;
         }

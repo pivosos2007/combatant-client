@@ -54,7 +54,7 @@ final class UiScriptResultPacket {
     static final class Templates implements AutoCloseable {
         private final ArrayList<UiScriptNodeFields.Shape> definitions = new ArrayList<>();
         private Object2IntOpenHashMap<String> extensionFields;
-        private final UiScriptNativeMemory memory;
+        private final UiScriptDirectMemory memory;
         private ValueStore committedSlots, stagingSlots;
         private SubtreeStore committedSubtrees, stagingSubtrees;
         private NodeGraph committedGraph, stagingGraph;
@@ -63,7 +63,7 @@ final class UiScriptResultPacket {
         Templates() { this(UiScriptMemoryAdmission.SHARED); }
 
         Templates(UiScriptMemoryAdmission admission) {
-            memory = new UiScriptNativeMemory(admission);
+            memory = new UiScriptDirectMemory(admission);
             committedSlots = new ValueStore(memory); stagingSlots = new ValueStore(memory);
             committedSubtrees = new SubtreeStore(memory); stagingSubtrees = new SubtreeStore(memory);
             committedGraph = new NodeGraph(memory); stagingGraph = new NodeGraph(memory);
@@ -200,7 +200,7 @@ final class UiScriptResultPacket {
      * not a byte estimate. Key high-water includes dead ranges until key compaction.
      * No owner/render leases exist: all externally published projections are detached.
      */
-    record MemorySnapshot(UiScriptNativeMemory.Snapshot nativeMemory, int logicalHandleBytes,
+    record MemorySnapshot(UiScriptDirectMemory.Snapshot nativeMemory, int logicalHandleBytes,
                           long liveRecordBytes, long liveKeyBytes, int keyHighWaterBytes,
                           int logicalSlotBytes, int liveSlotHeaderBytes, int logicalSubtreeBytes,
                           long reusableStagingMetadataBytes, int logicalTemplateBytes,
@@ -227,8 +227,8 @@ final class UiScriptResultPacket {
                 KEY_OFFSET = 16, KEY_LENGTH = 20, FIRST_CHILD = 24, NEXT = 28,
                 SUBTREE_OFFSET = 32, SUBTREE_LENGTH = 36, LOGICAL_VALUES = 40, RELATIVE_DEPTH = 44,
                 CARRY_VALUE_BYTES = 48, CARRY_SUBTREE_BYTES = 52, STRIDE = 56;
-        private final UiScriptNativeMemory memory;
-        private UiScriptNativeMemory.Allocation arena, keyArena;
+        private final UiScriptDirectMemory memory;
+        private UiScriptDirectMemory.Allocation arena, keyArena;
         private MemorySegment indexSegment;
         private ByteBuffer records, index, keys, journal;
         private int capacity, count, keyUsed, rootFirst;
@@ -239,7 +239,7 @@ final class UiScriptResultPacket {
         private boolean transaction;
         private UiNodeSpec[] outputs, savedOutputs;
 
-        NodeGraph(UiScriptNativeMemory memory) { this.memory = memory; }
+        NodeGraph(UiScriptDirectMemory memory) { this.memory = memory; }
 
         long referenceCapacity() { return outputs == null ? 0 : (long) outputs.length + savedOutputs.length; }
 
@@ -395,7 +395,7 @@ final class UiScriptResultPacket {
         }
 
         private void resizeRecords(int nextCapacity, boolean growth) {
-            UiScriptNativeMemory.Allocation replacement = memory.open(UiScriptNativeMemory.Kind.GRAPH_TABLES);
+            UiScriptDirectMemory.Allocation replacement = memory.open(UiScriptDirectMemory.Kind.GRAPH_TABLES);
             ByteBuffer nextRecords, nextIndex, nextJournal;
             UiNodeSpec[] nextOutputs, nextSavedOutputs;
             MemorySegment nextSegment;
@@ -470,7 +470,7 @@ final class UiScriptResultPacket {
             int nextCapacity = keys == null ? 4096 : keys.capacity();
             while (nextCapacity < required) nextCapacity *= 2;
             if (nextCapacity > 2 * NODE_HANDLE_BUDGET) throw new IllegalStateException("UI node graph key limit");
-            UiScriptNativeMemory.Allocation replacement = memory.open(UiScriptNativeMemory.Kind.GRAPH_KEYS);
+            UiScriptDirectMemory.Allocation replacement = memory.open(UiScriptDirectMemory.Kind.GRAPH_KEYS);
             ByteBuffer next;
             try {
                 next = replacement.allocate(nextCapacity, 8).asByteBuffer().order(ByteOrder.LITTLE_ENDIAN);
@@ -549,7 +549,7 @@ final class UiScriptResultPacket {
             }
             int size = 4096;
             while (size < used) size *= 2;
-            UiScriptNativeMemory.Allocation replacement = memory.open(UiScriptNativeMemory.Kind.GRAPH_KEYS);
+            UiScriptDirectMemory.Allocation replacement = memory.open(UiScriptDirectMemory.Kind.GRAPH_KEYS);
             ByteBuffer next;
             try {
                 next = replacement.allocate(size, 8).asByteBuffer().order(ByteOrder.LITTLE_ENDIAN);
@@ -598,12 +598,12 @@ final class UiScriptResultPacket {
      */
     private static final class Payloads {
         private static final class Page {
-            final UiScriptNativeMemory memory;
-            final UiScriptNativeMemory.Allocation arena;
+            final UiScriptDirectMemory memory;
+            final UiScriptDirectMemory.Allocation arena;
             final ByteBuffer buffer;
             int owners = 1, end;
 
-            Page(UiScriptNativeMemory memory, UiScriptNativeMemory.Kind kind, int capacity) {
+            Page(UiScriptDirectMemory memory, UiScriptDirectMemory.Kind kind, int capacity) {
                 this.memory = memory;
                 arena = memory.open(kind);
                 try {
@@ -627,8 +627,8 @@ final class UiScriptResultPacket {
             }
         }
 
-        private final UiScriptNativeMemory memory;
-        private final UiScriptNativeMemory.Kind kind;
+        private final UiScriptDirectMemory memory;
+        private final UiScriptDirectMemory.Kind kind;
         private final int pageSize, shareLimit;
         private final IdentityHashMap<Page, Boolean> owned = new IdentityHashMap<>();
         private Page[] pages = new Page[0];
@@ -636,7 +636,7 @@ final class UiScriptResultPacket {
         private Page writer;
         private int size, sharedCapacity, copiedBytes;
 
-        Payloads(UiScriptNativeMemory memory, UiScriptNativeMemory.Kind kind, int pageSize, int shareLimit) {
+        Payloads(UiScriptDirectMemory memory, UiScriptDirectMemory.Kind kind, int pageSize, int shareLimit) {
             this.memory = memory;
             this.kind = kind;
             this.pageSize = pageSize;
@@ -747,11 +747,11 @@ final class UiScriptResultPacket {
      * Each bank owns its index and headers; immutable payload ranges can survive a bank swap.
      */
     private static final class ValueStore implements AutoCloseable {
-        private final UiScriptNativeMemory memory;
-        private UiScriptNativeMemory.Allocation arena;
+        private final UiScriptDirectMemory memory;
+        private UiScriptDirectMemory.Allocation arena;
         private ByteBuffer buffer;
         private int used, entries;
-        private UiScriptNativeMemory.Allocation indexArena;
+        private UiScriptDirectMemory.Allocation indexArena;
         private MemorySegment indexSegment;
         private ByteBuffer index;
         private int indexCapacity;
@@ -761,9 +761,9 @@ final class UiScriptResultPacket {
         private int projectionCount;
         private Payloads payloads;
 
-        ValueStore(UiScriptNativeMemory memory) {
+        ValueStore(UiScriptDirectMemory memory) {
             this.memory = memory;
-            payloads = new Payloads(memory, UiScriptNativeMemory.Kind.VALUE_PAGES, MAX_CACHED_SLOT_BYTES, SLOT_BUDGET);
+            payloads = new Payloads(memory, UiScriptDirectMemory.Kind.VALUE_PAGES, MAX_CACHED_SLOT_BYTES, SLOT_BUDGET);
         }
 
         long capacityBytes() {
@@ -799,7 +799,7 @@ final class UiScriptResultPacket {
         }
 
         private void resizeIndex(int capacity) {
-            UiScriptNativeMemory.Allocation replacement = memory.open(UiScriptNativeMemory.Kind.VALUE_INDEX);
+            UiScriptDirectMemory.Allocation replacement = memory.open(UiScriptDirectMemory.Kind.VALUE_INDEX);
             MemorySegment segment;
             ByteBuffer table;
             try {
@@ -833,7 +833,7 @@ final class UiScriptResultPacket {
         }
 
         private void resizeHeaders(int capacity, boolean growth) {
-            UiScriptNativeMemory.Allocation replacement = memory.open(UiScriptNativeMemory.Kind.VALUE_HEADERS);
+            UiScriptDirectMemory.Allocation replacement = memory.open(UiScriptDirectMemory.Kind.VALUE_HEADERS);
             ByteBuffer next;
             try {
                 next = replacement.allocate(capacity, 8).asByteBuffer().order(ByteOrder.LITTLE_ENDIAN);
@@ -945,8 +945,8 @@ final class UiScriptResultPacket {
     private static final class SubtreeStore implements AutoCloseable {
         private Payloads payloads;
 
-        SubtreeStore(UiScriptNativeMemory memory) {
-            payloads = new Payloads(memory, UiScriptNativeMemory.Kind.SUBTREE_PAGES, MAX_SUBTREE_BYTES, SUBTREE_BUDGET);
+        SubtreeStore(UiScriptDirectMemory memory) {
+            payloads = new Payloads(memory, UiScriptDirectMemory.Kind.SUBTREE_PAGES, MAX_SUBTREE_BYTES, SUBTREE_BUDGET);
         }
         private int[] starts = new int[0];
         private int used;
@@ -1673,13 +1673,13 @@ final class UiScriptResultPacket {
     // Compiled once, in the same private isolate closure as the request decoder, before
     // user modules run. One reusable backing per isolate, never reachable by render(ctx).
     static final String ENCODER_SOURCE = String.format(java.util.Locale.ROOT, """
-            const NativeArrayBuffer = ArrayBuffer, NativeUint8Array = Uint8Array, NativeUint32Array = Uint32Array;
+            const IntrinsicArrayBuffer = ArrayBuffer, IntrinsicUint8Array = Uint8Array, IntrinsicUint32Array = Uint32Array;
             const clearIndex = bindCall(Uint32Array.prototype.fill);
-            const NativeWeakSet = WeakSet, NativePromise = Promise, NativeMap = Map;
+            const IntrinsicWeakSet = WeakSet, IntrinsicPromise = Promise, IntrinsicMap = Map;
             const mapGet = bindCall(Map.prototype.get), mapSet = bindCall(Map.prototype.set);
             const imul = Math.imul;
             const nodeFields = ['%s'];
-            const nodeFieldIds = new NativeMap();
+            const nodeFieldIds = new IntrinsicMap();
             for (let i = 0; i < nodeFields.length; i++) mapSet(nodeFieldIds, nodeFields[i], i + 1);
             const objectKeys = Object.keys, getPrototype = Object.getPrototypeOf, objectProto = Object.prototype;
             const setU8 = bindCall(DataView.prototype.setUint8), setU16 = bindCall(DataView.prototype.setUint16);
@@ -1702,7 +1702,7 @@ final class UiScriptResultPacket {
             function claimBacking(bytes, category) {
               if (bytes > memoryRemaining) {
                 setU32(memoryView, 20, bytes, true);
-                throw new NativeError('UI encoder backing admission denied');
+                throw new IntrinsicError('UI encoder backing admission denied');
               }
               memoryRemaining -= bytes;
               // Claim before allocation, including attempts interrupted by V8 termination.
@@ -1732,7 +1732,7 @@ final class UiScriptResultPacket {
                 const entry = index[slot] - 1;
                 if (entry < 0 || (getU32(view, entry, true) === handle && getU32(view, entry + 8, true) === field)) return slot;
               }
-              throw new NativeError('UI slot index is full');
+              throw new IntrinsicError('UI slot index is full');
             }
             function findSlot(store, handle, field) {
               return store.entries === 0 ? -1 : store.index[slotBucket(store.index, store.view, handle, field)] - 1;
@@ -1740,9 +1740,9 @@ final class UiScriptResultPacket {
             function ensureSlotIndex(store) {
               if (store.index !== null && store.index.length >= (store.entries + 1) * 2) return;
               const capacity = store.index === null ? 256 : store.index.length * 2;
-              if (capacity > maxSlotIndex) throw new NativeError('UI slot index limit');
+              if (capacity > maxSlotIndex) throw new IntrinsicError('UI slot index limit');
               claimBacking(capacity * 4, 12);
-              const index = new NativeUint32Array(capacity);
+              const index = new IntrinsicUint32Array(capacity);
               confirmBacking(capacity * 4);
               for (let offset = 0; offset < store.used; offset += slotHeader + getU32(store.view, offset + 12, true)) {
                 const slot = slotBucket(index, store.view, getU32(store.view, offset, true), getU32(store.view, offset + 8, true));
@@ -1750,17 +1750,17 @@ final class UiScriptResultPacket {
               }
               store.index = index;
             }
-            function newSubtreeStore() { return {buffer: null, view: null, capacity: 0, used: 0, spans: new NativeMap(), memoryKind: 16}; }
-            function resetSubtrees(store) { store.used = 0; store.spans = new NativeMap(); }
+            function newSubtreeStore() { return {buffer: null, view: null, capacity: 0, used: 0, spans: new IntrinsicMap(), memoryKind: 16}; }
+            function resetSubtrees(store) { store.used = 0; store.spans = new IntrinsicMap(); }
             function newNodeScope(parent) { return {parent, ordinal: 0, retained: null}; }
             function newResultTemplates() {
-              return {buckets: new NativeMap(), count: 0, bytes: 0, revision: 0n,
-                slots: newValueStore(), staging: newValueStore(), handles: new NativeMap(), highHandle: 0,
+              return {buckets: new IntrinsicMap(), count: 0, bytes: 0, revision: 0n,
+                slots: newValueStore(), staging: newValueStore(), handles: new IntrinsicMap(), highHandle: 0,
                 subtrees: newSubtreeStore(), stagingSubtrees: newSubtreeStore()};
             }
             function resetResultTemplates(state) {
-              state.buckets = new NativeMap(); state.count = 0; state.bytes = 0; state.revision = 0n;
-              state.handles = new NativeMap(); state.highHandle = 0;
+              state.buckets = new IntrinsicMap(); state.count = 0; state.bytes = 0; state.revision = 0n;
+              state.handles = new IntrinsicMap(); state.highHandle = 0;
               resetSlots(state.slots); resetSlots(state.staging);
               resetSubtrees(state.subtrees); resetSubtrees(state.stagingSubtrees);
             }
@@ -1769,17 +1769,17 @@ final class UiScriptResultPacket {
               let capacity = store.capacity || 4096;
               while (capacity < required) capacity *= 2;
               claimBacking(capacity, store.memoryKind);
-              const next = new NativeArrayBuffer(capacity);
+              const next = new IntrinsicArrayBuffer(capacity);
               confirmBacking(capacity);
-              if (store.used !== 0) copyBytes(new NativeUint8Array(next), new NativeUint8Array(store.buffer, 0, store.used));
-              store.buffer = next; store.view = new NativeDataView(next); store.capacity = capacity;
+              if (store.used !== 0) copyBytes(new IntrinsicUint8Array(next), new IntrinsicUint8Array(store.buffer, 0, store.used));
+              store.buffer = next; store.view = new IntrinsicDataView(next); store.capacity = capacity;
             }
             function encodeResult(result, tracked, generation, instance, revision, acknowledged, state, memory) {
               // Preserve native promise handling in the Java session for untracked renders.
-              if (!tracked && result instanceof NativePromise) return result;
-              if (resultBusy) throw new NativeError('UI result encoder is busy');
-              const control = new NativeDataView(memory);
-              if (byteLength(control) !== 48) throw new NativeError('Invalid UI backing control');
+              if (!tracked && result instanceof IntrinsicPromise) return result;
+              if (resultBusy) throw new IntrinsicError('UI result encoder is busy');
+              const control = new IntrinsicDataView(memory);
+              if (byteLength(control) !== 48) throw new IntrinsicError('Invalid UI backing control');
               memoryRemaining = getU32(control, 0, true);
               memoryView = control;
               resultBusy = true;
@@ -1791,7 +1791,7 @@ final class UiScriptResultPacket {
                 resetSlots(next);
                 const oldSubtrees = state.subtrees, nextSubtrees = state.stagingSubtrees;
                 resetSubtrees(nextSubtrees);
-                const nextHandles = new NativeMap();
+                const nextHandles = new IntrinsicMap();
                 let highHandle = state.highHandle, handleCount = 0, handleBytes = 0;
                 function nodeHandle(scope, rawKey) {
                   const ordinal = ++scope.ordinal;
@@ -1808,28 +1808,28 @@ final class UiScriptResultPacket {
                     handle = ++highHandle;
                   }
                   if (scope.retained === null) {
-                    scope.retained = new NativeMap(); mapSet(nextHandles, scope.parent, scope.retained);
+                    scope.retained = new IntrinsicMap(); mapSet(nextHandles, scope.parent, scope.retained);
                   }
                   mapSet(scope.retained, identity, handle);
                   handleCount++; handleBytes += cost;
                   return handle;
                 }
-                const active = new NativeWeakSet();
-                const fail = why => { throw new NativeError('Invalid UI render result: ' + why); };
+                const active = new IntrinsicWeakSet();
+                const fail = why => { throw new IntrinsicError('Invalid UI render result: ' + why); };
                 function ensure(needed) {
                   if (needed > resultLimit) fail('byte limit');
                   if (needed <= resultCapacity) return;
                   let nextCapacity = resultCapacity || 4096;
                   while (nextCapacity < needed) nextCapacity *= 2;
                   claimBacking(nextCapacity, 4);
-                  const next = new NativeArrayBuffer(nextCapacity);
+                  const next = new IntrinsicArrayBuffer(nextCapacity);
                   confirmBacking(nextCapacity);
                   if (resultBuffer !== null) {
                     // Growth copies only the prefix already written in this invocation.
-                    copyBytes(new NativeUint8Array(next), new NativeUint8Array(resultBuffer, 0, p));
+                    copyBytes(new IntrinsicUint8Array(next), new IntrinsicUint8Array(resultBuffer, 0, p));
                   }
                   resultBuffer = next;
-                  resultView = new NativeDataView(next);
+                  resultView = new IntrinsicDataView(next);
                   resultCapacity = nextCapacity;
                 }
                 function reserve(n) {

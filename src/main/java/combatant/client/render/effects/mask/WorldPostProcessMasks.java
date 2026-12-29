@@ -29,7 +29,7 @@ import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import combatant.client.render.engine.uniform.impl.WorldMaskedPostUniforms;
 import java.util.ArrayList;
@@ -327,7 +327,7 @@ public final class WorldPostProcessMasks implements PostProcessRegionedPass {
                     ? buildMask(requests, usableSceneDepth, width, height, true, camera) : null;
             if (mask == null && reflection == null) return PostProcessRenderResult.NONE;
 
-            NativeDrawScissor region = null;
+            DrawScissor region = null;
             if (allowLocalRegion
                     && matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, regionViewProjection)) {
                 region = regionForRequests(regionViewProjection, camera, requests, width, height, 2.0);
@@ -350,18 +350,18 @@ public final class WorldPostProcessMasks implements PostProcessRegionedPass {
         }
     }
 
-    static @Nullable NativeDrawScissor regionForBounds(@Nullable Matrix4f viewProjection,
+    static @Nullable DrawScissor regionForBounds(@Nullable Matrix4f viewProjection,
                                                        @Nullable Vec3 camera,
                                                        Iterable<AABB> bounds,
                                                        int width,
                                                        int height,
                                                        double paddingPixels) {
         if (viewProjection == null || camera == null || bounds == null) return null;
-        NativeDrawScissor union = null;
+        DrawScissor union = null;
         boolean any = false;
         for (AABB box : bounds) {
             any = true;
-            NativeDrawScissor part = WorldPostProcessRegion.project(
+            DrawScissor part = WorldPostProcessRegion.project(
                     viewProjection, camera, box, width, height, paddingPixels);
             if (part == null || part.empty()) return null;
             union = union == null ? part : WorldPostProcessRegion.union(union, part);
@@ -371,14 +371,14 @@ public final class WorldPostProcessMasks implements PostProcessRegionedPass {
         return union;
     }
 
-    private static @Nullable NativeDrawScissor regionForRequests(@Nullable Matrix4f viewProjection,
+    private static @Nullable DrawScissor regionForRequests(@Nullable Matrix4f viewProjection,
                                                                  @Nullable Vec3 camera,
                                                                  MaskRequests requests,
                                                                  int width,
                                                                  int height,
                                                                  double paddingPixels) {
         if (viewProjection == null || camera == null || requests == null) return null;
-        NativeDrawScissor union = null;
+        DrawScissor union = null;
         boolean any = false;
         for (DistortionQuad quad : requests.quads()) {
             any = true;
@@ -388,7 +388,7 @@ public final class WorldPostProcessMasks implements PostProcessRegionedPass {
             double maxX = Math.max(Math.max(quad.p0x(), quad.p1x()), Math.max(quad.p2x(), quad.p3x())) + 0.035;
             double maxY = Math.max(Math.max(quad.p0y(), quad.p1y()), Math.max(quad.p2y(), quad.p3y())) + 0.035;
             double maxZ = Math.max(Math.max(quad.p0z(), quad.p1z()), Math.max(quad.p2z(), quad.p3z())) + 0.035;
-            NativeDrawScissor part = WorldPostProcessRegion.project(viewProjection, camera,
+            DrawScissor part = WorldPostProcessRegion.project(viewProjection, camera,
                     minX, minY, minZ, maxX, maxY, maxZ, width, height, paddingPixels);
             if (part == null || part.empty()) return null;
             union = union == null ? part : WorldPostProcessRegion.union(union, part);
@@ -398,7 +398,7 @@ public final class WorldPostProcessMasks implements PostProcessRegionedPass {
             any = true;
             double extent = Math.max(0.05, sphere.radius()) + 0.035;
             Vec3 center = sphere.center();
-            NativeDrawScissor part = WorldPostProcessRegion.project(viewProjection, camera,
+            DrawScissor part = WorldPostProcessRegion.project(viewProjection, camera,
                     center.x - extent, center.y - extent, center.z - extent,
                     center.x + extent, center.y + extent, center.z + extent,
                     width, height, paddingPixels);

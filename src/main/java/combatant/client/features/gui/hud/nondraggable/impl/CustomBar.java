@@ -7,7 +7,6 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-import combatant.client.config.ConfigSingleton;
 import com.mojang.authlib.GameProfile;
 import combatant.client.config.subsystem.MapTriangulationConfig;
 import combatant.client.config.values.*;
@@ -67,7 +66,6 @@ import net.minecraft.world.waypoints.TrackedWaypoint;
 import static combatant.client.features.theme.Theme.theme;
 
 @HudElementRegister(order = 40)
-@ConfigSingleton
 public final class CustomBar extends AbstractHudElement {
 
     public static final CustomBar INSTANCE = new CustomBar();

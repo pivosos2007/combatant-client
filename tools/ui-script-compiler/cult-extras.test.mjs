@@ -62,7 +62,7 @@ try {
   ok(CultGradientHeading.prototype instanceof abstract.AbstractSurfaceComponent, 'gradient heading extends surface');
   ok(CultMinimalCard.prototype instanceof abstract.AbstractSurfaceComponent, 'minimal card extends surface');
   ok(CultTextureCard.prototype instanceof abstract.AbstractSurfaceComponent, 'texture card extends surface');
-  eq(Object.keys(cultKit).length, 30, 'thirty Cult kit elements');
+  eq(Object.keys(cultKit).length, 31, 'thirty-one Cult kit elements');
   for (const [name, value] of [
     ['BgAnimateButton', CultBgAnimateButton], ['BorderBeamButton', CultBorderBeamButton],
     ['BorderBeamCard', CultBorderBeamCard], ['TextureButton', CultTextureButton],

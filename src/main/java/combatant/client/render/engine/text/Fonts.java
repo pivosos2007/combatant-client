@@ -43,7 +43,19 @@ public enum Fonts {
     private static FontFace selectedFace;
     private static FontFace defaultFace;
     private static TextRenderer defaultRenderer;
+    private static FontFace cachedDefaultFace;
+    private static long cachedDefaultStamp = Long.MIN_VALUE;
+    private static TextRenderer cachedDefaultRenderer;
     private static volatile long generation;
+    private static final int RENDERER_CACHE_SLOTS = 64;
+    private static final int RENDERER_CACHE_MASK = RENDERER_CACHE_SLOTS - 1;
+    private record EnumRendererEntry(long stamp, TextRole role, Enum<?> asset, TextRenderer fallback,
+                                     TextRenderer renderer) { }
+    private record InfoRendererEntry(long stamp, TextRole role, FontInfo request, TextRenderer fallback,
+                                     TextRenderer renderer) { }
+    private static final EnumRendererEntry[] ENUM_RENDERERS = new EnumRendererEntry[RENDERER_CACHE_SLOTS];
+    private static final InfoRendererEntry[] INFO_RENDERERS = new InfoRendererEntry[RENDERER_CACHE_SLOTS];
+    private static long rendererStamp() { return generation + typographyRevision(); }
 
     private record Catalog(long revision, List<FontFamily> families, Map<FontFamily.Id, FontFamily> byId,
                            Map<String, FontFamily> byName,
@@ -322,9 +334,19 @@ public enum Fonts {
     }
 
     public static TextRenderer renderer(TextRole role, FontInfo request, TextRenderer fallback) {
+        long stamp = rendererStamp();
+        int slot = ((role != null ? role.ordinal() * 31 : 17) * 31
+                + (request != null ? request.hashCode() : 0)) & RENDERER_CACHE_MASK;
+        InfoRendererEntry entry = INFO_RENDERERS[slot];
+        if (entry != null && entry.stamp == stamp && entry.role == role
+                && java.util.Objects.equals(entry.request, request) && entry.fallback == fallback) {
+            return entry.renderer;
+        }
         FontInfo authored = request != null ? request : (role != null ? role : TextRole.BODY).defaultFont();
         FontFace preferred = resolveFace(authored);
-        return rendererSelected(resolveTextFace(role, authored, preferred), preferred, fallback);
+        TextRenderer resolved = rendererSelected(resolveTextFace(role, authored, preferred), preferred, fallback);
+        INFO_RENDERERS[slot] = new InfoRendererEntry(stamp, role, request, fallback, resolved);
+        return resolved;
     }
 
     public static TextRenderer renderer(Enum<?> asset, TextRenderer fallback) {
@@ -332,9 +354,19 @@ public enum Fonts {
     }
 
     public static TextRenderer renderer(TextRole role, Enum<?> asset, TextRenderer fallback) {
+        long stamp = rendererStamp();
+        int slot = ((role != null ? role.ordinal() * 31 : 17) * 31
+                + System.identityHashCode(asset) * 17 + System.identityHashCode(fallback)) & RENDERER_CACHE_MASK;
+        EnumRendererEntry entry = ENUM_RENDERERS[slot];
+        if (entry != null && entry.stamp == stamp && entry.role == role
+                && entry.asset == asset && entry.fallback == fallback) {
+            return entry.renderer;
+        }
         FontFace preferred = catalog.assets().get(asset);
         if (preferred == null) return fallback != null ? fallback : TextRenderer.get();
-        return rendererSelected(resolveTextFace(role, preferred.info, preferred), preferred, fallback);
+        TextRenderer resolved = rendererSelected(resolveTextFace(role, preferred.info, preferred), preferred, fallback);
+        ENUM_RENDERERS[slot] = new EnumRendererEntry(stamp, role, asset, fallback, resolved);
+        return resolved;
     }
 
     private static FontFace resolveTextFace(TextRole role, FontInfo request, FontFace preferred) {
@@ -476,9 +508,18 @@ public enum Fonts {
     }
 
     static TextRenderer defaultRenderer() {
+        FontFace selected = selectedFace;
+        if (selected == null) return defaultRenderer != null ? defaultRenderer : VanillaTextRenderer.INSTANCE;
+        long stamp = rendererStamp();
+        if (cachedDefaultRenderer != null && cachedDefaultStamp == stamp && cachedDefaultFace == selected) {
+            return cachedDefaultRenderer;
+        }
         TextRenderer fallback = defaultRenderer != null ? defaultRenderer : VanillaTextRenderer.INSTANCE;
-        if (selectedFace == null) return fallback;
-        FontFace face = resolveTextFace(TextRole.BODY, selectedFace.info, selectedFace);
-        return rendererSelected(face, selectedFace, fallback);
+        FontFace face = resolveTextFace(TextRole.BODY, selected.info, selected);
+        TextRenderer resolved = rendererSelected(face, selected, fallback);
+        cachedDefaultFace = selected;
+        cachedDefaultStamp = stamp;
+        cachedDefaultRenderer = resolved;
+        return resolved;
     }
 }

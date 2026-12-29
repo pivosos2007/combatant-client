@@ -10,7 +10,6 @@ package combatant.client.config.model;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import combatant.client.config.values.BooleanValue;
-import combatant.client.features.gui.clickgui.settings.BooleanSetting;
 import combatant.client.runtime.error.ErrorHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -50,10 +49,6 @@ class SettingAvailabilityAndRestrictionsTest {
         assertEquals("value.restricted", status.blockingReason().code());
 
         assertEquals("value.restricted", value.blockingReason().code());
-        BooleanSetting setting = new BooleanSetting("indep", value);
-        assertFalse(setting.isEditable());
-        assertFalse(setting.isAvailable());
-        assertEquals("value.restricted", setting.getBlockingReason().code());
     }
 
     @Test

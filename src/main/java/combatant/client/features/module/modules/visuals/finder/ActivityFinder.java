@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.visuals.finder;
+
+import combatant.client.features.module.ModuleText;
 import combatant.client.config.SettingId;
 import java.util.List;
 import combatant.client.config.values.BooleanGroupValue;
@@ -137,7 +139,7 @@ public final class ActivityFinder extends Module implements WorldRenderContribut
             entry.lastSeenMs = now;
             if (now - entry.lastAlertMs >= alertCooldownSeconds.get() * 1000L) {
                 entry.lastAlertMs = now;
-                FinderAlerts.found(getDisplayName(), signal.kind,
+                FinderAlerts.found(ModuleText.displayName(this), signal.kind,
                         signal.pos.getX(), signal.pos.getY(), signal.pos.getZ(),
                         chatAlerts.get(), soundAlerts.get());
             }

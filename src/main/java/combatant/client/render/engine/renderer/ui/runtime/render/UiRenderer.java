@@ -19,6 +19,8 @@ import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetResolver;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiPropBits;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiRuntimeInputHost;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiLayerClip;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
@@ -61,10 +63,10 @@ public final class UiRenderer {
      * The TEXT paint node must be the origin or its descendant and carry only presentation.
      * The host is the sole source of draft/preedit; the binding never stores private text.
      */
-    public record NativeEditorPaint(UiRuntimeInputHost host, UiNode origin, UiNode paintNode,
+    public record EditorPaint(UiRuntimeInputHost host, UiNode origin, UiNode paintNode,
                                     int selectionColor, int compositionColor, int focusedCompositionColor,
                                     int caretColor, float caretWidth, boolean caretVisible) {
-        public NativeEditorPaint {
+        public EditorPaint {
             java.util.Objects.requireNonNull(host);
             java.util.Objects.requireNonNull(origin);
             java.util.Objects.requireNonNull(paintNode);
@@ -72,7 +74,7 @@ public final class UiRenderer {
                 throw new IllegalArgumentException("Invalid native editor paint binding");
         }
 
-        @Override public String toString() { return "NativeEditorPaint"; }
+        @Override public String toString() { return "EditorPaint"; }
     }
 
     /** Per-run render state so nested isolated layer replays never share stacks. */
@@ -82,6 +84,7 @@ public final class UiRenderer {
         final boolean[] pushedClips;
         final boolean[] pushedLayerClips;
         final UiEffectStack.Scope[] scopes;
+        final UiBounds[] savedClips;
 
         Scratch(int capacity) {
             nodeContexts = new UiRenderContext[capacity];
@@ -89,7 +92,29 @@ public final class UiRenderer {
             pushedClips = new boolean[capacity];
             pushedLayerClips = new boolean[capacity];
             scopes = new UiEffectStack.Scope[capacity];
+            savedClips = new UiBounds[capacity];
         }
+    }
+
+    private static UiBounds intersectClip(UiBounds parent, UiBounds pushed) {
+        if (parent == null) return pushed;
+        float x = Math.max(parent.x(), pushed.x());
+        float y = Math.max(parent.y(), pushed.y());
+        float right = Math.min(parent.x() + parent.width(), pushed.x() + pushed.width());
+        float bottom = Math.min(parent.y() + parent.height(), pushed.y() + pushed.height());
+        return new UiBounds(x, y, Math.max(0.0f, right - x), Math.max(0.0f, bottom - y));
+    }
+
+    private static boolean outsideClip(UiBounds logical, UiRenderContext context, UiBounds clip, float margin) {
+        if (clip == null) return false;
+        UiRenderTransform transform = context.transform();
+        float scale = transform.scale();
+        float x = transform.x(logical.x());
+        float y = transform.y(logical.y());
+        float w = logical.width() * scale;
+        float h = logical.height() * scale;
+        return x + w + margin <= clip.x() || x - margin >= clip.x() + clip.width()
+                || y + h + margin <= clip.y() || y - margin >= clip.y() + clip.height();
     }
 
     /** Lexical effect state captured when a translucent layer is scheduled for later replay. */
@@ -138,13 +163,13 @@ public final class UiRenderer {
      * painted (not visited, inactive, clipped or unsupported); never replay authored draft text.
      * The caller must fence tree publication and host ownership for the synchronous render call.
      */
-    public boolean render(UiNode root, UiRenderContext context, NativeEditorPaint editor) {
+    public boolean render(UiNode root, UiRenderContext context, EditorPaint editor) {
         return render(root, context, editor, scopedAssetAccess);
     }
 
     /** Explicit access overrides the document-scoped default for this call. Null disables versioned
      * texture acquisition; non-null access must belong to the same registry. */
-    public boolean render(UiNode root, UiRenderContext context, NativeEditorPaint editor,
+    public boolean render(UiNode root, UiRenderContext context, EditorPaint editor,
                           UiAssetTextureAccess assetAccess) {
         if (root == null || context == null || context.commands() == null) return false;
         if (assetAccess != null && (assetRegistry == null || assetAccess.registry() != assetRegistry)) {
@@ -185,7 +210,7 @@ public final class UiRenderer {
      * @param ambientEffects lexical effects captured when the layer was scheduled
      */
     private boolean executeRange(UiRenderProgram tape, Scratch scratch, int startPc, int endPc,
-                                 int replayRootPc, UiRenderContext context, NativeEditorPaint editor,
+                                 int replayRootPc, UiRenderContext context, EditorPaint editor,
                                  UiAssetTextureAccess assetAccess, UiRendererSubsystem.IsolatedLayerWriter writer,
                                  AmbientEffects ambientEffects) {
         UiEffectStack effects = context.commands().effects();
@@ -193,6 +218,7 @@ public final class UiRenderer {
         UiEffectStack.Scope ambientScope = null;
         int depth = 0;
         boolean editorPainted = false;
+        UiBounds activeClip = null;
         try {
             if (ambientEffects != null) ambientScope = effects.pushState(ambientEffects.scope(), ambientEffects.role());
             for (int pc = startPc; pc < endPc; pc++) {
@@ -208,6 +234,7 @@ public final class UiRenderer {
                     boolean layer = node.style().layer();
                     leave(scratch, leaving);
                     --depth;
+                    activeClip = scratch.savedClips[leaving];
                     if (layer && writer == null) flushLayerBoundary();
                     continue;
                 }
@@ -221,8 +248,20 @@ public final class UiRenderer {
                 UiBounds bounds = paintBounds(node);
                 boolean isLayer = style.layer();
                 boolean replayRoot = pc == replayRootPc;
-                float opacity = clamp01(style.opacity() * node.props().number("runtimeOpacity", 1f)
-                        * UiReactiveVisual.opacity(node));
+                UiProps nodeProps = node.props();
+                long propFeatures = nodeProps.features();
+                float opacity = style.opacity();
+                if (opacity <= 0.0f && !replayRoot) {
+                    pc = tape.jump[pc] - 1;
+                    continue;
+                }
+                if ((propFeatures & UiPropBits.RUNTIME_OPACITY) != 0L) {
+                    opacity *= nodeProps.number("runtimeOpacity", 1f);
+                }
+                if ((propFeatures & UiPropBits.OPACITY_REACTIVE) != 0L) {
+                    opacity *= UiReactiveVisual.opacity(node);
+                }
+                opacity = clamp01(opacity);
                 UiRenderContext baseContext;
                 if (isLayer) {
                     if (!replayRoot) {
@@ -268,9 +307,10 @@ public final class UiRenderer {
                     pc = tape.jump[pc] - 1;
                     continue;
                 }
-                UiRenderContext nodeContext = UiLayerTransform.apply(node, bounds, baseContext, System.nanoTime());
+                UiRenderContext nodeContext = UiLayerTransform.apply(node, bounds, baseContext);
                 if (isLayer && !replayRoot && writer == null) flushLayerBoundary();
                 int nodeDepth = depth++;
+                scratch.savedClips[nodeDepth] = activeClip;
                 scratch.pushedClips[nodeDepth] = false;
                 scratch.pushedLayerClips[nodeDepth] = false;
                 scratch.scopes[nodeDepth] = null;
@@ -289,7 +329,11 @@ public final class UiRenderer {
                     }
                     scratch.pushedLayerClips[nodeDepth] = true;
                 }
-                boxRenderer.render(node, style, bounds, nodeContext, assetRegistry, assetAccess);
+                if (style.boxPaintFlags() != 0
+                        || (propFeatures & (UiPropBits.MATERIAL_RIPPLE | UiPropBits.BLUR_MASK
+                            | UiPropBits.BACKGROUND_PAINT | UiPropBits.BORDER_PAINT)) != 0L) {
+                    boxRenderer.render(node, style, bounds, nodeContext, assetRegistry, assetAccess);
+                }
 
                 UiRenderContext childContext = nodeContext;
                 if ((tape.flags[pc] & UiRenderProgram.VECTOR) != 0) {
@@ -315,21 +359,41 @@ public final class UiRenderer {
                         pc = tape.jump[pc] - 1;
                         continue;
                     }
+                    activeClip = intersectClip(activeClip, nodeContext.renderBounds(bounds));
                 }
 
                 try (var role = effects.active() ? effects.role(UiSurfaceRole.CONTENT) : null) {
                     if (editor != null && node == editor.paintNode()) {
-                        editorPainted = UiNativeTextEditorRenderer.paint(textRenderer, clipStack, editor,
+                        editorPainted = UiTextEditorRenderer.paint(textRenderer, clipStack, editor,
                                 bounds, style, nodeContext);
                         continue;
                     }
                     switch (tape.drawCode[pc]) {
-                        case UiRenderProgram.DRAW_TEXT -> textNodeRenderer.render(node, bounds, style, nodeContext);
-                        case UiRenderProgram.DRAW_ASSET -> {
-                            UiAssetRef asset = assetResolver.resolve(node.props());
-                            imageRenderer.render(node, asset, bounds, nodeContext, assetAccess);
+                        case UiRenderProgram.DRAW_TEXT -> {
+                            long skipFeatures = UiPropBits.TEXT_GLOW | UiPropBits.TEXT_OFFSET
+                                    | UiPropBits.TEXT_MORPH | UiPropBits.VECTOR_RECT
+                                    | UiPropBits.COORDINATE_SPACE;
+                            if (activeClip == null || (nodeProps.features() & skipFeatures) != 0L
+                                    || !outsideClip(bounds, nodeContext, activeClip,
+                                            8.0f * nodeContext.transform().scale())) {
+                                textNodeRenderer.render(node, bounds, style, nodeContext);
+                            }
                         }
-                        case UiRenderProgram.DRAW_SHAPE -> shapeRenderer.render(node, bounds, nodeContext, assetRegistry, assetAccess);
+                        case UiRenderProgram.DRAW_ASSET -> {
+                            if (activeClip == null
+                                    || (nodeProps.features() & (UiPropBits.IMAGE_PLACEMENT
+                                        | UiPropBits.IMAGE_POSITION | UiPropBits.RENDER_SIZE)) != 0L
+                                    || !outsideClip(bounds, nodeContext, activeClip, 1.0f)) {
+                                UiAssetRef asset = assetResolver.resolve(nodeProps);
+                                imageRenderer.render(node, asset, bounds, nodeContext, assetAccess);
+                            }
+                        }
+                        case UiRenderProgram.DRAW_SHAPE -> {
+                            if (activeClip == null
+                                    || !shapeRenderer.clipCullable(node, bounds, nodeContext, activeClip)) {
+                                shapeRenderer.render(node, bounds, nodeContext, assetRegistry, assetAccess);
+                            }
+                        }
                         case UiRenderProgram.DRAW_CONNECTOR -> connectorRenderer.render(node, bounds, nodeContext);
                         case UiRenderProgram.DRAW_PATH -> pathNodeRenderer.render(node, bounds, nodeContext);
                         case UiRenderProgram.DRAW_ITEM -> itemRenderer.render(node, bounds, nodeContext);

@@ -18,7 +18,7 @@ import combatant.client.render.engine.postprocess.PostProcessRenderResult;
 import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -29,6 +29,7 @@ import java.util.List;
 @PostProcessRegister
 public final class WorldHitBubbles implements PostProcessRegionedPass {
     private final Matrix4f viewProjection = new Matrix4f();
+    private final Vector4f projected = new Vector4f();
     public static final int MAX_BUBBLES = 16;
     private static final ShaderUniformBindings.Block BLOCK = ShaderUniformBindings.block("HitBubbles");
     private static final ShaderUniformBindings.Writer WRITER = BLOCK.writer();
@@ -77,13 +78,12 @@ public final class WorldHitBubbles implements PostProcessRegionedPass {
         if (camera == null || !matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) {
             return PostProcessRenderResult.NONE;
         }
-        Vector4f projected = new Vector4f();
         int count = 0;
-        NativeDrawScissor region = null;
+        DrawScissor region = null;
         boolean regionValid = allowLocalRegion;
         for (Ripple ripple : batch.ripples) {
-            Vec3 relative = ripple.center.subtract(camera);
-            viewProjection.transform(projected.set((float) relative.x, (float) relative.y, (float) relative.z, 1));
+            WorldCameraSpace.setRelative(projected, ripple.center, camera);
+            viewProjection.transform(projected);
             if (!(projected.w > 0.0001f)) continue;
             float x = projected.x / projected.w * 0.5f + 0.5f;
             float y = projected.y / projected.w * 0.5f + 0.5f;
@@ -109,9 +109,9 @@ public final class WorldHitBubbles implements PostProcessRegionedPass {
                         int right = (int) Math.clamp(Math.ceil(centerX + rx + 2.0), 0.0, width);
                         int top = (int) Math.clamp(Math.floor(centerY - ry - 2.0), 0.0, height);
                         int bottom = (int) Math.clamp(Math.ceil(centerY + ry + 2.0), 0.0, height);
-                        NativeDrawScissor piece = right > left && bottom > top
-                                ? new NativeDrawScissor(left, top, right - left, bottom - top)
-                                : new NativeDrawScissor(0, 0, 0, 0);
+                        DrawScissor piece = right > left && bottom > top
+                                ? new DrawScissor(left, top, right - left, bottom - top)
+                                : new DrawScissor(0, 0, 0, 0);
                         region = region == null ? piece : WorldPostProcessRegion.union(region, piece);
                         if (region == null) regionValid = false;
                     }

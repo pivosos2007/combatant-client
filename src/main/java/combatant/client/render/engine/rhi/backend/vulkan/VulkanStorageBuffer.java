@@ -49,7 +49,7 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
     private final RhiStats stats;
     private final VulkanDevice ownerDevice;
     private final long allocator;
-    private NativeAllocation storage;
+    private BufferAllocation storage;
     private final long logicalSize;
     private final long uploadStride;
     /** Null for static and append-only allocations, which have a stable physical address. */
@@ -86,7 +86,7 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
         this.storage = allocate(physicalSize);
     }
 
-    private NativeAllocation allocate(long physicalSize) {
+    private BufferAllocation allocate(long physicalSize) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             int usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
                     | VK_BUFFER_USAGE_TRANSFER_SRC_BIT
@@ -126,7 +126,7 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
                         + " label=" + descriptor.label());
             }
 
-            NativeAllocation created = new NativeAllocation(pBuffer.get(0), pAllocation.get(0), info.pMappedData());
+            BufferAllocation created = new BufferAllocation(pBuffer.get(0), pAllocation.get(0), info.pMappedData());
             if (created.buffer() == 0L || created.allocation() == 0L
                     || (created.mappedAddress() == 0L && !descriptor.gpuOwned() && !descriptor.staticUpload())) {
                 if (created.buffer() != 0L && created.allocation() != 0L) {
@@ -211,7 +211,7 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
         VulkanCommandEncoder encoder = ownerDevice.createCommandEncoder();
         if (!(encoder instanceof IVulkanCommandEncoderAccess access) || access.combatant$renderPassActive())
             throw new IllegalStateException("Static SSBO copy must be recorded outside an active Vulkan render pass");
-        NativeAllocation staging = allocateUploadStaging(bytes);
+        BufferAllocation staging = allocateUploadStaging(bytes);
         try {
             ByteBuffer mapped = MemoryUtil.memByteBuffer(staging.mappedAddress(), (int) bytes);
             mapped.put(source);
@@ -242,7 +242,7 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
         }
     }
 
-    private NativeAllocation allocateUploadStaging(long bytes) {
+    private BufferAllocation allocateUploadStaging(long bytes) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkBufferCreateInfo bufferInfo = VkBufferCreateInfo.calloc(stack)
                     .sType$Default().size(bytes)
@@ -257,7 +257,7 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
             VmaAllocationInfo info = VmaAllocationInfo.calloc(stack);
             int result = vmaCreateBuffer(allocator, bufferInfo, allocationInfo, pBuffer, pAllocation, info);
             if (result != VK_SUCCESS) throw new IllegalStateException("Static SSBO staging allocation failed: " + result);
-            NativeAllocation output = new NativeAllocation(pBuffer.get(0), pAllocation.get(0), info.pMappedData());
+            BufferAllocation output = new BufferAllocation(pBuffer.get(0), pAllocation.get(0), info.pMappedData());
             if (output.mappedAddress() == 0L) {
                 vmaDestroyBuffer(allocator, output.buffer(), output.allocation());
                 throw new IllegalStateException("Static SSBO staging buffer is not mapped");
@@ -297,14 +297,14 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
 
     private void growUploadStorage(int uploadsPerSubmit) {
         long slots = Math.multiplyExact((long) SUBMIT_RING_SIZE, uploadsPerSubmit);
-        NativeAllocation replacement = allocate(Math.multiplyExact(uploadStride, slots));
-        NativeAllocation previous = storage;
+        BufferAllocation replacement = allocate(Math.multiplyExact(uploadStride, slots));
+        BufferAllocation previous = storage;
         storage = replacement;
         // Recorded descriptors retain the old VkBuffer. Retire it only after its submission completes.
         retire(previous);
     }
 
-    private void retire(NativeAllocation retired) {
+    private void retire(BufferAllocation retired) {
         ownerDevice.createCommandEncoder().queueForDestroy(
                 (Destroyable) () -> vmaDestroyBuffer(allocator, retired.buffer(), retired.allocation()));
     }
@@ -325,5 +325,5 @@ final class VulkanStorageBuffer implements RhiStorageBuffer {
         retire(storage);
     }
 
-    private record NativeAllocation(long buffer, long allocation, long mappedAddress) { }
+    private record BufferAllocation(long buffer, long allocation, long mappedAddress) { }
 }

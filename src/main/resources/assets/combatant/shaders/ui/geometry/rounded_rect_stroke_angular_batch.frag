@@ -11,6 +11,7 @@
 #include <combatant:shaders/ui/includes/ui_aa.glsl>
 #include <combatant:shaders/ui/includes/ui_geometry.glsl>
 #include <combatant:shaders/ui/includes/ui_stroke.glsl>
+#include <combatant:shaders/ui/includes/ui_effect_palette.glsl>
 
 layout(location = 1) in vec4 v_Local;
 
@@ -18,6 +19,7 @@ layout(location = 2) in vec4 v_Color;
 layout(location = 3) in vec4 v_Rect;
 layout(location = 4) in vec4 v_Params;
 layout(location = 5) in vec4 v_Params2;
+layout(location = 6) in vec4 v_Params3;
 
 layout(location = 0) out vec4 fragColor;
 
@@ -69,14 +71,16 @@ void main() {
     float head = 1.0 - smoothstep(0.0, 0.145, circularDistance(phase, offset));
     float tail = 1.0 - smoothstep(0.02, 0.46, circularDistance(phase, wrap01(offset - 0.20)));
 
-    vec3 start = v_Color.rgb;
-    vec3 end = v_Params2.rgb;
-    vec3 dim = mix(start * 0.58, vec3(0.0), 0.10);
-    vec3 body = mix(dim, start, 0.45 + 0.42 * tail);
-    vec3 hot = mix(end, vec3(1.0), 0.30);
+    int stopCount = clamp(int(floor(v_Params2.y + 0.5)), 2, 16);
+    vec4 first = uiPalette(0);
+    vec4 last = uiPalette(stopCount - 1);
+    vec3 baseColor = stopCount > 2 ? uiPaletteRamp(0, stopCount, phase) : first.rgb;
+    vec3 dim = mix(baseColor * 0.58, vec3(0.0), 0.10);
+    vec3 body = mix(dim, baseColor, 0.45 + 0.42 * tail);
+    vec3 hot = mix(last.rgb, vec3(1.0), 0.30);
     vec3 color = mix(body, hot, head);
 
-    float alpha = mix(v_Color.a * 0.58, max(v_Color.a, v_Params2.a), max(head, tail * 0.52));
+    float alpha = mix(first.a * 0.58, max(first.a, last.a), max(head, tail * 0.52));
     fragColor = vec4(color, alpha * a);
 #ifdef COMBATANT_ANALYTIC_CLIP
     vec2 clipPixel = uScreen.zw / max(uScreen.xy, vec2(1.0));

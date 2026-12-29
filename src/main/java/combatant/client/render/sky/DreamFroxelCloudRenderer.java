@@ -459,7 +459,7 @@ public final class DreamFroxelCloudRenderer implements AutoCloseable {
     }
 
     private static boolean supported(CombatantRhi rhi) {
-        return rhi != null && rhi.capabilities().nativeComputeSubmission()
+        return rhi != null && rhi.capabilities().computeSubmission()
                 && rhi.capabilities().shaderStorageBuffers()
                 && rhi.capabilities().imageLoadStore()
                 && rhi.advancedShaders().supports(RhiShaderStage.COMPUTE);

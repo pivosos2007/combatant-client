@@ -16,15 +16,15 @@ import org.jetbrains.annotations.Nullable;
  * intersection and bottom-left coordinate conversion. Restoring uses the global scissor state
  * and falls back to disabling scissor when no clip is active. No GPU state is validated.
  */
-public record RhiScissorPlan(@Nullable NativeDrawScissor requested, int targetWidth, int targetHeight) {
+public record RhiScissorPlan(@Nullable DrawScissor requested, int targetWidth, int targetHeight) {
     /** Resolves the effective command clip without allocating a plan record. */
-    public static @Nullable NativeDrawScissor effective(@Nullable NativeDrawScissor requested,
+    public static @Nullable DrawScissor effective(@Nullable DrawScissor requested,
                                                        int targetWidth, int targetHeight) {
         return requested == null ? null : requested.intersectTarget(targetWidth, targetHeight);
     }
 
     /** Enables a resolved scissor clip using the target's bottom-left origin. */
-    public static void apply(RenderPass pass, NativeDrawScissor clip, int targetHeight) {
+    public static void apply(RenderPass pass, DrawScissor clip, int targetHeight) {
         pass.enableScissor(clip.x(), clip.glY(targetHeight), clip.width(), clip.height());
     }
 
@@ -39,12 +39,12 @@ public record RhiScissorPlan(@Nullable NativeDrawScissor requested, int targetWi
      * Resolves the effective command clip, or null when the command has no scissor request.
      * An empty intersection is returned as an empty scissor and must not issue a draw.
      */
-    public @Nullable NativeDrawScissor effective() {
+    public @Nullable DrawScissor effective() {
         return effective(requested, targetWidth, targetHeight);
     }
 
     /** Enables the resolved scissor on the pass using the target's bottom-left origin. */
-    public void apply(RenderPass pass, NativeDrawScissor clip) {
+    public void apply(RenderPass pass, DrawScissor clip) {
         apply(pass, clip, targetHeight);
     }
 

@@ -13,7 +13,7 @@ import combatant.client.render.engine.renderer.ui.clip.UiClipRecords;
 import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.rhi.RhiDrawCommand;
 import combatant.client.render.engine.rhi.resource.ReadOnlyTableArena;
-import combatant.client.render.engine.rhi.shader.NativeUniformBinding;
+import combatant.client.render.engine.rhi.shader.PipelineUniformBinding;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 
@@ -28,9 +28,9 @@ public enum UiClipUniforms {
     private static final int[] NO_INDICES = new int[0];
     private static final int EXPECTED_WRITES_PER_FRAME = 128;
 
-    public static NativeUniformBinding writeRect(int binding, UiRect bounds) {
+    public static PipelineUniformBinding writeRect(int binding, UiRect bounds) {
         RECT_WRITER.vec4("uClipRect", bounds.x(), bounds.y(), bounds.width(), bounds.height());
-        return new NativeUniformBinding(binding, CombatantRenderSystem.uniforms().write(
+        return new PipelineUniformBinding(binding, CombatantRenderSystem.uniforms().write(
                 "Combatant - UI Clip Rect", RECT_BLOCK.size(), EXPECTED_WRITES_PER_FRAME, RECT_WRITER));
     }
 
@@ -42,9 +42,9 @@ public enum UiClipUniforms {
     }
 
     /** Sampled table metadata; both the range and the returned uniform belong to the current frame. */
-    public static NativeUniformBinding writeSampledRange(int binding, ReadOnlyTableArena.Slice table) {
+    public static PipelineUniformBinding writeSampledRange(int binding, ReadOnlyTableArena.Slice table) {
         if (binding < 0) throw new IllegalArgumentException("Invalid clip range binding");
-        return new NativeUniformBinding(binding, writeRange(table));
+        return new PipelineUniformBinding(binding, writeRange(table));
     }
 
     private static GpuBufferSlice writeRange(ReadOnlyTableArena.Slice table) {

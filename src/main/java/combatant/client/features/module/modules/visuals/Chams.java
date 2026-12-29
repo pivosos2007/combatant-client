@@ -18,7 +18,7 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.config.values.*;
-import combatant.client.features.gui.preview.VisualPreviewRuntime;
+import combatant.client.features.gui.preview.VisualPreviewData;
 import combatant.client.features.gui.preview.WorldRequiredVisualPreview;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
@@ -45,10 +45,8 @@ import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
 import combatant.client.render.engine.uniform.impl.HandGhostingUniforms;
-import combatant.client.render.engine.uniform.impl.HandGlassUniforms;
 import combatant.client.render.engine.uniform.impl.HandMetallicUniforms;
-import combatant.client.render.engine.uniform.impl.HandRiftUniforms;
-import combatant.client.render.engine.uniform.impl.HandSmokeUniforms;
+import combatant.client.render.engine.uniform.impl.HandPlasmaUniforms;
 import combatant.client.render.helpers.TickDelta;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
@@ -93,12 +91,13 @@ public class Chams extends Module implements PostProcessManager.Owner {
     private static final String SETTING_SHADOW_STRENGTH = "shadow_strength";
     private static final String SETTING_EDGE_WIDTH = "edge_width";
     private static final String SETTING_QUALITY = "quality";
-    private static final String SETTING_SMOKE_OCTAVES = "smoke_octaves";
-    private static final String SETTING_SMOKE_SPEED = "smoke_speed";
-    private static final String SETTING_SMOKE_SCALE = "smoke_scale";
-    private static final String SETTING_SMOKE_CONTRAST = "smoke_contrast";
-    private static final String SETTING_SMOKE_SWIRL = "smoke_swirl";
-    private static final String SETTING_SMOKE_DENSITY = "smoke_density";
+    private static final String SETTING_PLASMA_DETAIL = "plasma_detail";
+    private static final String SETTING_PLASMA_SPEED = "plasma_speed";
+    private static final String SETTING_PLASMA_SCALE = "plasma_scale";
+    private static final String SETTING_PLASMA_CONTRAST = "plasma_contrast";
+    private static final String SETTING_PLASMA_SWIRL = "plasma_swirl";
+    private static final String SETTING_PLASMA_EDGE = "plasma_edge";
+    private static final String SETTING_PLASMA_ITEM_COLOR = "plasma_item_color";
     private static final String SETTING_METALLIC_BASE = "metallic_base";
     private static final String SETTING_METALLIC_HIGHLIGHT = "metallic_highlight";
     private static final String SETTING_METALLIC_INTENSITY = "metallic_intensity";
@@ -109,10 +108,6 @@ public class Chams extends Module implements PostProcessManager.Owner {
     private static final String SETTING_METALLIC_BRUSHED_LINES = "metallic_brushed_lines";
     private static final String SETTING_METALLIC_FLAKES = "metallic_flakes";
     private static final String SETTING_METALLIC_PRISM = "metallic_prism";
-    private static final String SETTING_RIFT_DISTORTION = "rift_distortion";
-    private static final String SETTING_RIFT_FIELD_WIDTH = "rift_field_width";
-    private static final String SETTING_RIFT_FLOW_SPEED = "rift_flow_speed";
-    private static final String SETTING_RIFT_CAUSTICS = "rift_caustics";
     private static final String SETTING_GHOSTING = "ghosting";
     private static final String SETTING_GHOSTING_STRENGTH = "ghosting_strength";
     private static final String SETTING_GHOSTING_DURATION = "ghosting_duration";
@@ -137,7 +132,7 @@ public class Chams extends Module implements PostProcessManager.Owner {
     private static final String SETTING_FILL_GRADIENT_SPAN = "fill_gradient_span";
     private final Minecraft mc = Minecraft.getInstance();
     @SettingId(SETTING_MODE) private final ModeValue mode =
-            new ModeValue("handChamsMode", "Smoke", "Smoke", "Metallic", "Glass", "Rift", "ClearGlass", "GlowOutline", "Flame", "Hologram");
+            new ModeValue("handChamsMode", "Plasma", "Metallic", "ClearGlass", "GlowOutline", "Flame", "Hologram", "Plasma");
 
     @SettingId(SETTING_HANDS) private final BooleanValue hands =
             new BooleanValue("chamsHands", true);
@@ -177,21 +172,23 @@ public class Chams extends Module implements PostProcessManager.Owner {
     @SettingId(SETTING_SHADOW_STRENGTH) private final NumberValue<Float> shadowStrength =
             new NumberValue<Float>("handChamsShadowStrength", 1.0f, 0.0f, 4.0f).visibleWhen(this::isShadowVisible);
     @SettingId(SETTING_EDGE_WIDTH) private final NumberValue<Float> edgeWidth =
-            new NumberValue<Float>("handChamsEdgeWidth", 10.0f, 0.0f, 36.0f).visibleWhen(this::isEdgeMaterialMode);
+            new NumberValue<Float>("handChamsEdgeWidth", 10.0f, 0.0f, 36.0f).visibleWhen(this::hasSurfaceEffects);
     @SettingId(SETTING_QUALITY) private final NumberValue<Integer> quality =
-            new NumberValue<Integer>("handChamsQuality", 2, 1, 4).visibleWhen(this::isHandEffectMode);
-    @SettingId(SETTING_SMOKE_OCTAVES) private final NumberValue<Integer> smokeOctaves =
-            new NumberValue<Integer>("handChamsSmokeOctaves", 4, 1, 6).visibleWhen(this::isSmokeMode);
-    @SettingId(SETTING_SMOKE_SPEED) private final NumberValue<Float> smokeSpeed =
-            new NumberValue<Float>("chamsSmokeSpeed", 0.72f, 0.0f, 3.0f).visibleWhen(this::isSmokeMode);
-    @SettingId(SETTING_SMOKE_SCALE) private final NumberValue<Float> smokeScale =
-            new NumberValue<Float>("handChamsSmokeScale", 4.4f, 1.0f, 12.0f).visibleWhen(this::isSmokeMode);
-    @SettingId(SETTING_SMOKE_CONTRAST) private final NumberValue<Float> smokeContrast =
-            new NumberValue<Float>("handChamsSmokeContrast", 1.12f, 0.35f, 2.4f).visibleWhen(this::isSmokeMode);
-    @SettingId(SETTING_SMOKE_SWIRL) private final NumberValue<Float> smokeSwirl =
-            new NumberValue<Float>("handChamsSmokeSwirl", 0.85f, 0.0f, 2.5f).visibleWhen(this::isSmokeMode);
-    @SettingId(SETTING_SMOKE_DENSITY) private final NumberValue<Float> smokeDensity =
-            new NumberValue<Float>("handChamsSmokeDensity", 1.0f, 0.2f, 2.5f).visibleWhen(this::isSmokeMode);
+            new NumberValue<Integer>("handChamsQuality", 2, 1, 4).visibleWhen(this::hasSurfaceEffects);
+    @SettingId(SETTING_PLASMA_DETAIL) private final NumberValue<Integer> plasmaDetail =
+            new NumberValue<Integer>("handChamsPlasmaDetail", 4, 2, 6).visibleWhen(this::isPlasmaMode);
+    @SettingId(SETTING_PLASMA_SPEED) private final NumberValue<Float> plasmaSpeed =
+            new NumberValue<Float>("handChamsPlasmaSpeed", 0.85f, 0.0f, 3.0f).visibleWhen(this::isPlasmaMode);
+    @SettingId(SETTING_PLASMA_SCALE) private final NumberValue<Float> plasmaScale =
+            new NumberValue<Float>("handChamsPlasmaScale", 4.2f, 1.0f, 12.0f).visibleWhen(this::isPlasmaMode);
+    @SettingId(SETTING_PLASMA_CONTRAST) private final NumberValue<Float> plasmaContrast =
+            new NumberValue<Float>("handChamsPlasmaContrast", 1.15f, 0.35f, 2.4f).visibleWhen(this::isPlasmaMode);
+    @SettingId(SETTING_PLASMA_SWIRL) private final NumberValue<Float> plasmaSwirl =
+            new NumberValue<Float>("handChamsPlasmaSwirl", 0.9f, 0.0f, 2.5f).visibleWhen(this::isPlasmaMode);
+    @SettingId(SETTING_PLASMA_EDGE) private final NumberValue<Float> plasmaEdge =
+            new NumberValue<Float>("handChamsPlasmaEdge", 1.0f, 0.0f, 2.0f).visibleWhen(this::isPlasmaMode);
+    @SettingId(SETTING_PLASMA_ITEM_COLOR) private final BooleanValue plasmaItemColor =
+            new BooleanValue("handChamsPlasmaItemColor", false).visibleWhen(this::isPlasmaMode);
     @SettingId(SETTING_METALLIC_INTENSITY) private final NumberValue<Float> metallicIntensity =
             new NumberValue<Float>("handChamsMetallicIntensity", 1.35f, 0.0f, 5.0f).visibleWhen(this::isMetallicMode);
     @SettingId(SETTING_METALLIC_SHARPNESS) private final NumberValue<Float> metallicSharpness =
@@ -233,15 +230,6 @@ public class Chams extends Module implements PostProcessManager.Owner {
     @SettingId("clear_glass_tint_source") private final ModeValue clearGlassTintSource = new ModeValue("handChamsClearGlassTintSource", "Theme", "Theme", "Palette").visibleWhen(this::usesProjectionGlass);
     @SettingId("clear_glass_tint") private final NumberValue<Float> clearGlassTint = new NumberValue<Float>("handChamsClearGlassTint", 0.22f, 0.0f, 1.0f).visibleWhen(this::usesProjectionGlass);
     @SettingId("clear_glass_blur") private final NumberValue<Float> clearGlassBlur = new NumberValue<Float>("handChamsClearGlassBlur", 8.0f, 0.0f, 24.0f).visibleWhen(this::usesProjectionGlass);
-    @SettingId(SETTING_RIFT_DISTORTION) private final NumberValue<Float> riftDistortion =
-            new NumberValue<Float>("handChamsRiftDistortion", 9.0f, 0.0f, 24.0f).visibleWhen(this::isRiftMode);
-    @SettingId(SETTING_RIFT_FIELD_WIDTH) private final NumberValue<Float> riftFieldWidth =
-            new NumberValue<Float>("handChamsRiftFieldWidth", 30.0f, 6.0f, 72.0f).visibleWhen(this::isRiftMode);
-    @SettingId(SETTING_RIFT_FLOW_SPEED) private final NumberValue<Float> riftFlowSpeed =
-            new NumberValue<Float>("handChamsRiftFlowSpeed", 0.78f, 0.0f, 3.0f).visibleWhen(this::isRiftMode);
-    @SettingId(SETTING_RIFT_CAUSTICS) private final NumberValue<Float> riftCaustics =
-            new NumberValue<Float>("handChamsRiftCaustics", 1.15f, 0.0f, 3.0f).visibleWhen(this::isRiftMode);
-
     @SettingId(SETTING_GHOSTING) private final BooleanValue ghosting =
             new BooleanValue("handChamsGhosting", false);
     @CommonSetting("render.color_mode") @SettingId("ghosting_color_mode") private final EnumValue<AnimatedRenderColors.Mode> ghostingColorMode = new EnumValue<>("handChamsGhostingColorMode", AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.STATIC, AnimatedRenderColors.Mode.RAINBOW, AnimatedRenderColors.Mode.LIGHT_RAINBOW, AnimatedRenderColors.Mode.SKY, AnimatedRenderColors.Mode.FADE, AnimatedRenderColors.Mode.DOUBLE_COLOR, AnimatedRenderColors.Mode.ANALOGOUS, AnimatedRenderColors.Mode.THEME).visibleWhen(this::isGhostingVisible);
@@ -500,18 +488,18 @@ public class Chams extends Module implements PostProcessManager.Owner {
     }
 
     private boolean shouldRenderHand() {
-        if (VisualPreviewRuntime.isRenderingSubject()) return true;
+        if (VisualPreviewData.isRenderingSubject()) return true;
         Freecam fc = Modules.get(Freecam.class);
         return fc == null || !fc.isEnabled() || fc.renderHand();
     }
 
     private boolean isActiveForHandRender() {
         return WorldRequiredVisualPreview.available()
-                && (isEnabled() || VisualPreviewRuntime.isPreviewingModule("chams"));
+                && (isEnabled() || VisualPreviewData.isPreviewingModule("chams"));
     }
 
     private boolean isFirstPersonHandContext() {
-        return VisualPreviewRuntime.isRenderingSubject() || mc.options.getCameraType().isFirstPerson();
+        return VisualPreviewData.isRenderingSubject() || mc.options.getCameraType().isFirstPerson();
     }
 
     public void compositePreparedHandScene(float tickDelta) {
@@ -650,7 +638,7 @@ public class Chams extends Module implements PostProcessManager.Owner {
         return handMaskSampler;
     }
 
-    /** Smooth silhouette coverage for Metallic/Smoke, without blurring occupancy-cell lookups. */
+    /** Smooth silhouette coverage for Metallic/Plasma, without blurring occupancy-cell lookups. */
     private GpuSampler getHandMaterialMaskSampler() {
         return RenderSystem.getSamplerCache().getSampler(
                 AddressMode.CLAMP_TO_EDGE,
@@ -661,24 +649,16 @@ public class Chams extends Module implements PostProcessManager.Owner {
         );
     }
 
-    private boolean isSmokeMode() {
-        return "Smoke".equals(mode.get());
-    }
-
     private boolean isMetallicMode() {
         return "Metallic".equals(mode.get());
     }
 
-    private boolean isRiftMode() {
-        return "Rift".equals(mode.get());
-    }
-
-    private boolean isEdgeMaterialMode() {
-        return isSmokeMode() || isMetallicMode();
+    private boolean isPlasmaMode() {
+        return "Plasma".equals(mode.get());
     }
 
     private boolean hasColorFill() {
-        return hasSurfaceEffects() || isGlassMode() || isProjectionMode();
+        return hasSurfaceEffects() || isProjectionMode();
     }
 
     private boolean isClearGlassMode() {
@@ -696,11 +676,7 @@ public class Chams extends Module implements PostProcessManager.Owner {
             || (isFlameMode() && flameEffects.get(OPTION_GLASS)); }
 
     private boolean hasSurfaceEffects() {
-        return isHandEffectMode();
-    }
-
-    private boolean isHandEffectMode() {
-        return isEdgeMaterialMode() || isRiftMode();
+        return isMetallicMode() || isPlasmaMode();
     }
 
     private boolean isGlowVisible() {
@@ -717,10 +693,6 @@ public class Chams extends Module implements PostProcessManager.Owner {
 
     private boolean isCustomMetallicVisualColor() {
         return isMetallicMode() && "Custom".equals(visualColorSource.get());
-    }
-
-    public boolean isGlassMode() {
-        return "Glass".equals(mode.get());
     }
 
     private boolean isGhostingVisible() {
@@ -834,7 +806,7 @@ public class Chams extends Module implements PostProcessManager.Owner {
                 hologramOpacity.get(), hologramTransparency.get(), hologramScanlines.get(), hologramScanSpeed.get(),
                 hologramGlitch.get(), hologramFlicker.get()) : null;
         return handProjection.render(src, dst, maskView, scene, palette, glassPalette, glass, outline, flame, hologram, time,
-                TickDelta.frameDeltaSeconds(), mc.level, VisualPreviewRuntime.isRenderingSubject());
+                TickDelta.frameDeltaSeconds(), mc.level, VisualPreviewData.isRenderingSubject());
     }
 
     private static float[] handItemColor(ItemStack stack) {
@@ -864,48 +836,7 @@ public class Chams extends Module implements PostProcessManager.Owner {
         }
         handProjection.close();
 
-        if ("Glass".equals(mode.get())) {
-            int fillArgb = fillColor.getArgb();
-
-            HandPalette palette = materialPalette(fillArgb);
-            float fillR = channel(palette.primary(), 16);
-            float fillG = channel(palette.primary(), 8);
-            float fillB = channel(palette.primary(), 0);
-            float fillA = channel(fillArgb, 24);
-
-            int w = mc.getWindow().getWidth();
-            int h = mc.getWindow().getHeight();
-            float glassAlpha = clamp01(fillA);
-            float glassStrength = Math.max(0.0f, fillA * 4.0f);
-            float glassLevel = Math.min(glassStrength, 4.0f);
-
-            float edgeWidth = 12.0f + glassLevel * 2.25f;
-            float refractionPx = 5.5f + glassLevel * 2.35f;
-            float hazeStrength = 0.72f + Math.min(glassStrength, 3.0f) * 0.085f;
-            float frostBlurPx = 5.0f + glassLevel * 1.65f;
-            float bodyFrost = 0.48f + Math.min(glassStrength, 3.0f) * 0.105f;
-            float chromaticPx = 1.65f + glassLevel * 0.42f;
-            float edgeRefractionMul = 1.15f + glassLevel * 0.11f;
-            float clarity = 0.08f;
-
-            HandGlassUniforms.update(
-                    w, h, rawTime, edgeWidth,
-                    fillR, fillG, fillB, glassAlpha,
-                    glassStrength, refractionPx, hazeStrength, frostBlurPx,
-                    bodyFrost, chromaticPx, edgeRefractionMul, clarity,
-                    channel(palette.secondary(), 16), channel(palette.secondary(), 8),
-                    channel(palette.secondary(), 0), channel(palette.secondary(), 24),
-                    palette.mode(), palette.speed(), palette.span(), palette.angle()
-            );
-
-            FullScreenRenderer.begin("Combatant Hand Glass")
-                    .attachment(dst)
-                    .pipeline(HandEffectPipelines.HAND_GLASS)
-                    .uniform("HandGlass", HandGlassUniforms.get())
-                    .sampler("u_Src", src, PostProcessManager.getSampler())
-                    .sampler("u_Mask", maskView, getHandMaskSampler())
-                    .end();
-        } else if ("Metallic".equals(mode.get())) {
+        if (isMetallicMode()) {
             int fillArgb = fillColor.getArgb();
             int baseRgb = metallicBaseRgb();
             int hiRgb = metallicHighlightRgb();
@@ -968,77 +899,79 @@ public class Chams extends Module implements PostProcessManager.Owner {
                     .sampler("u_Mask", maskView, getHandMaterialMaskSampler())
                     .sampler("u_Occupancy", occupancyView, getHandMaskSampler())
                     .end();
-        } else if ("Rift".equals(mode.get())) {
-            int fillArgb = fillColor.getArgb();
-            int fillRgb = materialFillRgb();
-            HandPalette palette = materialPalette(AnimatedRenderColors.withAlpha(fillRgb, (fillArgb >>> 24) & 0xFF));
-            fillRgb = palette.primary();
-            int causticRgb = glowRgb(fillRgb);
-            int shadowRgb = shadowRgb(fillRgb);
-
-            float fillA = channel(fillArgb, 24);
-            float causticA = glow.get() ? glowAlpha.get() : 0.0f;
-            float shadowA = shadow.get() ? shadowAlpha.get() : 0.0f;
-            int w = mc.getWindow().getWidth();
-            int h = mc.getWindow().getHeight();
-
-            HandRiftUniforms.update(
-                    channel(fillRgb, 16), channel(fillRgb, 8), channel(fillRgb, 0), fillA,
-                    channel(causticRgb, 16), channel(causticRgb, 8), channel(causticRgb, 0), causticA,
-                    channel(shadowRgb, 16), channel(shadowRgb, 8), channel(shadowRgb, 0), shadowA,
-                    w, h, rawTime, riftFieldWidth.get(),
-                    riftDistortion.get(), riftFlowSpeed.get(), riftCaustics.get(), quality.get(),
-                    glowStrength.get(), shadowStrength.get(), 0.0f, 0.0f,
-                    channel(palette.secondary(), 16), channel(palette.secondary(), 8),
-                    channel(palette.secondary(), 0), channel(palette.secondary(), 24),
-                    palette.mode(), palette.speed(), palette.span(), palette.angle()
-            );
-
-            FullScreenRenderer.begin("Combatant Hand Rift")
-                    .attachment(dst)
-                    .pipeline(HandEffectPipelines.HAND_RIFT)
-                    .uniform("HandRift", HandRiftUniforms.get())
-                    .sampler("u_Src", src, PostProcessManager.getSampler())
-                    .sampler("u_Mask", maskView, getHandMaskSampler())
-                    .end();
         } else {
-            int fillArgb = fillColor.getArgb();
-            int fillRgb = materialFillRgb();
-            HandPalette palette = materialPalette(AnimatedRenderColors.withAlpha(fillRgb, (fillArgb >>> 24) & 0xFF));
-            fillRgb = palette.primary();
-            int glowRgb = glowRgb(fillRgb);
-            int shadowRgb = shadowRgb(fillRgb);
-
-            float fillA = channel(fillArgb, 24);
-            float glowA = glow.get() ? glowAlpha.get() : 0.0f;
-            float shadowA = shadow.get() ? shadowAlpha.get() : 0.0f;
-
-            int w = mc.getWindow().getWidth();
-            int h = mc.getWindow().getHeight();
-
-            HandSmokeUniforms.update(
-                    channel(fillRgb, 16), channel(fillRgb, 8), channel(fillRgb, 0), fillA,
-                    channel(glowRgb, 16), channel(glowRgb, 8), channel(glowRgb, 0), glowA,
-                    channel(shadowRgb, 16), channel(shadowRgb, 8), channel(shadowRgb, 0), shadowA,
-                    edgeWidth.get(), quality.get(), smokeOctaves.get(), rawTime * smokeSpeed.get(),
-                    w, h, smokeScale.get(), smokeContrast.get(),
-                    smokeSwirl.get(), glowStrength.get(), shadowStrength.get(), smokeDensity.get(),
-                    channel(palette.secondary(), 16), channel(palette.secondary(), 8),
-                    channel(palette.secondary(), 0), channel(palette.secondary(), 24),
-                    palette.mode(), palette.speed(), palette.span(), palette.angle(), rawTime
-            );
-
-            FullScreenRenderer.begin("Combatant Hand Smoke")
-                    .attachment(dst)
-                    .pipeline(HandEffectPipelines.HAND_SMOKE)
-                    .uniform("HandSmoke", HandSmokeUniforms.get())
-                    .sampler("u_Src", src, PostProcessManager.getSampler())
-                    .sampler("u_Mask", maskView, getHandMaterialMaskSampler())
-                    .end();
+            return renderPlasmaHands(src, dst, maskView, rawTime);
         }
 
         maskReady = false;
         return true;
+    }
+
+    /**
+     * Draws the procedural energy material for the {@code Plasma} mode.
+     *
+     * <p>Consumes the hand mask captured by {@link #renderPreparedHandScene(SubmitNodeStorage)}
+     * without clearing it; the caller owns the mask-ready transition. Colors use the shared hand
+     * palette so animated, gradient and item-derived variants produce the same UBO layout.
+     *
+     * @param src post-hand scene color attachment
+     * @param dst full-screen output attachment matching {@code src}
+     * @param maskView non-null hand coverage mask
+     * @param rawTime unscaled time in seconds; pattern time is multiplied by the flow-speed setting
+     * @return {@code true} after the composite pass has been submitted
+     */
+    private boolean renderPlasmaHands(GpuTextureView src, GpuTextureView dst, GpuTextureView maskView, float rawTime) {
+        int fillArgb = fillColor.getArgb();
+        int fillRgb = plasmaItemRgb(materialFillRgb());
+        HandPalette palette = materialPalette(AnimatedRenderColors.withAlpha(fillRgb, (fillArgb >>> 24) & 0xFF));
+        fillRgb = palette.primary();
+        int glowRgb = glowRgb(fillRgb);
+        int shadowRgb = shadowRgb(fillRgb);
+
+        float fillA = channel(fillArgb, 24);
+        float glowA = glow.get() ? glowAlpha.get() : 0.0f;
+        float shadowA = shadow.get() ? shadowAlpha.get() : 0.0f;
+        int w = mc.getWindow().getWidth();
+        int h = mc.getWindow().getHeight();
+
+        HandPlasmaUniforms.update(
+                channel(fillRgb, 16), channel(fillRgb, 8), channel(fillRgb, 0), fillA,
+                channel(glowRgb, 16), channel(glowRgb, 8), channel(glowRgb, 0), glowA,
+                channel(shadowRgb, 16), channel(shadowRgb, 8), channel(shadowRgb, 0), shadowA,
+                edgeWidth.get(), quality.get(), plasmaDetail.get(), rawTime * plasmaSpeed.get(),
+                w, h, plasmaScale.get(), plasmaContrast.get(),
+                plasmaSwirl.get(), glowStrength.get(), shadowStrength.get(), plasmaEdge.get(),
+                channel(palette.secondary(), 16), channel(palette.secondary(), 8),
+                channel(palette.secondary(), 0), channel(palette.secondary(), 24),
+                palette.mode(), palette.speed(), palette.span(), palette.angle(), rawTime
+        );
+
+        FullScreenRenderer.begin("Combatant Hand Plasma")
+                .attachment(dst)
+                .pipeline(HandEffectPipelines.HAND_PLASMA)
+                .uniform("HandPlasma", HandPlasmaUniforms.get())
+                .sampler("u_Src", src, PostProcessManager.getSampler())
+                .sampler("u_Mask", maskView, getHandMaterialMaskSampler())
+                .end();
+        return true;
+    }
+
+    /**
+     * Resolves the optional held-item tint for the {@code Plasma} mode.
+     *
+     * @param fallbackRgb opaque fallback color used when the option is disabled or both hands are empty
+     * @return an opaque RGB color derived from the main-hand item rarity, or the off-hand item when the main hand is empty
+     */
+    private int plasmaItemRgb(int fallbackRgb) {
+        if (!plasmaItemColor.get() || mc.player == null) return fallbackRgb;
+        ItemStack stack = mc.player.getMainHandItem();
+        if (stack.isEmpty()) stack = mc.player.getOffhandItem();
+        if (stack.isEmpty()) return fallbackRgb;
+        float[] color = RarityColorUtil.INSTANCE.getRarityColor(stack);
+        int r = Math.round(clamp01(color[0]) * 255.0f);
+        int g = Math.round(clamp01(color[1]) * 255.0f);
+        int b = Math.round(clamp01(color[2]) * 255.0f);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
     private boolean renderGhosting(PostProcessExecutionContext execution) {
@@ -1276,7 +1209,7 @@ public class Chams extends Module implements PostProcessManager.Owner {
 
         @Override
         public int getPriority() {
-            // Must run after HandsPass so the trail is composited over Smoke/Metallic/Glass.
+            // Must run after HandsPass so the trail is composited over the active hand material.
             return 20;
         }
 

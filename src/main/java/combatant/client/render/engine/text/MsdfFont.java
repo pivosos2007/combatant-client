@@ -187,7 +187,7 @@ public final class MsdfFont implements GlyphFont {
 
         // Use GSUB/GPOS advances only if every positioned glyph exists in this
         // atlas. Otherwise retain the old Unicode path without missing quads.
-        try (OpenTypeShaper.ShapedRun run = shaped(string.substring(0, safeLength))) {
+        try (OpenTypeShaper.ShapedRun run = shaped(safeLength == string.length() ? string : string.substring(0, safeLength))) {
             if (run != null) {
                 double width = run.advance() * pixelScale;
                 if (shared) widthCache[slot] = new WidthEntry(string, safeLength, width);
@@ -314,12 +314,13 @@ public final class MsdfFont implements GlyphFont {
                               double scale, GlyphConsumer consumer) {
         double factor = pixelScale * scale;
         double baseline = y + atlas.ascender * factor;
-        for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
-            Glyph g = atlas.glyphIds.get(run.glyphId(glyphIndex));
+        int count = run.glyphCount();
+        for (int glyphIndex = 0; glyphIndex < count; glyphIndex++) {
+            Glyph g = atlas.glyphIds.get(run.rawGlyphId(glyphIndex));
             if (g == null || !g.visible) continue;
-            double gx = x + run.x(glyphIndex) * factor;
-            double gy = baseline + run.y(glyphIndex) * factor;
-            consumer.accept(run.codePointIndex(glyphIndex), run.codePoint(glyphIndex), gx + g.left * factor, gy + g.top * factor,
+            double gx = x + run.rawX(glyphIndex) * factor;
+            double gy = baseline + run.rawY(glyphIndex) * factor;
+            consumer.accept(run.rawCodePointIndex(glyphIndex), run.rawCodePoint(glyphIndex), gx + g.left * factor, gy + g.top * factor,
                     gx + g.right * factor, gy + g.bottom * factor,
                     g.u0, g.v0, g.u1, g.v1);
         }
@@ -329,26 +330,27 @@ public final class MsdfFont implements GlyphFont {
     private double renderShaped(MeshBuilder mesh, OpenTypeShaper.ShapedRun run,
                                 double x, double y, RenderColor color, double scale,
                                 Font.GlyphGradient gradient, Font.GlyphQuadGradient quadGradient) {
-        mesh.ensureCapacity(run.glyphCount() * 4, run.glyphCount() * 6);
+        int count = run.glyphCount();
+        mesh.ensureCapacity(count * 4, count * 6);
         double factor = pixelScale * scale;
         double baseline = y + atlas.ascender * factor;
         int[] pair = gradient == null ? null : new int[2];
         int[] quad = quadGradient == null ? null : new int[4];
-        for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
-            Glyph g = atlas.glyphIds.get(run.glyphId(glyphIndex));
+        for (int glyphIndex = 0; glyphIndex < count; glyphIndex++) {
+            Glyph g = atlas.glyphIds.get(run.rawGlyphId(glyphIndex));
             if (g != null && g.visible) {
-                double gx = x + run.x(glyphIndex) * factor;
-                double gy = baseline + run.y(glyphIndex) * factor;
+                double gx = x + run.rawX(glyphIndex) * factor;
+                double gy = baseline + run.rawY(glyphIndex) * factor;
                 double x0 = gx + g.left * factor;
                 double x1 = gx + g.right * factor;
                 double y0 = gy + g.top * factor;
                 double y1 = gy + g.bottom * factor;
                 int tl, bl, br, tr;
                 if (quad != null) {
-                    quadGradient.colors(run.codePointIndex(glyphIndex), run.codePoint(glyphIndex), x0, y0, x1, y1, quad);
+                    quadGradient.colors(run.rawCodePointIndex(glyphIndex), run.rawCodePoint(glyphIndex), x0, y0, x1, y1, quad);
                     tl = quad[0]; bl = quad[1]; br = quad[2]; tr = quad[3];
                 } else if (pair != null) {
-                    gradient.colors(run.codePointIndex(glyphIndex), run.codePoint(glyphIndex), gx, pair);
+                    gradient.colors(run.rawCodePointIndex(glyphIndex), run.rawCodePoint(glyphIndex), gx, pair);
                     tl = bl = pair[0]; br = tr = pair[1];
                 } else {
                     tl = bl = br = tr = ((color.a & 255) << 24) | ((color.r & 255) << 16) | ((color.g & 255) << 8) | (color.b & 255);
@@ -640,7 +642,8 @@ public final class MsdfFont implements GlyphFont {
                 }
                 if (!RenderSystem.isOnRenderThread()) {
                     for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
-                        if (run.glyphId(glyphIndex) <= 0 || !glyphIds.containsKey(run.glyphId(glyphIndex))) return null;
+                        int id = run.rawGlyphId(glyphIndex);
+                        if (id <= 0 || !glyphIds.containsKey(id)) return null;
                     }
                     accepted = true;
                     return run;
@@ -648,7 +651,7 @@ public final class MsdfFont implements GlyphFont {
                 int previousGlyphs = glyphIds.size();
                 boolean complete = true;
                 for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
-                    int id = run.glyphId(glyphIndex);
+                    int id = run.rawGlyphId(glyphIndex);
                     if (id <= 0 || unpackableIds.contains(id)) {
                         complete = false;
                         continue;

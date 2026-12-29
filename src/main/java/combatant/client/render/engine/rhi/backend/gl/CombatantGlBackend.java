@@ -32,7 +32,7 @@ import combatant.client.render.engine.rhi.resource.RenderResourceManager;
 import combatant.client.render.engine.rhi.upload.RhiTeardownBarrier;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
 import combatant.client.render.engine.rhi.shader.PatchDrawCommand;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.rhi.scissor.RhiScissorPlan;
 import combatant.client.render.engine.rhi.state.PipelineStateBackend;
 import combatant.client.render.engine.rhi.upload.Blaze3dDynamicMeshBackend;
@@ -272,7 +272,7 @@ public final class CombatantGlBackend implements CombatantRhi {
 
                 int targetWidth = command.colorAttachment.getWidth(0);
                 int targetHeight = command.colorAttachment.getHeight(0);
-                NativeDrawScissor clip = RhiScissorPlan.effective(command.scissor, targetWidth, targetHeight);
+                DrawScissor clip = RhiScissorPlan.effective(command.scissor, targetWidth, targetHeight);
                 if (clip == null) {
                     long emitted = bindDrawState(pass, command, bindPipeline, bindings);
                     stats.pipelineUse(command.pipeline, command.pipelineSpec,
@@ -315,7 +315,7 @@ public final class CombatantGlBackend implements CombatantRhi {
                 if (first.transform != null) RenderSystem.getModelViewStack().mul(first.transform);
                 int targetWidth = first.colorAttachment.getWidth(0);
                 int targetHeight = first.colorAttachment.getHeight(0);
-                NativeDrawScissor clip = RhiScissorPlan.effective(first.scissor, targetWidth, targetHeight);
+                DrawScissor clip = RhiScissorPlan.effective(first.scissor, targetWidth, targetHeight);
                 if (clip != null && clip.empty()) return;
                 if (clip != null) RhiScissorPlan.apply(pass, clip, targetHeight);
                 try {
@@ -424,7 +424,7 @@ public final class CombatantGlBackend implements CombatantRhi {
         {
             int targetWidth = command.colorAttachment.getWidth(0);
             int targetHeight = command.colorAttachment.getHeight(0);
-            NativeDrawScissor clip = RhiScissorPlan.effective(command.scissor, targetWidth, targetHeight);
+            DrawScissor clip = RhiScissorPlan.effective(command.scissor, targetWidth, targetHeight);
             if (clip != null && clip.empty()) return;
             fullscreen.ensureInitialized();
 

@@ -54,7 +54,7 @@ public record UiCompositeSubmission(UiCompositeSpec spec, DestinationResolver de
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(destinations, "destinations");
         Objects.requireNonNull(producer, "producer");
-        spatial = List.copyOf(spatial).stream().filter(UiSpatialEffect::active).toList();
+        spatial = UiSurfaceCompositor.activeSpatialLayers(spatial);
         if (bloom != null && !bloom.active()) bloom = null;
         if (contentBlur != null && !contentBlur.active()) contentBlur = null;
         if (contentBlur != null && coverage != null)

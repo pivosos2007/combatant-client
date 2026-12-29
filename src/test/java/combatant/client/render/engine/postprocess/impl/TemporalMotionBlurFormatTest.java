@@ -49,15 +49,15 @@ final class TemporalMotionBlurFormatTest {
         try {
             assertNotEquals(0L, compiler);
             assertNotEquals(0L, options);
-            String sdr = CombatantShaderSources.loadNativeStage(resources,
+            String sdr = CombatantShaderSources.loadStage(resources,
                     TemporalMotionBlurBackend.blurShader(GpuFormat.RGBA8_UNORM), ".comp");
-            String hdr = CombatantShaderSources.loadNativeStage(resources,
+            String hdr = CombatantShaderSources.loadStage(resources,
                     TemporalMotionBlurBackend.blurShader(GpuFormat.RGBA16_FLOAT), ".comp");
             assertTrue(sdr.contains("layout(binding = 5, rgba8)"));
             assertTrue(hdr.contains("layout(binding = 5, rgba16f)"));
             assertEquals(sdr.replace("binding = 5, rgba8", "binding = 5, rgba16f"), hdr);
             assertFalse(hdr.contains("#include"));
-            String velocity = CombatantShaderSources.loadNativeStage(resources,
+            String velocity = CombatantShaderSources.loadStage(resources,
                     Identifier.fromNamespaceAndPath("combatant", "temporal/velocity_camera"), ".comp");
             assertTrue(velocity.contains("currentInverseView * vec4(currentViewPosition, 1.0)"));
             assertFalse(velocity.contains("currentInverseView * vec4(currentViewPosition, 0.0)"));

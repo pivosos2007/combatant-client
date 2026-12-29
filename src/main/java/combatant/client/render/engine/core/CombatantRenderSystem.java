@@ -54,9 +54,7 @@ import org.joml.Matrix4f;
 /**
  * Single owner of Combatant render lifecycle.
  * - one Combatant frame per Minecraft-presented frame;
- * - many scoped RenderPhase entries inside that frame;
- * - backend submission is flushed before framePresented(), not by random renderer classes;
- * - RenderState is a compatibility shim, not the lifecycle owner.
+ * - many scoped RenderPhase entries inside that frame.
  */
 public enum CombatantRenderSystem {
     ;
@@ -202,7 +200,7 @@ public enum CombatantRenderSystem {
                         caps.computeShaders(), caps.shaderStorageBuffers(),
                         caps.tessellationShaders(), caps.geometryShaders(), caps.multiBind(),
                         caps.copyImage(), caps.copyImageAutoSafe(),
-                        caps.attachmentInvalidation(), caps.nativeDirectStateAccess());
+                        caps.attachmentInvalidation(), caps.directStateAccess());
             } else if (backendKind == BackendKind.VULKAN) {
                 DebugLog.info("[CombatantRHI] Vulkan supplemental capabilities: compute={}, ssbo={}, "
                                 + "tessellation={}, geometry={}",

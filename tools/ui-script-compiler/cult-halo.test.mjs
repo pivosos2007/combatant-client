@@ -100,7 +100,7 @@ try {
   eq(cultKit.Tabs, CultHaloTabs, 'cultKit Tabs');
   eq(cultKit.Notification, CultHaloNotification, 'cultKit Notification');
   eq(cultKit.Toast, CultHaloToast, 'cultKit Toast');
-  eq(Object.keys(cultKit).length, 30, 'thirty elements');
+  eq(Object.keys(cultKit).length, 31, 'thirty-one elements');
   ok(Object.isFrozen(CultFoundation.dark), 'dark palette frozen');
   eq(CultFoundation.font, 'Inter', 'Inter kit typography');
   ok(fs.existsSync(path.join(ROOT, 'src/main/resources/assets/combatant/shaders/ui/effects/ui_halo_glow_batch.frag')),
@@ -1391,7 +1391,7 @@ try {
 
   // Gallery pages and tree validity (ten sections across nine groups).
   ok(Object.isFrozen(CULT_GALLERY_GROUPS), 'gallery groups frozen');
-  eq(CULT_GALLERY_PAGES.length, 10, 'ten Cult gallery pages');
+  eq(CULT_GALLERY_PAGES.length, 11, 'eleven Cult gallery pages');
   eq(CULT_GALLERY_GROUPS.length, 9, 'nine Cult gallery groups');
   const galleryGroupPages = CULT_GALLERY_GROUPS.flatMap(([, entries]) => entries.map(([id]) => id));
   eq(galleryGroupPages.join(','), CULT_GALLERY_PAGES.join(','), 'gallery nav covers pages in order');
@@ -1400,6 +1400,7 @@ try {
     controls: { wide: 1440, mid: 1562, narrow: 1887, tiny: 2073 },
     effects: { wide: 2117, mid: 3056, narrow: 3528, tiny: 4061 },
     forms: { wide: 1063, mid: 1125, narrow: 1165, tiny: 1165 },
+    'color-picker': { wide: 686, mid: 748, narrow: 808, tiny: 808 },
     search: { wide: 450, mid: 532, narrow: 590, tiny: 648 },
     dropzone: { wide: 898, mid: 1000, narrow: 1058, tiny: 1140 },
     selection: { wide: 460, mid: 608, narrow: 712, tiny: 784 },
@@ -1416,6 +1417,8 @@ try {
       'cultg:cutout:hovered', 'cultg:compact:ridge', 'cultg:compact:coast',
       'cultg:grid:colorful', 'cultg:grid:ocean', 'cultg:text:fadeIn', 'cultg:text:rollIn'],
     forms: ['cultg:input:value', 'cultg:textarea:value', 'cultg:field:email', 'cultg:field:input'],
+    'color-picker': ['cultg:color-picker:open', 'cultg:color-picker:closed',
+      'cultg:color-picker:open:trigger', 'cultg:color-picker:open:panel'],
     search: ['cultg:search:field', 'cultg:btn:search-run', 'cultg:btn:search-fill', 'cultg:btn:search-clear'],
     dropzone: ['cultg:dropzone', 'cultg:btn:drop-pick', 'cultg:btn:drop-drag', 'cultg:btn:drop-clear',
       'cultg:upload:active', 'cultg:upload:done'],
@@ -1443,7 +1446,7 @@ try {
         eq(find(root, key).length, 1, `gallery ${page}@${width}: ${key}`);
       }
       eq(find(root, `cultg:${page}:footer`).length, 1, `gallery ${page}@${width}: footer`);
-      if (page !== 'navigation' && page !== 'controls' && page !== 'effects') {
+      if (page !== 'navigation' && page !== 'controls' && page !== 'effects' && page !== 'color-picker') {
         let glowCount = 0;
         walk(root, item => { if (item.props?.shape === 'halo-glow') glowCount++; });
         ok(glowCount >= 2, `gallery ${page}@${width}: halo glow layers (${glowCount})`);

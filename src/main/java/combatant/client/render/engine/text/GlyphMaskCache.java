@@ -6,17 +6,21 @@
 package combatant.client.render.engine.text;
 
 import java.nio.ByteBuffer;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.Arrays;
 
 final class GlyphMaskCache {
     private static final int MAX_ENTRIES = 8192;
+    private static final int TABLE_CAPACITY = 1 << 14;
+    private static final int TABLE_MASK = TABLE_CAPACITY - 1;
     private final int size;
     private final ByteBuffer pixels;
-    private final Map<GlyphMaskRasterizer.Key, Entry> entries = new HashMap<>();
+    private final long[] keys = new long[TABLE_CAPACITY];
+    private final Entry[] values = new Entry[TABLE_CAPACITY];
+    private int count;
     private GlyphAtlasAllocator allocator;
     private boolean full;
     private long frame = Long.MIN_VALUE;
+    private long generation;
 
     GlyphMaskCache(int size, ByteBuffer pixels) {
         this.size = size;
@@ -24,25 +28,44 @@ final class GlyphMaskCache {
         allocator = new GlyphAtlasAllocator(size, size, 0);
     }
 
+    private static int slotOf(long key) {
+        long mixed = key * 0x9E3779B97F4A7C15L;
+        return (int) (mixed ^ (mixed >>> 32)) & TABLE_MASK;
+    }
+
     void beginFrame(long currentFrame) {
         // Deferred draws retain UVs until frame submission; never reuse their texels mid-frame.
         if (frame != currentFrame && full) {
-            entries.clear();
+            Arrays.fill(values, null);
+            count = 0;
             allocator = new GlyphAtlasAllocator(size, size, 0);
             full = false;
+            generation++;
             for (int i = 0; i < pixels.capacity(); i++) pixels.put(i, (byte) 0);
         }
         frame = currentFrame;
     }
 
-    Entry get(GlyphMaskRasterizer rasterizer, GlyphMaskRasterizer.Key key) {
-        Entry cached = entries.get(key);
-        if (cached != null) return cached;
+    long generation() {
+        return generation;
+    }
+
+    Entry get(GlyphMaskRasterizer rasterizer, int glyphId, int sizeBucket) {
+        int rasterSize = sizeBucket * GlyphMaskRasterizer.SUPERSAMPLE;
+        long packed = ((long) glyphId << 32) | (rasterSize & 0xffffffffL);
+        int slot = slotOf(packed);
+        Entry cached = values[slot];
+        while (cached != null) {
+            if (keys[slot] == packed) return cached;
+            slot = (slot + 1) & TABLE_MASK;
+            cached = values[slot];
+        }
         if (full) return null;
-        if (entries.size() >= MAX_ENTRIES) {
+        if (count >= MAX_ENTRIES) {
             full = true;
             return null;
         }
+        var key = new GlyphMaskRasterizer.Key(glyphId, rasterSize);
         var mask = rasterizer.rasterize(key);
         GlyphAtlasAllocator.Rect rect = mask.width() == 0 ? null : allocator.place(mask.width(), mask.height());
         if (mask.width() != 0 && rect == null) {
@@ -61,7 +84,9 @@ final class GlyphMaskCache {
             }
         }
         Entry result = new Entry(x, y, mask.left(), mask.top(), mask.width(), mask.height());
-        entries.put(key, result);
+        keys[slot] = packed;
+        values[slot] = result;
+        count++;
         return result;
     }
 
@@ -71,7 +96,7 @@ final class GlyphMaskCache {
                 region.width() + 2, region.height() + 2);
     }
 
-    int size() { return entries.size(); }
+    int size() { return count; }
 
     record Entry(int x, int y, int left, int top, int width, int height) { }
 }

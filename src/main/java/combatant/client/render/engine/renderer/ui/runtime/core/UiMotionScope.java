@@ -61,6 +61,11 @@ final class UiMotionScope implements AutoCloseable {
             this.duration = duration;
             this.curve = curve;
         }
+
+        boolean settled(float target, long duration, EasingCurve curve) {
+            return handle == null && Float.compare(this.target, target) == 0
+                    && this.duration == duration && this.curve == curve;
+        }
     }
 
     private final UiState root;

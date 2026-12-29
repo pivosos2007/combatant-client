@@ -10,6 +10,7 @@ package combatant.client.config.profile;
 
 import combatant.client.features.theme.Theme;
 import combatant.client.config.ConfigObject;
+import combatant.client.config.ModuleConfigView;
 import combatant.client.config.ConfigProfileAppliedOwner;
 import combatant.client.config.model.LoadResult;
 import combatant.client.config.values.FlagSetValue;
@@ -190,7 +191,10 @@ public final class ConfigProfileApplier {
             ownerId = stripAddonPrefix(ownerId);
             if (ownerId.isEmpty()) return null;
         }
-        if (ownerId.startsWith("module:")) return ModuleManager.get(ownerId.substring("module:".length()));
+        if (ownerId.startsWith("module:")) {
+            Module module = ModuleManager.get(ownerId.substring("module:".length()));
+            return ModuleConfigView.of(module);
+        }
         return ConfigProfileCatalogs.resolveOwner(ownerId);
     }
 
@@ -203,7 +207,8 @@ public final class ConfigProfileApplier {
     }
 
     private void afterOwnerApplied(ConfigObject owner, boolean allowSave) {
-        if (owner instanceof Module module) {
+        if (owner instanceof ModuleConfigView view) {
+            Module module = view.module();
             ModulePersistence.applyConfiguredEnabledState(module);
             if (allowSave) ModulePersistence.save(module);
             return;

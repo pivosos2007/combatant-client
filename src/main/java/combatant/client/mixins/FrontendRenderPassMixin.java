@@ -54,7 +54,7 @@ public abstract class FrontendRenderPassMixin {
     private void combatant$applyRhiPipelineState(CompiledRenderPipeline compiled, CallbackInfo ci) {
         if (!(compiled instanceof FrontendRenderPipeline frontend)) return;
         RenderPipeline pipeline = HdrPipelineVariants.sourceOf(compiled);
-        if (pipeline == null) pipeline = RenderPipelineRegistry.global().nativeById(frontend.name());
+        if (pipeline == null) pipeline = RenderPipelineRegistry.global().byId(frontend.name());
         if (pipeline == null) return;
         try {
             CombatantRenderSystem.rhi().pipelineState().applyPipelineState(pipeline);

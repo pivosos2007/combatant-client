@@ -17,7 +17,7 @@ import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL32C;
-import combatant.client.render.engine.rhi.backend.gl.GlNativeStateTracker;
+import combatant.client.render.engine.rhi.backend.gl.GlStateTracker;
 import combatant.client.render.engine.rhi.backend.gl.GlCapabilityLevel;
 import combatant.client.render.engine.rhi.backend.gl.GlShaderProgramCache;
 import org.spongepowered.asm.mixin.Mixin;
@@ -47,7 +47,7 @@ public abstract class GlDeviceMixin implements IGlBackendInfo {
     public abstract GlStateManager combatant$stateManager();
 
     @Override
-    public boolean combatant$nativeDirectStateAccess() {
+    public boolean combatant$directStateAccessAvailable() {
         // USE_GL_* flags only permit a feature; this set records Mojang's resolved selection.
         return getDeviceInfo().underlyingExtensions().contains("GL_ARB_direct_state_access");
     }
@@ -66,7 +66,7 @@ public abstract class GlDeviceMixin implements IGlBackendInfo {
     )
     private GLCapabilities combatant$captureMojangGlCapabilities(Operation<GLCapabilities> original) {
         GLCapabilities caps = original.call();
-        GlNativeStateTracker.resetBlaze3dProgram();
+        GlStateTracker.resetBlaze3dProgram();
         combatant$computeShaders = caps.OpenGL43 || caps.GL_ARB_compute_shader;
         combatant$tessellationShaders = caps.OpenGL40 || caps.GL_ARB_tessellation_shader;
         combatant$geometryShaders = caps.OpenGL32 || caps.GL_ARB_geometry_shader4;

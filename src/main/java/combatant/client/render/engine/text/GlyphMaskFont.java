@@ -19,11 +19,19 @@ import java.nio.ByteBuffer;
 final class GlyphMaskFont implements GlyphFont {
     // One 4x-coverage atlas per face; glyph origin does not affect cache identity.
     private static final int ATLAS_SIZE = 4096;
+    private static final float ATLAS_INV = 1.0f / ATLAS_SIZE;
     private final GlyphMaskRasterizer rasterizer;
     private Texture texture;
     private GlyphAtlasPage atlasPage;
     private ByteBuffer pixels;
     private GlyphMaskCache cache;
+    private static final int PREPARED_CACHE_MASK = 63;
+    private final String[] preparedTexts = new String[PREPARED_CACHE_MASK + 1];
+    private final int[] preparedSizes = new int[PREPARED_CACHE_MASK + 1];
+    private final long[] preparedGenerations = new long[PREPARED_CACHE_MASK + 1];
+    private static final int WIDTH_CACHE_MASK = 127;
+    private final String[] widthTexts = new String[WIDTH_CACHE_MASK + 1];
+    private final double[] widthValues = new double[WIDTH_CACHE_MASK + 1];
     private boolean closed;
     // Never oscillate between mask and MSDF each frame when the atlas fills.
     private boolean saturated;
@@ -36,11 +44,21 @@ final class GlyphMaskFont implements GlyphFont {
 
     boolean prepare(String text, double x, double y, double scale, boolean shadow, double shadowOffset) {
         if (!isReady() || saturated) return false;
+        double density = FontRasterSelection.activePixelDensity();
+        int size = GlyphMaskRasterizer.sizeKey(rasterizer.emScale() * scale * density);
+        if (size == 0) return false;
+        int hash = text.hashCode();
+        int slot = (hash ^ (hash >>> 16)) & PREPARED_CACHE_MASK;
+        if (cache != null) {
+            cache.beginFrame(TextRenderSystem.glyphFrame());
+            String cachedText = preparedTexts[slot];
+            if (preparedGenerations[slot] == cache.generation() && preparedSizes[slot] == size
+                    && (cachedText == text || cachedText != null && cachedText.equals(text))) {
+                return true;
+            }
+        }
         try (var run = rasterizer.shape(text)) {
             if (!rasterizer.canShape(run)) return false;
-            double density = FontRasterSelection.activePixelDensity();
-            int size = GlyphMaskRasterizer.sizeKey(rasterizer.emScale() * scale * density);
-            if (size == 0) return false;
             if (cache == null) {
                 ByteBuffer allocated = MemoryUtil.memCalloc(ATLAS_SIZE * ATLAS_SIZE);
                 Texture created = null;
@@ -67,8 +85,20 @@ final class GlyphMaskFont implements GlyphFont {
             }
             cache.beginFrame(TextRenderSystem.glyphFrame());
             int previousGlyphs = cache.size();
-            boolean complete = prepareRun(run, x, y, scale, density, size);
-            if (complete && shadow) complete = prepareRun(run, x + shadowOffset, y + shadowOffset, scale, density, size);
+            long generation = cache.generation();
+            String cachedText = preparedTexts[slot];
+            boolean complete;
+            if (preparedGenerations[slot] == generation && preparedSizes[slot] == size
+                    && (cachedText == text || cachedText != null && cachedText.equals(text))) {
+                complete = true;
+            } else {
+                complete = prepareRun(run, x, y, scale, density, size, shadow, shadowOffset);
+                if (complete) {
+                    preparedTexts[slot] = text;
+                    preparedSizes[slot] = size;
+                    preparedGenerations[slot] = generation;
+                }
+            }
             // An atlas overflow used to trigger a different raster backend every
             // other frame (reset -> fill -> fallback -> reset). Keep MSDF stable
             // for this face until the font is rebuilt, never recycle in-flight UVs.
@@ -84,20 +114,25 @@ final class GlyphMaskFont implements GlyphFont {
         }
     }
 
-    private boolean prepareRun(OpenTypeShaper.ShapedRun run, double x, double y, double scale, double density, int size) {
+    private boolean prepareRun(OpenTypeShaper.ShapedRun run, double x, double y, double scale,
+                               double density, int size, boolean shadow, double shadowOffset) {
         double em = rasterizer.emScale() * scale;
         double baseline = y + rasterizer.baseline() * scale;
-        for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
-            double gx = (x + run.x(glyphIndex) * em) * density;
-            double gy = (baseline + run.y(glyphIndex) * em) * density;
-            if (!Double.isFinite(gx) || !Double.isFinite(gy)
-                    || cache.get(rasterizer, key(run.glyphId(glyphIndex), size)) == null) return false;
+        int glyphCount = run.glyphCount();
+        for (int glyphIndex = 0; glyphIndex < glyphCount; glyphIndex++) {
+            double offsetX = run.rawX(glyphIndex) * em;
+            double offsetY = run.rawY(glyphIndex) * em;
+            double gx = (x + offsetX) * density;
+            double gy = (baseline + offsetY) * density;
+            if (!Double.isFinite(gx) || !Double.isFinite(gy)) return false;
+            if (shadow) {
+                double sx = (x + shadowOffset + offsetX) * density;
+                double sy = (baseline + shadowOffset + offsetY) * density;
+                if (!Double.isFinite(sx) || !Double.isFinite(sy)) return false;
+            }
+            if (cache.get(rasterizer, run.rawGlyphId(glyphIndex), size) == null) return false;
         }
         return true;
-    }
-
-    private static GlyphMaskRasterizer.Key key(int glyphId, int size) {
-        return new GlyphMaskRasterizer.Key(glyphId, size * GlyphMaskRasterizer.SUPERSAMPLE);
     }
 
     boolean isSaturated() { return saturated; }
@@ -125,7 +160,24 @@ final class GlyphMaskFont implements GlyphFont {
     @Override public double getWidth(String text, int length) {
         if (text == null || length <= 0) return 0;
         int end = RuntimeTextLayout.safeUtf16End(text, length);
-        try (var run = rasterizer.shape(text.substring(0, end))) {
+        if (end == 0) return 0;
+        if (end == text.length() && TextCacheScope.sharedCachesAllowed()) {
+            int hash = text.hashCode();
+            int slot = (hash ^ (hash >>> 16)) & WIDTH_CACHE_MASK;
+            String cached = widthTexts[slot];
+            if (cached == text || cached != null && cached.hashCode() == hash && cached.equals(text)) {
+                return widthValues[slot];
+            }
+            double width;
+            try (var run = rasterizer.shape(text)) {
+                width = run.advance() * rasterizer.emScale();
+            }
+            widthTexts[slot] = text;
+            widthValues[slot] = width;
+            return width;
+        }
+        String measured = end == text.length() ? text : text.substring(0, end);
+        try (var run = rasterizer.shape(measured)) {
             return run.advance() * rasterizer.emScale();
         }
     }
@@ -137,23 +189,24 @@ final class GlyphMaskFont implements GlyphFont {
         double baseline = y + rasterizer.baseline() * scale;
         // The quad follows the actual fractional glyph origin, with no phase
         // quantization. The high-resolution atlas is downsampled in text_mask.frag.
-        for (int glyphIndex = 0, count = run.glyphCount(); glyphIndex < count; glyphIndex++) {
-            double gx = (x + run.x(glyphIndex) * em) * density;
-            double gy = (baseline + run.y(glyphIndex) * em) * density;
-            var entry = cache.get(rasterizer, key(run.glyphId(glyphIndex), size));
+        int glyphCount = run.glyphCount();
+        double rasterEm = GlyphMaskRasterizer.rasterPixels(size);
+        double toPhysical = em * density / rasterEm / GlyphMaskRasterizer.SUPERSAMPLE;
+        for (int glyphIndex = 0; glyphIndex < glyphCount; glyphIndex++) {
+            double gx = (x + run.rawX(glyphIndex) * em) * density;
+            double gy = (baseline + run.rawY(glyphIndex) * em) * density;
+            var entry = cache.get(rasterizer, run.rawGlyphId(glyphIndex), size);
             if (entry == null) throw new IllegalStateException("Glyph mask run was not prepared");
             if (entry.width() == 0) continue;
             // The size bucket only controls cached bitmap resolution, never the
             // actual advance, baseline or rendered scale during UI animation.
-            double rasterEm = GlyphMaskRasterizer.rasterPixels(size);
-            double toPhysical = em * density / rasterEm / GlyphMaskRasterizer.SUPERSAMPLE;
             double x0 = GlyphMaskRasterizer.physicalQuadOrigin(gx, entry.left(), toPhysical) / density;
             double y0 = GlyphMaskRasterizer.physicalQuadOrigin(gy, entry.top(), toPhysical) / density;
             consumer.accept(glyphIndex, x0, y0,
                     x0 + entry.width() * toPhysical / density,
                     y0 + entry.height() * toPhysical / density,
-                    entry.x() / (float) ATLAS_SIZE, entry.y() / (float) ATLAS_SIZE,
-                    (entry.x() + entry.width()) / (float) ATLAS_SIZE, (entry.y() + entry.height()) / (float) ATLAS_SIZE);
+                    entry.x() * ATLAS_INV, entry.y() * ATLAS_INV,
+                    (entry.x() + entry.width()) * ATLAS_INV, (entry.y() + entry.height()) * ATLAS_INV);
         }
         return x + run.advance() * em;
     }
@@ -161,7 +214,7 @@ final class GlyphMaskFont implements GlyphFont {
     @Override public double emitGlyphs(String text, double x, double y, double scale, GlyphConsumer consumer) {
         try (var run = rasterizer.shape(text)) {
             return visit(run, x, y, scale, (glyph, x0, y0, x1, y1, u0, v0, u1, v1) ->
-                    consumer.accept(run.codePointIndex(glyph), run.codePoint(glyph), x0, y0, x1, y1, u0, v0, u1, v1));
+                    consumer.accept(run.rawCodePointIndex(glyph), run.rawCodePoint(glyph), x0, y0, x1, y1, u0, v0, u1, v1));
         }
     }
 
@@ -184,16 +237,17 @@ final class GlyphMaskFont implements GlyphFont {
         try (var run = rasterizer.shape(text)) {
             int glyphCount = run.glyphCount();
             mesh.ensureCapacity(glyphCount * 4, glyphCount * 6);
+            if (gradient == null && quadGradient == null) {
+                return drawSolid(mesh, run, x, y, scale, color);
+            }
             int[] colors = new int[4];
             return visit(run, x, y, scale, (glyph, x0, y0, x1, y1, u0, v0, u1, v1) -> {
                 if (quadGradient != null) {
-                    quadGradient.colors(run.codePointIndex(glyph), run.codePoint(glyph), x0, y0, x1, y1, colors);
-                } else if (gradient != null) {
-                    gradient.colors(run.codePointIndex(glyph), run.codePoint(glyph), x + run.x(glyph) * rasterizer.emScale() * scale, colors);
+                    quadGradient.colors(run.rawCodePointIndex(glyph), run.rawCodePoint(glyph), x0, y0, x1, y1, colors);
+                } else {
+                    gradient.colors(run.rawCodePointIndex(glyph), run.rawCodePoint(glyph), x + run.rawX(glyph) * rasterizer.emScale() * scale, colors);
                     colors[2] = colors[3] = colors[1];
                     colors[1] = colors[0];
-                } else {
-                    java.util.Arrays.fill(colors, color);
                 }
                 int a = vertex(mesh, x0, y0, u0, v0, colors[0]);
                 int b = vertex(mesh, x0, y1, u0, v1, colors[1]);
@@ -202,6 +256,48 @@ final class GlyphMaskFont implements GlyphFont {
                 mesh.quad(a, b, c, d);
             });
         }
+    }
+
+    private double drawSolid(MeshBuilder mesh, OpenTypeShaper.ShapedRun run,
+                             double x, double y, double scale, int color) {
+        double density = FontRasterSelection.activePixelDensity();
+        double em = rasterizer.emScale() * scale;
+        int size = GlyphMaskRasterizer.sizeKey(em * density);
+        double baseline = y + rasterizer.baseline() * scale;
+        double rasterEm = GlyphMaskRasterizer.rasterPixels(size);
+        double toPhysical = em * density / rasterEm / GlyphMaskRasterizer.SUPERSAMPLE;
+        int lastGlyph = Integer.MIN_VALUE;
+        GlyphMaskCache.Entry lastEntry = null;
+        int count = run.glyphCount();
+        for (int glyphIndex = 0; glyphIndex < count; glyphIndex++) {
+            double gx = (x + run.rawX(glyphIndex) * em) * density;
+            double gy = (baseline + run.rawY(glyphIndex) * em) * density;
+            int glyphId = run.rawGlyphId(glyphIndex);
+            GlyphMaskCache.Entry entry;
+            if (glyphId == lastGlyph && lastEntry != null) {
+                entry = lastEntry;
+            } else {
+                entry = cache.get(rasterizer, glyphId, size);
+                if (entry == null) throw new IllegalStateException("Glyph mask run was not prepared");
+                lastGlyph = glyphId;
+                lastEntry = entry;
+            }
+            if (entry.width() == 0) continue;
+            double x0 = GlyphMaskRasterizer.physicalQuadOrigin(gx, entry.left(), toPhysical) / density;
+            double y0 = GlyphMaskRasterizer.physicalQuadOrigin(gy, entry.top(), toPhysical) / density;
+            double x1 = x0 + entry.width() * toPhysical / density;
+            double y1 = y0 + entry.height() * toPhysical / density;
+            float u0 = entry.x() * ATLAS_INV;
+            float v0 = entry.y() * ATLAS_INV;
+            float u1 = (entry.x() + entry.width()) * ATLAS_INV;
+            float v1 = (entry.y() + entry.height()) * ATLAS_INV;
+            int a = vertex(mesh, x0, y0, u0, v0, color);
+            int b = vertex(mesh, x0, y1, u0, v1, color);
+            int c = vertex(mesh, x1, y1, u1, v1, color);
+            int d = vertex(mesh, x1, y0, u1, v0, color);
+            mesh.quad(a, b, c, d);
+        }
+        return x + run.advance() * em;
     }
 
     private static int vertex(MeshBuilder mesh, double x, double y, float u, float v, int argb) {
@@ -217,6 +313,8 @@ final class GlyphMaskFont implements GlyphFont {
         texture = null;
         pixels = null;
         cache = null;
+        java.util.Arrays.fill(preparedTexts, null);
+        java.util.Arrays.fill(widthTexts, null);
         try {
             if (currentTexture != null) {
                 try {

@@ -163,12 +163,8 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
      */
     void markVisible(SceneViewType type, long frameId, int lodLevel,
                      float projectedDiameterPixels, float effectiveDiameterPixels) {
-        MutableViewState state = viewStates[type.ordinal()];
-        state.frameId = frameId;
-        state.visible = true;
-        state.lodLevel = lodLevel;
-        state.projectedDiameterPixels = projectedDiameterPixels;
-        state.effectiveDiameterPixels = effectiveDiameterPixels;
+        viewStates[type.ordinal()].markVisible(frameId, lodLevel,
+                projectedDiameterPixels, effectiveDiameterPixels);
     }
 
     /**
@@ -421,15 +417,33 @@ public final class SceneAssetInstance<T> implements SceneSpatialPayload, AutoClo
         int lodLevel = -1;
         float projectedDiameterPixels;
         float effectiveDiameterPixels;
+        private SceneInstanceViewState cached;
 
         void beginFrame(long nextFrameId) {
             if (frameId == nextFrameId) return;
             frameId = nextFrameId;
             visible = false;
+            cached = null;
+        }
+
+        void markVisible(long nextFrameId, int nextLodLevel,
+                         float nextProjectedDiameterPixels, float nextEffectiveDiameterPixels) {
+            frameId = nextFrameId;
+            visible = true;
+            lodLevel = nextLodLevel;
+            projectedDiameterPixels = nextProjectedDiameterPixels;
+            effectiveDiameterPixels = nextEffectiveDiameterPixels;
+            cached = null;
         }
 
         SceneInstanceViewState snapshot() {
-            return new SceneInstanceViewState(frameId, visible, lodLevel, projectedDiameterPixels, effectiveDiameterPixels);
+            SceneInstanceViewState snapshot = cached;
+            if (snapshot == null) {
+                snapshot = new SceneInstanceViewState(frameId, visible, lodLevel,
+                        projectedDiameterPixels, effectiveDiameterPixels);
+                cached = snapshot;
+            }
+            return snapshot;
         }
     }
 }

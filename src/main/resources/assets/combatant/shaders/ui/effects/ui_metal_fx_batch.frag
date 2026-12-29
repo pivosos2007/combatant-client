@@ -15,9 +15,9 @@
 layout(location = 1) in vec4 v_Local;
 layout(location = 2) in vec4 v_Color;
 layout(location = 3) in vec4 v_Rect;
-layout(location = 4) in vec4 v_CornerModes;
-layout(location = 5) in vec4 v_CornerExtentX;
-layout(location = 6) in vec4 v_CornerExtentY;
+layout(location = 4) in vec4 v_Params;
+layout(location = 5) in vec4 v_Params2;
+layout(location = 6) in vec4 v_Params3;
 
 layout(location = 0) out vec4 fragColor;
 
@@ -28,6 +28,7 @@ layout(std140) uniform UIBatch {
 
 #include <combatant:shaders/ui/includes/ui_aa.glsl>
 #include <combatant:shaders/ui/includes/ui_geometry.glsl>
+#include <combatant:shaders/ui/includes/ui_effect_palette.glsl>
 
 #ifdef COMBATANT_ANALYTIC_CLIP
 #include <combatant:shaders/ui/includes/ui_clip.glsl>
@@ -131,15 +132,23 @@ void main() {
     vec2 p = fragPx * logicalScale;
     vec2 rectSize = max(v_Rect.zw * logicalScale, vec2(0.0001));
     vec2 origin = v_Rect.xy * logicalScale;
-    float radius = max(v_CornerModes.x * logicalScale.x, 0.0);
-    int preset = int(clamp(floor(v_CornerModes.y + 0.5), 0.0, 2.0));
-    float schemeLight = clamp(v_CornerModes.z, 0.0, 1.0);
-    float ringPx = max(v_CornerExtentX.z * logicalScale.x, 0.5);
-    float phase = v_CornerExtentX.x;
-    float strength = clamp(v_CornerExtentX.y, 0.0, 1.0);
-    float scaleMul = max(v_CornerExtentY.x, 0.01);
-    float paused = clamp(v_CornerExtentY.y, 0.0, 1.0);
-    float reduced = clamp(v_CornerExtentY.w, 0.0, 1.0);
+    float radius = max(v_Params.x * logicalScale.x, 0.0);
+    int variant = int(clamp(floor(v_Params.y + 0.5), 0.0, 1.0));
+    float phase = v_Params.z;
+    float strength = clamp(v_Params.w, 0.0, 1.0);
+    float ringPx = max(v_Params2.x * logicalScale.x, 0.5);
+    float scaleMul = max(v_Params2.y, 0.01);
+    float paused = clamp(v_Params2.z, 0.0, 1.0);
+    float reduced = clamp(v_Params2.w, 0.0, 1.0);
+    float pScale = max(v_Params3.x, 0.01);
+    float pVignette = clamp(v_Params3.y, 0.0, 1.0);
+    float pVigOpacity = clamp(v_Params3.z, 0.0, 1.0);
+    float pSpeed = max(v_Params3.w, 0.01);
+    float pIntensity = 2.0;
+    float pDistortion = 0.3;
+    float pComplexity = 0.68;
+    float pBlur = 1.0;
+    float pDirection = 1.3962634; // 80 degrees
 
     vec2 center = origin + rectSize * 0.5;
     vec2 q = p - center;
@@ -154,49 +163,11 @@ void main() {
     float ringMask = coverage * (1.0 - innerCoverage);
     if (ringMask <= 0.0005) discard;
 
-    vec3 c1, c2, c3, c4, c5;
-    float pVignette, pVigOpacity, pBlur, pShaderOpacity, pScale, pSpeed, pIntensity, pDistortion, pComplexity;
-    float pDirection = 1.3962634; // 80 degrees
-    if (preset == 0) {
-        if (schemeLight > 0.5) {
-            c1 = vec3(1.0); c2 = vec3(1.0); c3 = vec3(1.0);
-            c4 = vec3(1.0, 0.7019608, 0.7019608); c5 = vec3(0.6784314);
-            pScale = 2.5; pVignette = 0.24; pVigOpacity = 0.16;
-        } else {
-            c1 = vec3(0.0); c2 = vec3(0.6666667, 0.9098039, 1.0);
-            c3 = vec3(0.772549, 0.9960784, 0.6196078); c4 = vec3(0.9686275, 0.5333334, 0.5529412);
-            c5 = vec3(0.0509804);
-            pScale = 1.6; pVignette = 0.26; pVigOpacity = 0.6;
-        }
-        pSpeed = 1.2; pIntensity = 2.0; pDistortion = 0.3; pComplexity = 0.68;
-        pBlur = 1.0; pShaderOpacity = 1.0;
-    } else if (preset == 1) {
-        if (schemeLight > 0.5) {
-            c1 = vec3(0.9647059, 0.9647059, 0.9647059); c2 = vec3(1.0); c3 = vec3(1.0);
-            c4 = vec3(0.9686275, 0.9686275, 0.9686275); c5 = vec3(0.7882353, 0.7882353, 0.7882353);
-            pScale = 2.5; pVignette = 0.2; pVigOpacity = 0.26;
-        } else {
-            c1 = vec3(0.0); c2 = vec3(0.8705882); c3 = vec3(0.454902, 0.4470588, 0.4392157);
-            c4 = vec3(0.8980392); c5 = vec3(0.0509804);
-            pScale = 2.5; pVignette = 0.26; pVigOpacity = 0.6;
-        }
-        pSpeed = 1.2; pIntensity = 2.0; pDistortion = 0.3; pComplexity = 0.68;
-        pBlur = 1.0; pShaderOpacity = schemeLight > 0.5 ? 1.0 : 0.88;
-    } else {
-        if (schemeLight > 0.5) {
-            c1 = vec3(1.0, 0.972549, 0.8823529); c2 = vec3(1.0, 0.9843137, 0.8784314);
-            c3 = vec3(1.0); c4 = vec3(1.0, 0.9647059, 0.8392157);
-            c5 = vec3(0.8235294, 0.7803922, 0.654902);
-            pScale = 2.5; pVignette = 0.22; pVigOpacity = 0.24;
-        } else {
-            c1 = vec3(0.0); c2 = vec3(1.0); c3 = vec3(1.0);
-            c4 = vec3(0.9686275, 0.8313726, 0.5333334); c5 = vec3(0.0509804);
-            pScale = 2.5; pVignette = 0.26; pVigOpacity = 0.6;
-        }
-        pSpeed = schemeLight > 0.5 ? 1.2 : 1.0;
-        pIntensity = 2.0; pDistortion = 0.3; pComplexity = 0.68;
-        pBlur = 1.0; pShaderOpacity = schemeLight > 0.5 ? 1.0 : 0.92;
-    }
+    vec3 c1 = uiPaletteRgb(0);
+    vec3 c2 = uiPaletteRgb(1);
+    vec3 c3 = uiPaletteRgb(2);
+    vec3 c4 = uiPaletteRgb(3);
+    vec3 c5 = uiPaletteRgb(4);
 
     vec2 uv = (p - origin) / rectSize;
     float aspect = rectSize.x / max(rectSize.y, 0.0001);
@@ -223,6 +194,6 @@ void main() {
     float vig = edgeDist * edgeDist / max(vigRange * vigRange, 0.000001);
     vig = smoothstep(0.0, 1.0, vig);
     col *= mix(1.0, vig, pVignette * pVigOpacity);
-    float alpha = strength * pShaderOpacity * ringMask * v_Color.a;
+    float alpha = strength * ringMask * v_Color.a;
     applyClipAndWrite(vec4(clamp(col, 0.0, 1.0), clamp(alpha, 0.0, 1.0)));
 }

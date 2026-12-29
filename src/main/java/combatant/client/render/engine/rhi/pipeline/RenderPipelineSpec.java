@@ -76,7 +76,7 @@ public record RenderPipelineSpec(PipelineKey key,
         }
 
         public Builder primitive(com.mojang.renderpearl.api.pipeline.PrimitiveTopology primitive) {
-            this.vertexLayout = VertexLayoutSpec.of(vertexLayout.getId(), vertexLayout.nativeFormat(), primitive);
+            this.vertexLayout = VertexLayoutSpec.of(vertexLayout.getId(), vertexLayout.vertexFormat(), primitive);
             return this;
         }
 

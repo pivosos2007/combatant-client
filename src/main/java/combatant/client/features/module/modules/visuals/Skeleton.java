@@ -26,7 +26,6 @@ import combatant.client.render.helpers.PlayerPoseCapture.PartId;
 import combatant.client.render.helpers.PlayerPoseCapture.Pose;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.phys.Vec3;
 
 @ModuleInfo(
         id = "skeleton",
@@ -41,6 +40,18 @@ public final class Skeleton extends Module implements WorldRenderContributions.C
     @SettingId("max_distance") private final NumberValue<Integer> maxDistance = new NumberValue<Integer>("skeleton_max_distance", 64, 8, 256);
     @SettingId("through_walls") private final BooleanValue throughWalls = new BooleanValue("skeleton_through_walls", true);
     @SettingId("show_self") private final BooleanValue showSelf = new BooleanValue("skeleton_show_self", false);
+    private static final int HEAD_TOP = 0;
+    private static final int NECK = 3;
+    private static final int PELVIS = 6;
+    private static final int RIGHT_SHOULDER = 9;
+    private static final int LEFT_SHOULDER = 12;
+    private static final int RIGHT_HAND = 15;
+    private static final int LEFT_HAND = 18;
+    private static final int RIGHT_HIP = 21;
+    private static final int LEFT_HIP = 24;
+    private static final int RIGHT_FOOT = 27;
+    private static final int LEFT_FOOT = 30;
+    private final double[] posePoints = new double[33];
 
     @Override
     public boolean requiresPlayerPose() {
@@ -75,44 +86,45 @@ public final class Skeleton extends Module implements WorldRenderContributions.C
         }
     }
 
-    private static void draw(MeshBuilder lines, Pose pose, int argb) {
+    private void draw(MeshBuilder lines, Pose pose, int argb) {
         var head = pose.part(PartId.HEAD);
         var body = pose.part(PartId.BODY);
         var rArm = pose.part(PartId.RIGHT_ARM);
         var lArm = pose.part(PartId.LEFT_ARM);
         var rLeg = pose.part(PartId.RIGHT_LEG);
         var lLeg = pose.part(PartId.LEFT_LEG);
+        double[] points = posePoints;
 
-        Vec3 headTop = pose.world(head, head.centerX(), head.minY(), head.centerZ());
-        Vec3 neck = pose.world(body, body.centerX(), body.minY(), body.centerZ());
-        Vec3 pelvis = pose.world(body, body.centerX(), body.maxY(), body.centerZ());
-        Vec3 rShoulder = pose.world(rArm, 0, 0, 0);
-        Vec3 lShoulder = pose.world(lArm, 0, 0, 0);
-        Vec3 rHand = pose.world(rArm, rArm.centerX(), rArm.maxY(), rArm.centerZ());
-        Vec3 lHand = pose.world(lArm, lArm.centerX(), lArm.maxY(), lArm.centerZ());
-        Vec3 rHip = pose.world(rLeg, 0, 0, 0);
-        Vec3 lHip = pose.world(lLeg, 0, 0, 0);
-        Vec3 rFoot = pose.world(rLeg, rLeg.centerX(), rLeg.maxY(), rLeg.centerZ());
-        Vec3 lFoot = pose.world(lLeg, lLeg.centerX(), lLeg.maxY(), lLeg.centerZ());
+        pose.writeWorld(head, head.centerX(), head.minY(), head.centerZ(), points, HEAD_TOP);
+        pose.writeWorld(body, body.centerX(), body.minY(), body.centerZ(), points, NECK);
+        pose.writeWorld(body, body.centerX(), body.maxY(), body.centerZ(), points, PELVIS);
+        pose.writeWorld(rArm, 0, 0, 0, points, RIGHT_SHOULDER);
+        pose.writeWorld(lArm, 0, 0, 0, points, LEFT_SHOULDER);
+        pose.writeWorld(rArm, rArm.centerX(), rArm.maxY(), rArm.centerZ(), points, RIGHT_HAND);
+        pose.writeWorld(lArm, lArm.centerX(), lArm.maxY(), lArm.centerZ(), points, LEFT_HAND);
+        pose.writeWorld(rLeg, 0, 0, 0, points, RIGHT_HIP);
+        pose.writeWorld(lLeg, 0, 0, 0, points, LEFT_HIP);
+        pose.writeWorld(rLeg, rLeg.centerX(), rLeg.maxY(), rLeg.centerZ(), points, RIGHT_FOOT);
+        pose.writeWorld(lLeg, lLeg.centerX(), lLeg.maxY(), lLeg.centerZ(), points, LEFT_FOOT);
 
-        line(lines, headTop, neck, argb);
-        line(lines, neck, pelvis, argb);
-        line(lines, rShoulder, lShoulder, argb);
-        line(lines, rShoulder, rHand, argb);
-        line(lines, lShoulder, lHand, argb);
-        line(lines, rHip, lHip, argb);
-        line(lines, rHip, rFoot, argb);
-        line(lines, lHip, lFoot, argb);
+        line(lines, points, HEAD_TOP, NECK, argb);
+        line(lines, points, NECK, PELVIS, argb);
+        line(lines, points, RIGHT_SHOULDER, LEFT_SHOULDER, argb);
+        line(lines, points, RIGHT_SHOULDER, RIGHT_HAND, argb);
+        line(lines, points, LEFT_SHOULDER, LEFT_HAND, argb);
+        line(lines, points, RIGHT_HIP, LEFT_HIP, argb);
+        line(lines, points, RIGHT_HIP, RIGHT_FOOT, argb);
+        line(lines, points, LEFT_HIP, LEFT_FOOT, argb);
     }
 
-    private static void line(MeshBuilder mesh, Vec3 a, Vec3 b, int argb) {
+    private static void line(MeshBuilder mesh, double[] points, int a, int b, int argb) {
         int al = (argb >>> 24) & 0xFF;
         int r = (argb >>> 16) & 0xFF;
         int g = (argb >>> 8) & 0xFF;
         int bl = argb & 0xFF;
         mesh.ensureLineCapacity();
-        int i1 = mesh.vec3(a.x, a.y, a.z).color(r, g, bl, al).next();
-        int i2 = mesh.vec3(b.x, b.y, b.z).color(r, g, bl, al).next();
+        int i1 = mesh.vec3(points[a], points[a + 1], points[a + 2]).color(r, g, bl, al).next();
+        int i2 = mesh.vec3(points[b], points[b + 1], points[b + 2]).color(r, g, bl, al).next();
         mesh.line(i1, i2);
     }
 }

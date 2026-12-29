@@ -154,6 +154,11 @@ def javetNativeGeneratedResources = layout.buildDirectory.dir("generated/resourc
 // Shared first-party script compiler artifacts survive clean; their content keys are checked at runtime.
 def generatedUiScriptResources = layout.projectDirectory.dir(".gradle/combatant/generated/uiScripts")
 def generatedIndexManifestResources = layout.buildDirectory.dir("generated/resources/combatantIndexes")
+def profilerAgentJar = project(':profiler-agent').layout.buildDirectory.file('libs/combatant-profiler-agent.jar')
+def profilerBridge = files(project(':profiler-agent').layout.buildDirectory.file('agent-bootstrap/trace-bootstrap.jar'))
+        .builtBy(':profiler-agent:bootstrapJar')
+def profilerAgentEntry = 'META-INF/jars/combatant-profiler-agent.jar'
+def profilerEntrypoint = 'combatant.client.profiling.ProfilerBootstrap'
 def combatantRootIndexName = gradle.ext.combatantRootIndexName
 def combatantDevIndexName = gradle.ext.combatantDevIndexName
 def combatantIndexNames = gradle.ext.combatantIndexNames as List<String>
@@ -212,7 +217,7 @@ sourceSets {
         java.srcDir("src/dev/java")
         resources.srcDir("src/dev/resources")
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
-        runtimeClasspath += output + compileClasspath
+        runtimeClasspath += output + (compileClasspath - profilerBridge)
     }
     devTest {
         compileClasspath += sourceSets.dev.output + sourceSets.dev.compileClasspath
@@ -279,7 +284,8 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testImplementation project(':registry-processor')
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-    devCompileOnly project(':profiler-agent')
+    devCompileOnly profilerBridge
+    devTestRuntimeOnly profilerBridge
     devCompileOnly 'org.projectlombok:lombok:1.18.46'
     devAnnotationProcessor 'org.projectlombok:lombok:1.18.46'
 
@@ -1211,6 +1217,7 @@ processResources {
             mixins.add("combatant-dev.mixins.json")
         }
         metadata.mixins = mixins
+        metadata.entrypoints.preLaunch = ((metadata.entrypoints.preLaunch ?: []) + profilerEntrypoint).unique()
         metadataFile.setText(
                 groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(metadata)) + System.lineSeparator(),
                 "UTF-8"
@@ -1220,6 +1227,9 @@ processResources {
 
 tasks.named("processDevResources") {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    // The agent owns an isolated loader and bootstrap bridge. Fabric must not add its classes to Knot.
+    dependsOn ':profiler-agent:jar'
+    from(profilerAgentJar) { into 'META-INF/jars' }
 }
 
 tasks.named("processDuplexCourierResources") {
@@ -1602,6 +1612,7 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
                 }
             }
         }
+        if (combatantDevEnabled.get()) devSourceEntries[profilerAgentEntry] = profilerAgentJar.get().asFile
         devSourceEntries.each { rel, file ->
             def release = sourceEntries[rel]
             if (release != null) {
@@ -1738,6 +1749,9 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
                             addFailure("Unexpected nested mod declaration(s): ${nestedFiles}")
                         }
                         def entrypoints = metadata.entrypoints instanceof Map ? metadata.entrypoints : [:]
+                        if ((entrypoints.preLaunch ?: []).contains(profilerEntrypoint) != combatantDevEnabled.get()) {
+                            addFailure("Unexpected profiler preLaunch configuration for this build")
+                        }
                         entrypoints.each { key, values ->
                             def declarations = values instanceof Collection ? values : [values]
                             declarations.each { value ->
@@ -1814,7 +1828,9 @@ def verifyResourcePackaging = tasks.register("verifyResourcePackaging") {
                 }
 
                 def nestedEntries = packagedRoot.keySet().findAll { it.startsWith('META-INF/jars/') } as TreeSet
-                if (nestedEntries != (['META-INF/jars/geckolib-bundled.jar'] as TreeSet)) {
+                def expectedNested = ['META-INF/jars/geckolib-bundled.jar'] as TreeSet
+                if (combatantDevEnabled.get()) expectedNested.add(profilerAgentEntry)
+                if (nestedEntries != expectedNested) {
                     addFailure("Unexpected nested mod archive entries: ${nestedEntries}")
                 }
                 def geckoEntry = packagedRoot['META-INF/jars/geckolib-bundled.jar']
@@ -1955,7 +1971,7 @@ tasks.register("verifyBundledModules") {
         def registry = new TreeSet<String>()
         def actualIndexNames = new TreeSet<String>()
         def renderPrewarmAdapters = [
-                'combatant.client.features.gui.clickgui.prewarm.ClickGuiRenderPrewarmAdapter',
+                'combatant.client.features.gui.hud.prewarm.ClickGuiRenderPrewarmAdapter',
                 'combatant.client.features.gui.hud.prewarm.HudRenderPrewarmAdapter',
                 'combatant.client.features.module.ModuleRenderPrewarmAdapter'
         ]
@@ -2087,24 +2103,10 @@ tasks.named("assemble") {
 
 // Gradle cannot accept an arbitrary global `--dev` flag for the built-in `build` task
 // from build.gradle itself. Use this alias or `-PcombatantDev=true`.
-// The startup agent is a sidecar, never included in the remapped mod JAR.
-def profilerAgentJar = project(':profiler-agent').layout.buildDirectory.file('libs/combatant-profiler-agent.jar')
-if (combatantDevEnabled.get()) {
-    loom.runs.configureEach {
-        if (name == 'client') vmArg("-javaagent:${profilerAgentJar.get().asFile.absolutePath}")
-    }
-    tasks.named('runClient') { dependsOn ':profiler-agent:jar' }
-}
-tasks.register('stageProfilerAgent', Copy) {
-    dependsOn ':profiler-agent:jar'
-    from(profilerAgentJar)
-    into(layout.buildDirectory.dir('profiler-agent'))
-}
-
 tasks.register("buildDev") {
     group = "build"
     description = "Builds Combatant with development source set and dev metadata enabled."
-    dependsOn "build", "stageProfilerAgent"
+    dependsOn "build"
     if (mixinValidationEnabled.get()) {
         dependsOn validateMixins
     }

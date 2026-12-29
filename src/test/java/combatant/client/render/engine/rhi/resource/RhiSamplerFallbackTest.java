@@ -279,7 +279,7 @@ final class RhiSamplerFallbackTest {
         assertEquals(unsupported, RhiSamplerCapabilities.vkCubicSupport(img, bit, true, GpuFormat.D32_FLOAT, false));
         assertEquals(unsupported, RhiSamplerCapabilities.vkCubicSupport(ext, bit, true, GpuFormat.RGBA8_UNORM, false));
         assertEquals(org.lwjgl.vulkan.IMGFilterCubic.VK_FILTER_CUBIC_IMG,
-                RhiNativeSampler.vkFilter(CUBIC));
+                RhiSamplerBackend.vkFilter(CUBIC));
     }
 
     @Test void selectableCubicWeightsNeedSeparatePermissionToChangeKernel() {

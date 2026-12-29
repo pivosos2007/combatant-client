@@ -129,18 +129,18 @@ public record UiTexturePlacement(Fit fit, Uv source, float positionX, float posi
 
     /** The native sampler handles addressing; no shader-side modulo or additional geometry. */
     public Resolved resolve(UiRect bounds, int textureWidth, int textureHeight,
-                            float renderScale, RhiSamplerSpec nativeSampling) {
+                            float renderScale, RhiSamplerSpec samplerSpec) {
         if (tile == null) return resolve(bounds, textureWidth, textureHeight);
         Objects.requireNonNull(bounds, "bounds");
         validateBounds(bounds);
-        if (nativeSampling == null || textureWidth < 1 || textureHeight < 1
+        if (samplerSpec == null || textureWidth < 1 || textureHeight < 1
                 || !Float.isFinite(renderScale) || !(renderScale > 0f))
             throw new IllegalArgumentException("Tiling requires valid native residency and scale");
-        if (nativeSampling.u() == RhiSamplerSpec.Address.CLAMP_TO_EDGE
-                && nativeSampling.v() == RhiSamplerSpec.Address.CLAMP_TO_EDGE)
+        if (samplerSpec.u() == RhiSamplerSpec.Address.CLAMP_TO_EDGE
+                && samplerSpec.v() == RhiSamplerSpec.Address.CLAMP_TO_EDGE)
             throw new IllegalArgumentException("Tiling requires repeat, mirror clamp or border addressing on at least one axis");
-        double u0 = phase(tile.originX(), tile.width(), nativeSampling.u());
-        double v0 = phase(tile.originY(), tile.height(), nativeSampling.v());
+        double u0 = phase(tile.originX(), tile.width(), samplerSpec.u());
+        double v0 = phase(tile.originY(), tile.height(), samplerSpec.v());
         double u1 = u0 + bounds.width() / ((double) tile.width() * renderScale);
         double v1 = v0 + bounds.height() / ((double) tile.height() * renderScale);
         return new Resolved(bounds, new TileUv(u0, v0, u1, v1));

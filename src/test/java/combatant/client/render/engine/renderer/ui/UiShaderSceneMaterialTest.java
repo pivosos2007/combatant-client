@@ -41,8 +41,8 @@ final class UiShaderSceneMaterialTest {
         var world = definition(Source.CAPTURED_SCENE).defaults();
         for (int clip = 0; clip < 3; clip++) for (int response = 0; response < 3; response++) {
             for (boolean paint : new boolean[]{false, true}) for (boolean storage : new boolean[]{false, true}) {
-                var pipeline = UiNativeTablePaint.descriptor(clip, paint, response, current, true, storage);
-                assertEquals(pipeline, UiNativeTablePaint.descriptor(clip, paint, response, world, true, storage));
+                var pipeline = UiTablePaint.descriptor(clip, paint, response, current, true, storage);
+                assertEquals(pipeline, UiTablePaint.descriptor(clip, paint, response, world, true, storage));
                 assertEquals(ShaderResourceKind.SAMPLED_TEXTURE, pipeline.resources().slot(10).kind());
             }
         }

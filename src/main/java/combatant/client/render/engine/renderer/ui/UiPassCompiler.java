@@ -43,6 +43,26 @@ public final class UiPassCompiler {
     private boolean compiling;
     private final UiTransientTargetPlan transientPlan = new UiTransientTargetPlan();
     private final UiClipDecision.Probe clipDecision = new UiClipDecision.Probe();
+    private long decisionClipId = Long.MIN_VALUE;
+    private long decisionScissorId = Long.MIN_VALUE;
+    private GlobalScissorState.Snapshot decisionApplied;
+    private ViewportContext decisionViewport;
+
+    private UiClipDecision.View chooseClipDecision(UiClipSnapshot clip, UiScissorSnapshot scissor,
+                                                   GlobalScissorState.Snapshot applied,
+                                                   ViewportContext viewport) {
+        long clipId = clip != null ? clip.id() : Long.MIN_VALUE;
+        long scissorId = scissor != null ? scissor.id() : Long.MIN_VALUE;
+        if (decisionClipId != clipId || decisionScissorId != scissorId
+                || decisionApplied != applied || decisionViewport != viewport) {
+            UiClipDecision.choose(clipDecision, clip, scissor, applied, viewport);
+            decisionClipId = clipId;
+            decisionScissorId = scissorId;
+            decisionApplied = applied;
+            decisionViewport = viewport;
+        }
+        return clipDecision;
+    }
 
     private record OrderedSubmission(OrderedUiBatcher batcher, boolean finish) {
     }
@@ -259,12 +279,12 @@ public final class UiPassCompiler {
         // lifetime semantics even though these batches do not consume blur resources.
         batcher.resetSharedBlur();
         GlobalScissorState.Snapshot appliedScissor = GlobalScissorState.snapshot();
-        ViewportContext viewport = UiNativeClip.compatibleViewport();
+        ViewportContext viewport = UiDrawTransport.compatibleViewport();
 
         try {
             for (Object entry : batcher.order) {
                 if (entry instanceof TextBatch textBatch) {
-                    UiClipDecision.View decision = UiClipDecision.choose(clipDecision, textBatch.clipSnapshot,
+                    UiClipDecision.View decision = chooseClipDecision(textBatch.clipSnapshot,
                             textBatch.scissorSnapshot, appliedScissor, viewport);
                     if (decision.empty()) {
                         CombatantRenderSystem.ui().frameCost().recordEmptyClipSkip();
@@ -276,7 +296,7 @@ public final class UiPassCompiler {
                     indices += textBatch.mesh.getIndicesCount();
                     logicalDraws++;
                     if (decision.exactAnalytic() && matchesScissor(textBatch.scissorSnapshot, appliedScissor)
-                            && UiNativeClip.appendText(CombatantRenderSystem.rhi(), textBatch, mainColorView,
+                            && UiDrawTransport.appendText(CombatantRenderSystem.rhi(), textBatch, mainColorView,
                                     secondaryReplayView, appliedScissor, primaryScratch, replayScratch)) continue;
                     int mirrorStart = draws.size();
                     TextRenderSystem.appendGlyphMeshCommand(
@@ -299,7 +319,7 @@ public final class UiPassCompiler {
                 }
 
                 DrawBatch batch = (DrawBatch) entry;
-                UiClipDecision.View decision = UiClipDecision.choose(clipDecision, batch.clipSnapshot,
+                UiClipDecision.View decision = chooseClipDecision(batch.clipSnapshot,
                         batch.scissorSnapshot, appliedScissor, viewport);
                 if (decision.empty()) {
                     CombatantRenderSystem.ui().frameCost().recordEmptyClipSkip();
@@ -318,12 +338,12 @@ public final class UiPassCompiler {
                 indices += batch.mesh.getIndicesCount();
 
                 if (batch.hasTablePaint()) {
-                    UiNativeTablePaint.appendRequired(CombatantRenderSystem.rhi(), batch, mainColorView,
+                    UiTablePaint.appendRequired(CombatantRenderSystem.rhi(), batch, mainColorView,
                             secondaryReplayView, appliedScissor, primaryScratch, replayScratch, null, null, decision);
                     continue;
                 }
                 if (decision.exactAnalytic() && matchesScissor(batch.scissorSnapshot, appliedScissor)
-                        && UiNativeClip.appendBatch(CombatantRenderSystem.rhi(), batch, mainColorView,
+                        && UiDrawTransport.appendBatch(CombatantRenderSystem.rhi(), batch, mainColorView,
                                 secondaryReplayView, appliedScissor, primaryScratch, replayScratch)) continue;
 
                 UiPbrTextureSets.Binding materialMicro = batch.type.usesMaterialTexture()
@@ -715,7 +735,7 @@ public final class UiPassCompiler {
                                             UiClipDecision.View decision, int targetHeight) {
         if (draws == null || decision == null || !decision.scissorOnly() || from >= draws.size()) return;
         if (!decision.hasScissor()) return;
-        var scissor = UiNativeClip.nativeScissor(decision.scissorX(), decision.scissorY(),
+        var scissor = UiDrawTransport.drawScissor(decision.scissorX(), decision.scissorY(),
                 decision.scissorWidth(), decision.scissorHeight(), targetHeight);
         if (scissor == null || scissor.empty()) return;
         for (int i = from; i < draws.size(); i++) {

@@ -14,36 +14,25 @@ import combatant.client.config.CommonSetting;
 import combatant.client.config.DisableSettingI18n;
 import combatant.client.config.SettingDef;
 import combatant.client.config.SettingTextMetadata;
-import combatant.client.config.SettingTextMetadataProvider;
-import combatant.client.config.values.ConfigValue;
-import combatant.client.events.impl.RenderPrewarmCollectEvent;
-import combatant.client.events.EventHandler;
-import combatant.client.features.gui.hud.HudClimateSurface;
 import combatant.client.config.values.BooleanValue;
-import combatant.client.config.values.ModeValue;
+import combatant.client.features.gui.api.GuiSessions;
+import combatant.client.features.gui.application.port.GuiSessionPort;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.gui.hud.HudGlassSettings;
 import combatant.client.render.engine.ui.material.UiGlassOpticsSpec;
-import combatant.client.features.gui.clickgui.settings.SettingsImplementations;
-import combatant.client.features.gui.clickgui.ClickGuiEditorScreen;
-import combatant.client.features.gui.clickgui.ClickGuiPickerScreen;
-import combatant.client.features.gui.clickgui.ClickGuiRenderer;
-import combatant.client.features.gui.clickgui.ClickGuiScreen;
-import combatant.client.features.gui.mainmenu.CombatantMainMenuScreen;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleActivationGuard;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
 import combatant.client.util.screen.ClientScreen;
-import combatant.client.features.gui.clickgui.sound.GuiSound;
 import net.minecraft.client.Minecraft;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 @ModuleInfo(id = "clickgui", displayName = "ClickGUI", aliases = {"menu", "settings"}, category = ModuleCategory.MISC, subcategory = ModuleSubcategory.CLIENT,
         description = "module.clickgui.description")
-public class ClickGui extends Module implements ModuleActivationGuard, SettingTextMetadataProvider {
+public class ClickGui extends Module implements ModuleActivationGuard {
     private static boolean suppressScreenClose = false;
 
     @DisableSettingI18n(name = false, options = true)
@@ -54,7 +43,6 @@ public class ClickGui extends Module implements ModuleActivationGuard, SettingTe
     private final BooleanValue environmentalEffects = new BooleanValue("environmental_effects", false);
     private final HudGlassSettings glassSettings =
             new HudGlassSettings("click_gui", UiGlassOpticsSpec.LIQUID);
-    @SettingId private final ModeValue settingsImplementation = new ModeValue("settings_implementation", SettingsImplementations.AUTOMATIC, SettingsImplementations.AUTOMATIC, SettingsImplementations.COMPACT, SettingsImplementations.DETAILED);
 
     /** Extra optical controls are applied only when Customize Glass is enabled. */
     public boolean hasCustomGlassOptics() {
@@ -69,33 +57,15 @@ public class ClickGui extends Module implements ModuleActivationGuard, SettingTe
         return environmentalEffects.get();
     }
 
-    @EventHandler
-    private void collectRenderPrewarm(RenderPrewarmCollectEvent event) {
-        if (environmentalEffectsEnabled()) HudClimateSurface.declarePrewarm(event);
-    }
-
-    public String settingsImplementationId() {
-        return settingsImplementation.get();
-    }
-
-    /** Add an implementation id to the normal, persisted ClickGUI mode control. */
-    public void registerSettingsImplementation(String id) {
-        settingsImplementation.addOption(id);
-    }
-
     {
-        for (String id : SettingsImplementations.available().keySet()) {
-            settingsImplementation.addOption(id);
-        }
         getSettingDefs();
-        for (SettingDef definition : glassSettings.settings()) setting(definition);
+        for (SettingDef definition : glassSettings.settings()) {
+            setting(definition);
+            SettingTextMetadata metadata = glassSettings.textMetadata(definition.value());
+            if (metadata != null) settingTextMetadata(definition.value(), metadata);
+        }
         setting(SettingDef.bool(environmentalEffects));
         toggleBind.set(combatant.client.input.InputKeyCatalog.parseValidChord("RIGHT_SHIFT"));
-    }
-
-    @Override
-    public SettingTextMetadata textMetadata(ConfigValue<?> value) {
-        return glassSettings.textMetadata(value);
     }
 
     public static boolean isSuppressScreenClose() {
@@ -113,44 +83,40 @@ public class ClickGui extends Module implements ModuleActivationGuard, SettingTe
     @Override
     public void onDisable() {
         Minecraft mc = Minecraft.getInstance();
-        boolean clickGuiScreen = mc != null && (ClientScreen.current() instanceof ClickGuiScreen
-                || ClientScreen.current() instanceof ClickGuiPickerScreen
-                || ClientScreen.current() instanceof ClickGuiEditorScreen);
+        GuiSessionPort session = GuiSessions.get();
+        boolean clickGuiScreen = mc != null && session.isCurrentScreenGui();
 
         if (!suppressScreenClose && clickGuiScreen) {
-            GuiSound.CLOSE.feedback();
-            ClickGuiRenderer.beginCloseAnimation();
+            session.playCloseSound();
+            session.beginCloseAnimation();
             return;
         }
 
-        ClickGuiRenderer.finishCloseImmediately();
+        session.finishCloseImmediately();
         if (mc != null && clickGuiScreen && !suppressScreenClose) {
-            ClientScreen.show(mc, null);
+            session.clearCurrentGuiScreen();
         }
     }
 
     @Override
     public boolean allowActivation() {
-        var currentScreen = ClientScreen.current(Minecraft.getInstance());
-        return currentScreen == null || currentScreen instanceof CombatantMainMenuScreen;
+        return GuiSessions.get().canActivate();
     }
 
     @Override
     public void onEnable() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc == null || (ClientScreen.current() != null
-                && !(ClientScreen.current() instanceof CombatantMainMenuScreen)
-                && !ClickGuiRenderer.isClosingForExit())) {
+        GuiSessionPort session = GuiSessions.get();
+        if (mc == null || !session.canOpenSession()) {
             setEnabled(false);
             return;
         }
-        ClickGuiRenderer.beginOpenAnimation();
-        ClickGuiRenderer.openClickGuiScreen();
+        session.beginOpenAnimation();
+        session.openScreen();
     }
 
-    public boolean isGuiSoundEnabled(GuiSound sound) {
-        if (sound == null) return true;
-        String key = sound.configKey();
+    public boolean isGuiSoundEnabled(String key) {
+        if (key == null) return true;
         for (var option : guiSoundToggles.options()) {
             if (option.id().equals(key)) return option.selected();
         }

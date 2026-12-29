@@ -243,8 +243,30 @@ public final class OrderedUiBatcher {
                 ScissorFunction.currentSnapshot(), ViewportContext.currentOrNull());
     }
 
-    private static boolean culledEmptyClip() {
-        if (!emptyClipAtRecording()) return false;
+    private long emptyClipCheckId = Long.MIN_VALUE;
+    private long emptyScissorCheckId = Long.MIN_VALUE;
+    private ViewportContext emptyClipCheckViewport;
+    private boolean emptyClipCheckResult;
+
+    /** Instance-cached empty clip check; clip/scissor snapshots are immutable and carry unique ids. */
+    public boolean culledEmptyClip() {
+        if (RenderState.rendering3D) return false;
+        UiClipSnapshot clip = ClipFunction.currentSnapshot();
+        if (!clip.active()) return false;
+        UiScissorSnapshot scissor = ScissorFunction.currentSnapshot();
+        ViewportContext viewport = ViewportContext.currentOrNull();
+        boolean empty;
+        if (emptyClipCheckId == clip.id() && emptyScissorCheckId == scissor.id()
+                && emptyClipCheckViewport == viewport) {
+            empty = emptyClipCheckResult;
+        } else {
+            empty = UiClipDecision.emptyIntersection(clip, scissor, viewport);
+            emptyClipCheckId = clip.id();
+            emptyScissorCheckId = scissor.id();
+            emptyClipCheckViewport = viewport;
+            emptyClipCheckResult = empty;
+        }
+        if (!empty) return false;
         CombatantRenderSystem.ui().frameCost().recordEmptyClipSkip();
         return true;
     }
@@ -1172,14 +1194,14 @@ public final class OrderedUiBatcher {
                             && (!writeOverlay || (glassOverlay != null
                                     && glassOverlay.getColorTexture() == glassOverlayView.texture()))
                             && stream.appendPreparedGlass(batch, mainColorView,
-                                    writeOverlay ? glassOverlayView : null, new UiNativeClip.GlassInputs(
+                                    writeOverlay ? glassOverlayView : null, new UiDrawTransport.GlassInputs(
                                     sourceView, sourceSampler, liquidBlurView, liquidBlurSampler,
                                     stackActive ? currentTargetView : sourceView,
                                     stackActive ? backdropSampler : sourceSampler,
                                     useUiUnderlay ? glassUiUnderlayView : null,
                                     useUiUnderlay ? glassUiUnderlaySampler : null,
                                     blendData, frameData, stackData, backdropData,
-                                    UiNativeGlassVisual.resolve(batch.glassVisual.shader()), visualData,
+                                    UiGlassShaderVisual.resolve(batch.glassVisual.shader()), visualData,
                                     iceTextures, climateRead, climateRead != null ? backdropSampler : null))) {
                         if (writeOverlay) {
                             // Native passes load color. Clear the entire overlay only on its first
@@ -1751,17 +1773,17 @@ public final class OrderedUiBatcher {
 
     private UiClipDecision.View captureDecision(DrawBatch batch) {
         return UiClipDecision.chooseCurrent(clipDecision, batch.clipSnapshot, batch.scissorSnapshot,
-                UiNativeClip.compatibleViewport());
+                UiDrawTransport.compatibleViewport());
     }
 
     private UiClipDecision.View captureDecision(TextBatch batch) {
         return UiClipDecision.chooseCurrent(clipDecision, batch.clipSnapshot, batch.scissorSnapshot,
-                UiNativeClip.compatibleViewport());
+                UiDrawTransport.compatibleViewport());
     }
 
     private UiClipDecision.View captureDecision(ItemBatch batch) {
         return UiClipDecision.chooseCurrent(clipDecision, batch.clipSnapshot, batch.scissorSnapshot,
-                UiNativeClip.compatibleViewport());
+                UiDrawTransport.compatibleViewport());
     }
 
     private static boolean emptyCaptureDecision(UiClipDecision.View decision) {
@@ -1775,7 +1797,7 @@ public final class OrderedUiBatcher {
                 || batch.effectChain.active() || batch.type.usesBlur() || batch.type.usesPreparedGlass()
                 || batch.type.requiresMaterialScene() || batch.type.usesClimate() || batch.requiresShaderScene())
             return false;
-        if (!batch.rasterBounds.outside(decision, UiNativeClip.compatibleViewport())) return false;
+        if (!batch.rasterBounds.outside(decision, UiDrawTransport.compatibleViewport())) return false;
         CombatantRenderSystem.ui().frameCost().recordEmptyClipSkip();
         return true;
     }
@@ -1791,7 +1813,7 @@ public final class OrderedUiBatcher {
                                          UiClipDecision.View decision, int targetHeight) {
         if (draws == null || decision == null || !decision.scissorOnly()
                 || !decision.hasScissor() || from >= draws.size()) return;
-        var scissor = UiNativeClip.nativeScissor(decision.scissorX(), decision.scissorY(),
+        var scissor = UiDrawTransport.drawScissor(decision.scissorX(), decision.scissorY(),
                 decision.scissorWidth(), decision.scissorHeight(), targetHeight);
         if (scissor == null || scissor.empty()) return;
         for (int i = from; i < draws.size(); i++) {

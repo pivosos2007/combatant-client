@@ -7,7 +7,6 @@
 package combatant.client.input;
 
 import combatant.client.events.EventHandler;
-import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleActivationSource;
 import combatant.client.features.module.ModuleManager;
@@ -23,8 +22,7 @@ public enum ModuleBindInputHandler {
     @EventHandler
     private void onInput(InputButtonEvent event) {
         if (event.action() != InputAction.PRESS
-                || !CombatantInput.bindings().hasPendingGamePress()
-                || ClickGuiRenderer.isBlockingModuleKeybinds()) return;
+                || !CombatantInput.bindings().hasPendingGamePress()) return;
         dispatchModuleKeybinds();
     }
 

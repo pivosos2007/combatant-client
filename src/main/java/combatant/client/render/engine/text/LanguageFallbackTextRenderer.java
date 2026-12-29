@@ -252,9 +252,13 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         boolean implicitBegin = !building;
         if (implicitBegin) begin();
         try {
+            if (displayText.indexOf('\u200d') < 0 && supportsPrimary(displayText)) {
+                return x + drawSingleRun(primary, displayText, x, y, color, shadow);
+            }
             final double[] cursor = {x};
             visitRuns(displayText, displayText.length(), (renderer, start, finish) -> {
-                String run = displayText.substring(start, finish);
+                String run = start == 0 && finish == displayText.length()
+                        ? displayText : displayText.substring(start, finish);
                 withRenderer(renderer, () -> {
                     double advance = renderer.getWidth(run, false);
                     renderer.render(run, cursor[0], y, color, shadow);
@@ -269,6 +273,28 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         }
     }
 
+    private void ensureActiveRenderer(TextRenderer renderer) {
+        if (activeRenderer == renderer) return;
+        closeActiveRenderer();
+        boolean owned = !renderer.isBuilding();
+        if (owned) {
+            renderer.setAlpha(alpha);
+            beginDrawRun(renderer);
+        } else if (glyphSink != null && !(renderer == primary && primedPrimary)) {
+            throw new IllegalStateException("Prepared glyph session cannot borrow an active renderer");
+        }
+        activeRenderer = renderer;
+        ownsActiveRenderer = owned;
+    }
+
+    private double drawSingleRun(TextRenderer renderer, String run, double x, double y,
+                                 RenderColor color, boolean shadow) {
+        ensureActiveRenderer(renderer);
+        double advance = renderer.getWidth(run, false);
+        renderer.render(run, x, y, color, shadow);
+        return advance;
+    }
+
     @Override
     public double renderGlow(String text, double x, double y, RenderColor color, float radius, float strength) {
         String displayText = NameProtect.applyDisplay(text);
@@ -276,9 +302,16 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         boolean implicitBegin = !building;
         if (implicitBegin) begin();
         try {
+            if (displayText.indexOf('\u200d') < 0 && supportsPrimary(displayText)) {
+                ensureActiveRenderer(primary);
+                double advance = primary.getWidth(displayText, false);
+                primary.renderGlow(displayText, x, y, color, radius, strength);
+                return x + advance;
+            }
             final double[] cursor = {x};
             visitRuns(displayText, displayText.length(), (renderer, start, finish) -> {
-                String run = displayText.substring(start, finish);
+                String run = start == 0 && finish == displayText.length()
+                        ? displayText : displayText.substring(start, finish);
                 withRenderer(renderer, () -> {
                     double advance = renderer.getWidth(run, false);
                     renderer.renderGlow(run, cursor[0], y, color, radius, strength);
@@ -300,9 +333,16 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         boolean implicitBegin = !building;
         if (implicitBegin) begin();
         try {
+            if (displayText.indexOf('\u200d') < 0 && supportsPrimary(displayText)) {
+                ensureActiveRenderer(primary);
+                double advance = primary.getWidth(displayText, false);
+                primary.renderOutlined(displayText, x, y, color, radius, opacity);
+                return x + advance;
+            }
             final double[] cursor = {x};
             visitRuns(displayText, displayText.length(), (renderer, start, finish) -> {
-                String run = displayText.substring(start, finish);
+                String run = start == 0 && finish == displayText.length()
+                        ? displayText : displayText.substring(start, finish);
                 withRenderer(renderer, () -> {
                     double advance = renderer.getWidth(run, false);
                     renderer.renderOutlined(run, cursor[0], y, color, radius, opacity);
@@ -328,10 +368,15 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         boolean implicitBegin = !building;
         if (implicitBegin) begin();
         try {
+            if (displayText.indexOf('\u200d') < 0 && supportsPrimary(displayText)) {
+                ensureActiveRenderer(primary);
+                return primary.renderGradient(displayText, x, y, gradient, shadow);
+            }
             final double[] cursor = {x};
             final int[] glyphBase = {0};
             visitRuns(displayText, displayText.length(), (renderer, start, finish) -> {
-                String run = displayText.substring(start, finish);
+                String run = start == 0 && finish == displayText.length()
+                        ? displayText : displayText.substring(start, finish);
                 int runGlyphBase = glyphBase[0];
                 withRenderer(renderer, () -> {
                     cursor[0] = renderer.renderGradient(
@@ -364,10 +409,15 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         boolean implicitBegin = !building;
         if (implicitBegin) begin();
         try {
+            if (displayText.indexOf('\u200d') < 0 && supportsPrimary(displayText)) {
+                ensureActiveRenderer(primary);
+                return primary.renderQuadGradient(displayText, x, y, gradient, shadow);
+            }
             final double[] cursor = {x};
             final int[] glyphBase = {0};
             visitRuns(displayText, displayText.length(), (renderer, start, finish) -> {
-                String run = displayText.substring(start, finish);
+                String run = start == 0 && finish == displayText.length()
+                        ? displayText : displayText.substring(start, finish);
                 int runGlyphBase = glyphBase[0];
                 withRenderer(renderer, () -> {
                     cursor[0] = renderer.renderQuadGradient(
@@ -400,10 +450,15 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
         boolean implicitBegin = !building;
         if (implicitBegin) begin();
         try {
+            if (displayText.indexOf('\u200d') < 0 && supportsPrimary(displayText)) {
+                ensureActiveRenderer(primary);
+                return primary.renderOutlinedQuadGradient(displayText, x, y, gradient, radius, opacity);
+            }
             final double[] cursor = {x};
             final int[] glyphBase = {0};
             visitRuns(displayText, displayText.length(), (renderer, start, finish) -> {
-                String run = displayText.substring(start, finish);
+                String run = start == 0 && finish == displayText.length()
+                        ? displayText : displayText.substring(start, finish);
                 int runGlyphBase = glyphBase[0];
                 withRenderer(renderer, () -> {
                     cursor[0] = renderer.renderOutlinedQuadGradient(
@@ -462,9 +517,15 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
     }
 
     private boolean supportsPrimary(String text) {
-        return primary instanceof CustomTextRenderer custom
-                ? measureWithRenderer(primary, () -> custom.canRenderText(text) ? 1 : 0) != 0
-                : false;
+        if (!(primary instanceof CustomTextRenderer custom)) return false;
+        if (primary.isBuilding()) return custom.canRenderText(text);
+        primary.setAlpha(alpha);
+        primary.begin(scale, true, big, backendPreference);
+        try {
+            return custom.canRenderText(text);
+        } finally {
+            primary.end();
+        }
     }
 
     boolean handlesTextFallback() {
@@ -494,7 +555,7 @@ public final class LanguageFallbackTextRenderer implements TextRenderer {
 
     private double visitRuns(String text, int end, RuntimeTextLayout.RunVisitor<TextRenderer> visitor) {
         if (end <= 0) return 0.0;
-        String complete = text.substring(0, end);
+        String complete = end == text.length() ? text : text.substring(0, end);
         if (complete.indexOf('\u200d') < 0 && supportsPrimary(complete)) {
             return visitor.visit(primary, 0, end);
         }

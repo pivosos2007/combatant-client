@@ -31,7 +31,7 @@ final class UiClipFrameCostBaselineTest {
     private enum Family { PRIMITIVE, SHAPE, TEXT }
     private record Entry(String label, UiClipSnapshot clip, Family family, boolean flushAfter) {}
 
-    private record Counters(int recordedCommands, int nativeClipCommands, int tableUploads,
+    private record Counters(int recordedCommands, int transportCommands, int tableUploads,
                             int distinctDescriptors, int nonemptyFlushes, int emptySkips) {}
 
     @Test
@@ -65,7 +65,7 @@ final class UiClipFrameCostBaselineTest {
         Counters after = productionCounters(entries, viewport);
         assertEquals(new Counters(7, 7, 3, 3, 4, 0), before);
         assertEquals(new Counters(6, 5, 2, 3, 3, 1), after);
-        assertTrue(after.nativeClipCommands() < before.nativeClipCommands());
+        assertTrue(after.transportCommands() < before.transportCommands());
         assertTrue(after.tableUploads() < before.tableUploads());
         assertTrue(after.nonemptyFlushes() < before.nonemptyFlushes());
     }
@@ -75,17 +75,17 @@ final class UiClipFrameCostBaselineTest {
         var stats = new UiFrameCostStats();
         stats.beginFrame(10);
         stats.recordCommand();
-        stats.recordNativeClipCommand(3);
-        var descriptor = UiNativeClip.RectPrimitive.PIPELINE;
-        stats.recordNativeClipDescriptor(descriptor);
-        stats.recordNativeClipDescriptor(descriptor);
+        stats.recordTransportCommand(3);
+        var descriptor = UiDrawTransport.RectPrimitive.PIPELINE;
+        stats.recordTransportDescriptor(descriptor);
+        stats.recordTransportDescriptor(descriptor);
         stats.recordNonemptyFlush();
         stats.recordEmptyClipSkip();
         var first = stats.snapshot();
         assertEquals(10, first.frameId());
         assertEquals(1, first.recordedCommands());
-        assertEquals(3, first.nativeClipCommands());
-        assertEquals(1, first.distinctNativeClipDescriptors());
+        assertEquals(3, first.transportCommands());
+        assertEquals(1, first.distinctTransportDescriptors());
         assertEquals(1, first.nonemptyFlushes());
         assertEquals(1, first.emptyClipSkips());
         stats.beginFrame(10);
@@ -94,8 +94,8 @@ final class UiClipFrameCostBaselineTest {
         var next = stats.snapshot();
         assertEquals(11, next.frameId());
         assertEquals(0, next.recordedCommands());
-        assertEquals(0, next.nativeClipCommands());
-        assertEquals(0, next.distinctNativeClipDescriptors());
+        assertEquals(0, next.transportCommands());
+        assertEquals(0, next.distinctTransportDescriptors());
         assertEquals(0, next.nonemptyFlushes());
         assertEquals(0, next.emptyClipSkips());
     }
@@ -109,7 +109,7 @@ final class UiClipFrameCostBaselineTest {
             nativeCommands++;
             boolean singleRect = UiClipDecision.singleExactRect(entry.clip()) != null;
             if (singleRect) {
-                descriptors.add(UiNativeClip.RectPrimitive.PIPELINE);
+                descriptors.add(UiDrawTransport.RectPrimitive.PIPELINE);
             } else {
                 tableClips.add(entry.clip());
                 descriptors.add(tableDescriptor(entry.family()));
@@ -138,11 +138,11 @@ final class UiClipFrameCostBaselineTest {
             pending++;
             if (decision.exactAnalytic()) {
                 if (UiClipDecision.singleExactRect(decision.clip()) != null) {
-                    metrics.recordNativeClipDescriptor(UiNativeClip.RectPrimitive.PIPELINE);
-                    metrics.recordNativeClipCommand(1);
+                    metrics.recordTransportDescriptor(UiDrawTransport.RectPrimitive.PIPELINE);
+                    metrics.recordTransportCommand(1);
                 } else {
-                    metrics.recordNativeClipDescriptor(tableDescriptor(entry.family()));
-                    metrics.recordNativeClipCommand(1);
+                    metrics.recordTransportDescriptor(tableDescriptor(entry.family()));
+                    metrics.recordTransportCommand(1);
                     if (uploadedClips.add(decision.clip())) metrics.recordTableUpload();
                 }
             } else if (decision.scissorOnly()) {
@@ -155,15 +155,15 @@ final class UiClipFrameCostBaselineTest {
             }
         }
         var snapshot = metrics.snapshot();
-        return new Counters(snapshot.recordedCommands(), snapshot.nativeClipCommands(),
-                snapshot.tableUploads(), snapshot.distinctNativeClipDescriptors(),
+        return new Counters(snapshot.recordedCommands(), snapshot.transportCommands(),
+                snapshot.tableUploads(), snapshot.distinctTransportDescriptors(),
                 snapshot.nonemptyFlushes(), snapshot.emptyClipSkips());
     }
 
     private static MeshPipelineDescriptor tableDescriptor(Family family) {
         return switch (family) {
-            case PRIMITIVE, SHAPE -> UiNativeClip.Family.SHAPE.storage;
-            case TEXT -> UiNativeClip.Family.MSDF_TEXT.storage;
+            case PRIMITIVE, SHAPE -> UiDrawTransport.Family.SHAPE.storage;
+            case TEXT -> UiDrawTransport.Family.MSDF_TEXT.storage;
         };
     }
 }

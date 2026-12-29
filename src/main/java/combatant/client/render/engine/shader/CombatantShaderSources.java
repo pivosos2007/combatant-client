@@ -208,7 +208,7 @@ public enum CombatantShaderSources {
      * Loads native compute/tessellation/geometry stages through Combatant's include resolver.
      * These stages remain outside ShaderManager: RenderPearl handles only vertex/fragment stages.
      */
-    public static String loadNativeStage(ResourceManager resourceManager, Identifier id, String extension) {
+    public static String loadStage(ResourceManager resourceManager, Identifier id, String extension) {
         if (resourceManager == null) throw new IllegalArgumentException("resourceManager");
         if (id == null) throw new IllegalArgumentException("id");
         if (!isNativeStageExtension(extension)) throw new IllegalArgumentException("Unsupported native shader extension: " + extension);

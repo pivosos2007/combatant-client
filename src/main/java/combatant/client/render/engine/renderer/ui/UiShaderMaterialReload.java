@@ -12,7 +12,7 @@ import com.mojang.renderpearl.api.pipeline.ShaderType;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.FrameLifecycle;
 import combatant.client.render.engine.rhi.shader.MeshPipelineDescriptor;
-import combatant.client.render.engine.rhi.resource.NativeMeshPipelineCache;
+import combatant.client.render.engine.rhi.resource.MeshPipelineCache;
 import combatant.client.render.engine.shader.CombatantShaderSources;
 import combatant.client.render.engine.shader.CombatantShaderSources.SurfaceOutput;
 import combatant.client.render.engine.ui.material.UiTintBandMaterial;
@@ -52,17 +52,17 @@ public final class UiShaderMaterialReload {
         rhi.resources().retireNativeComputePipelines();
         var candidates = new LinkedHashSet<MeshPipelineDescriptor>();
         var minimal = new LinkedHashSet<MeshPipelineDescriptor>();
-        boolean nativePaint = UiNativeClip.supportsNativeClip(rhi);
-        boolean nativeStorage = nativePaint && UiNativeClip.supportsNativeStorage(rhi);
+        boolean nativePaint = UiDrawTransport.supportsDrawTransport(rhi);
+        boolean nativeStorage = nativePaint && UiDrawTransport.supportsStorageTables(rhi);
         if (nativePaint) {
-            var initial = UiNativeClip.initialPipelines(rhi.advancedShaders(), nativeStorage);
+            var initial = UiDrawTransport.initialPipelines(rhi.advancedShaders(), nativeStorage);
             minimal.addAll(initial);
-            candidates.addAll(UiNativeClip.allPipelines(rhi.advancedShaders(), nativeStorage));
-            candidates.addAll(UiNativeTablePaint.gradientDescriptors(rhi.advancedShaders(), nativeStorage));
+            candidates.addAll(UiDrawTransport.allPipelines(rhi.advancedShaders(), nativeStorage));
+            candidates.addAll(UiTablePaint.gradientDescriptors(rhi.advancedShaders(), nativeStorage));
         }
         for (var definition : definitions) {
             if (!(definition.defaults() instanceof UiShaderMaterialSpec material)) continue;
-            var variants = nativePaint ? UiNativeTablePaint.materialDescriptors(
+            var variants = nativePaint ? UiTablePaint.materialDescriptors(
                     rhi.advancedShaders(), nativeStorage, material) : List.<MeshPipelineDescriptor>of();
             if (variants.isEmpty()) {
                 DebugLog.warnOnce("ui.material.precompile.unavailable." + definition.key().id()
@@ -78,7 +78,7 @@ public final class UiShaderMaterialReload {
             minimal.add(initialMaterial(variants, material));
         }
         long start = System.nanoTime();
-        NativeMeshPipelineCache.GenerationStats stats;
+        MeshPipelineCache.GenerationStats stats;
         try {
             stats = rhi.resources().replaceNativePipelineGeneration(rhi.advancedShaders(), candidates);
         } catch (RuntimeException | LinkageError failure) {
@@ -111,8 +111,8 @@ public final class UiShaderMaterialReload {
     }
 
     static MeshPipelineDescriptor initialMaterial(List<MeshPipelineDescriptor> variants, UiShaderMaterialSpec material) {
-        var storage = UiNativeTablePaint.descriptor(0, true, 0, material);
-        return variants.contains(storage) ? storage : UiNativeTablePaint.descriptor(0, false, 0, material);
+        var storage = UiTablePaint.descriptor(0, true, 0, material);
+        return variants.contains(storage) ? storage : UiTablePaint.descriptor(0, false, 0, material);
     }
 
     /** Validate every registered shader's ABI and include graph, even if a device is not yet

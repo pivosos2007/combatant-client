@@ -198,7 +198,6 @@ public enum CombatantIndex {
         MODULE_LIST_INFO_PROVIDER,
         HUD,
         COMMAND,
-        CLICK_GUI,
         SOUND,
         ASSET_HOOK,
         TEXTURE_CATALOG,

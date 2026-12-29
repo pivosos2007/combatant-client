@@ -24,13 +24,13 @@ public final class RenderPipelineRegistry {
     private static final RenderPipelineRegistry GLOBAL = new RenderPipelineRegistry();
 
     private final Map<String, RenderPipelineSpec> byId = new LinkedHashMap<>();
-    private final Map<RenderPipeline, RenderPipelineSpec> byNativePipeline = new IdentityHashMap<>();
+    private final Map<RenderPipeline, RenderPipelineSpec> pipelineSpecs = new IdentityHashMap<>();
 
     public static RenderPipelineRegistry global() {
         return GLOBAL;
     }
 
-    private static RenderPipelineSpec specFromNative(RenderPipeline pipeline, PipelineMetadata declaredMetadata) {
+    private static RenderPipelineSpec specFor(RenderPipeline pipeline, PipelineMetadata declaredMetadata) {
         PipelineKey key = PipelineKey.of(pipeline);
         com.mojang.renderpearl.api.pipeline.PrimitiveTopology primitive = pipeline != null
                 ? pipeline.getPrimitiveTopology()
@@ -87,17 +87,17 @@ public final class RenderPipelineRegistry {
     public void register(RenderPipeline pipeline, RenderPipelineSpec spec) {
         if (spec == null) return;
         register(spec);
-        if (pipeline != null) byNativePipeline.put(pipeline, spec);
+        if (pipeline != null) pipelineSpecs.put(pipeline, spec);
     }
 
-    public void registerNative(RenderPipeline pipeline) {
-        RenderPipelineSpec existing = byNativePipeline.get(pipeline);
-        register(pipeline, specFromNative(pipeline, pipeline instanceof IRenderPipeline || existing == null
+    public void registerPipeline(RenderPipeline pipeline) {
+        RenderPipelineSpec existing = pipelineSpecs.get(pipeline);
+        register(pipeline, specFor(pipeline, pipeline instanceof IRenderPipeline || existing == null
                 ? null : existing.metadata()));
     }
 
-    public void registerNative(RenderPipeline pipeline, PipelineMetadata metadata) {
-        register(pipeline, specFromNative(pipeline, metadata));
+    public void registerPipeline(RenderPipeline pipeline, PipelineMetadata metadata) {
+        register(pipeline, specFor(pipeline, metadata));
     }
 
     public RenderPipelineSpec get(String id) {
@@ -110,17 +110,17 @@ public final class RenderPipelineRegistry {
 
     public RenderPipelineSpec get(RenderPipeline pipeline) {
         if (pipeline == null) return null;
-        RenderPipelineSpec spec = byNativePipeline.get(pipeline);
+        RenderPipelineSpec spec = pipelineSpecs.get(pipeline);
         if (spec != null) return spec;
         spec = byId.get(PipelineKey.of(pipeline).getId());
-        if (spec != null) byNativePipeline.put(pipeline, spec);
+        if (spec != null) pipelineSpecs.put(pipeline, spec);
         return spec;
     }
 
     /** Resolves backend CreateInfo.name() to the logical pipeline's extension metadata. */
-    public RenderPipeline nativeById(String id) {
+    public RenderPipeline byId(String id) {
         if (id == null) return null;
-        for (RenderPipeline pipeline : byNativePipeline.keySet()) {
+        for (RenderPipeline pipeline : pipelineSpecs.keySet()) {
             if (pipeline != null && id.equals(pipeline.getLocation().toString())) return pipeline;
         }
         return null;
@@ -144,6 +144,6 @@ public final class RenderPipelineRegistry {
 
     public void clear() {
         byId.clear();
-        byNativePipeline.clear();
+        pipelineSpecs.clear();
     }
 }

@@ -17,6 +17,7 @@ import combatant.client.features.command.CommandContext;
 import combatant.client.features.command.CommandInfo;
 import combatant.client.features.command.CommandOutput;
 import combatant.client.profiling.CaptureSink;
+import combatant.client.profiling.ProfilerBootstrap;
 import combatant.client.runtime.RuntimeGate;
 import combatant.profiling.agent.TraceBridge;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -33,13 +34,6 @@ import static combatant.client.features.command.Commands.literal;
 @CommandInfo(id = "profiler", aliases = "prof",
         descriptionKey = "command.profiler.description")
 public final class ProfilerCommand implements ClientCommand {
-    private static boolean lifecycleInstalled;
-    private static boolean running;
-
-    private interface ProfilerAction {
-        void run(TraceBridge.Controller controller, CommandContext ctx);
-    }
-
     @Override
     public boolean isAvailable() {
         return RuntimeGate.canRunClientLogic();
@@ -47,6 +41,24 @@ public final class ProfilerCommand implements ClientCommand {
 
     @Override
     public LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
+        if (ProfilerBootstrap.unavailable()) {
+            CommandAction missing = ctx -> CommandOutput.send(Component.translatable("command.profiler.agent_missing"));
+            return executes(root.then(executes(argument("args", CommandArguments.greedyString()), missing)), missing);
+        }
+        return new ProfilerCommandActions().declaration(root);
+    }
+}
+
+// Verification of these methods resolves the agent's bootstrap classes before the first command runs.
+final class ProfilerCommandActions {
+    private static boolean lifecycleInstalled;
+    private static boolean running;
+
+    private interface ProfilerAction {
+        void run(TraceBridge.Controller controller, CommandContext ctx);
+    }
+
+    LiteralArgumentBuilder<CommandContext> declaration(LiteralArgumentBuilder<CommandContext> root) {
         root.then(literal("trace").then(tracePrefix()));
         root.then(regionBranch());
         root.then(drawsBranch());
@@ -212,7 +224,7 @@ public final class ProfilerCommand implements ClientCommand {
 
     private CommandAction guarded(ProfilerAction action) {
         return ctx -> {
-            if (!isAvailable()) return;
+            if (!RuntimeGate.canRunClientLogic()) return;
             try {
                 action.run(TraceBridge.controller(), ctx);
             } catch (LinkageError failure) {

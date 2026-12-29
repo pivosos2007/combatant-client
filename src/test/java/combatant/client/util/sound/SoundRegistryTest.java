@@ -7,7 +7,7 @@
 
 package combatant.client.util.sound;
 
-import combatant.client.features.gui.clickgui.sound.GuiSound;
+import combatant.client.features.gui.presentation.GuiSound;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
@@ -43,7 +43,7 @@ final class SoundRegistryTest {
     @Test
     void generatedIndexDiscoversAnnotatedCatalog() {
         SoundRegistry registry = SoundRegistry.get();
-        registry.discover("combatant.client.features.gui.clickgui.sound");
+        registry.discover("combatant.client.features.gui.presentation");
 
         Identifier id = Identifier.fromNamespaceAndPath("combatant", "gui/guiscroll");
         SoundDefinition definition = registry.find(id);

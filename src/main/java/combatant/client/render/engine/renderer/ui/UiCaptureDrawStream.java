@@ -96,7 +96,7 @@ final class UiCaptureDrawStream implements AutoCloseable {
     private UiClipDecision.Probe decision(UiClipSnapshot clip, UiScissorSnapshot recorded,
                                           GlobalScissorState.Snapshot scissor) {
         return UiClipDecision.choose(clipDecision, clip, recorded, scissor,
-                UiNativeClip.compatibleViewport());
+                UiDrawTransport.compatibleViewport());
     }
 
     private static void emptySkip() {
@@ -112,17 +112,17 @@ final class UiCaptureDrawStream implements AutoCloseable {
         }
         if (batch.hasTablePaint()) {
             prepareStaging();
-            UiNativeTablePaint.appendRequired(CombatantRenderSystem.rhi(), batch, color, underlay,
+            UiTablePaint.appendRequired(CombatantRenderSystem.rhi(), batch, color, underlay,
                     scissor, stagedPrimary, stagedReplays, null, null, decision);
-            commitNative();
+            commitRetained();
             return true;
         }
         if (batch.type.usesClimate() || !decision.exactAnalytic()) return false;
         if (!UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)) return false;
         prepareStaging();
-        if (!UiNativeClip.appendBatch(CombatantRenderSystem.rhi(), batch, color, underlay,
+        if (!UiDrawTransport.appendBatch(CombatantRenderSystem.rhi(), batch, color, underlay,
                 scissor, stagedPrimary, stagedReplays)) return false;
-        commitNative();
+        commitRetained();
         return true;
     }
 
@@ -136,9 +136,9 @@ final class UiCaptureDrawStream implements AutoCloseable {
             return;
         }
         prepareStaging();
-        UiNativeTablePaint.appendRequired(CombatantRenderSystem.rhi(), batch, color, replay,
+        UiTablePaint.appendRequired(CombatantRenderSystem.rhi(), batch, color, replay,
                 scissor, stagedPrimary, stagedReplays, scene, sampler, decision);
-        commitNative();
+        commitRetained();
     }
 
     /** Climate inputs have already been prepared at the caller's capture barrier. */
@@ -152,14 +152,14 @@ final class UiCaptureDrawStream implements AutoCloseable {
         }
         if (!decision.exactAnalytic() || !UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)) return false;
         prepareStaging();
-        if (!UiNativeClip.appendClimate(CombatantRenderSystem.rhi(), batch, color, underlay,
+        if (!UiDrawTransport.appendClimate(CombatantRenderSystem.rhi(), batch, color, underlay,
                 field, backdrop, sampler, scissor, stagedPrimary, stagedReplays)) return false;
-        commitNative();
+        commitRetained();
         return true;
     }
 
     boolean appendPreparedGlass(DrawBatch batch, GpuTextureView output, GpuTextureView overlay,
-                                UiNativeClip.GlassInputs glass) {
+                                UiDrawTransport.GlassInputs glass) {
         var scissor = GlobalScissorState.snapshot();
         var decision = decision(batch.clipSnapshot, batch.scissorSnapshot, scissor);
         if (decision.empty()) {
@@ -169,9 +169,9 @@ final class UiCaptureDrawStream implements AutoCloseable {
         if (batch.effectChain.active() || !decision.exactAnalytic()
                 || !UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)) return false;
         prepareStaging();
-        if (!UiNativeClip.appendPreparedGlass(CombatantRenderSystem.rhi(), batch, output,
+        if (!UiDrawTransport.appendPreparedGlass(CombatantRenderSystem.rhi(), batch, output,
                 overlay, glass, scissor, stagedPrimary)) return false;
-        commitNative();
+        commitRetained();
         return true;
     }
 
@@ -186,9 +186,9 @@ final class UiCaptureDrawStream implements AutoCloseable {
         if (batch.effectChain.active() || !decision.exactAnalytic()
                 || !UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)) return false;
         prepareStaging();
-        if (!UiNativeClip.appendPreparedBlur(CombatantRenderSystem.rhi(), batch, output,
+        if (!UiDrawTransport.appendPreparedBlur(CombatantRenderSystem.rhi(), batch, output,
                 blurred, sampler, scissor, stagedPrimary, stagedReplays)) return false;
-        commitNative();
+        commitRetained();
         return true;
     }
 
@@ -203,9 +203,9 @@ final class UiCaptureDrawStream implements AutoCloseable {
         if (batch.effectChain.active() || !decision.exactAnalytic()
                 || !UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)) return false;
         prepareStaging();
-        if (!UiNativeClip.appendSceneMaterial(CombatantRenderSystem.rhi(), batch, output,
+        if (!UiDrawTransport.appendSceneMaterial(CombatantRenderSystem.rhi(), batch, output,
                 scene, sampler, scissor, stagedPrimary, stagedReplays)) return false;
-        commitNative();
+        commitRetained();
         return true;
     }
 
@@ -218,9 +218,9 @@ final class UiCaptureDrawStream implements AutoCloseable {
         }
         if (!decision.exactAnalytic() || !UiPassCompiler.matchesScissor(batch.scissorSnapshot, scissor)) return false;
         prepareStaging();
-        if (!UiNativeClip.appendText(CombatantRenderSystem.rhi(), batch, color, underlay,
+        if (!UiDrawTransport.appendText(CombatantRenderSystem.rhi(), batch, color, underlay,
                 scissor, stagedPrimary, stagedReplays)) return false;
-        commitNative();
+        commitRetained();
         return true;
     }
 
@@ -234,7 +234,7 @@ final class UiCaptureDrawStream implements AutoCloseable {
         }
     }
 
-    private void commitNative() {
+    private void commitRetained() {
         prepareNative();
         primary().addAll(stagedPrimary);
         stagedPrimary.clear();

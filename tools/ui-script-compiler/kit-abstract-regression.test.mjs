@@ -173,10 +173,9 @@ try {
   const gradle = fs.readFileSync(path.join(ROOT, 'build.gradle'), 'utf8');
   ok(!gradle.includes('prepareDevUiFonts') && !gradle.includes('roboto_regular.ttf'),
     'no dev Roboto font download task');
-  const labSource = fs.readFileSync(path.join(ROOT,
-    'src/dev/java/combatant/client/features/gui/clickgui/sections/dev/UiComponentLabSection.java'), 'utf8');
-  ok(!labSource.includes('"Roboto"') && labSource.includes('"Montserrat"'),
-    'component lab measures Material 3 with Montserrat');
+  ok(!fs.existsSync(path.join(ROOT,
+    'src/dev/java/combatant/client/features/gui/legacy/clickgui/sections/dev/UiComponentLabSection.java')),
+    'legacy component lab host stays removed');
 
   // Shared Spectrum button stays passive-decoration safe through its abstract base.
   const button = SpectrumButton.render({ key: 'b', label: 'Save', onClick: 'lab:s' });

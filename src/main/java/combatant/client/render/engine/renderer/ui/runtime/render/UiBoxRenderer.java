@@ -20,6 +20,8 @@ import combatant.client.render.engine.renderer.ui.primitive.UiRectComponent;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiPropBits;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiColor;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.ui.geometry.UiRect;
@@ -38,14 +40,25 @@ import combatant.client.util.logging.DebugLog;
 final class UiBoxRenderer {
     void render(UiNode node, UiStyle style, UiBounds logicalBounds, UiRenderContext context,
                 UiAssetRegistry registry, UiAssetTextureAccess assetAccess) {
+        UiProps props = node.props();
+        long features = props.features();
+        boolean styleBackground = style.backgroundColor() != null;
+        boolean styleStroke = style.strokeColor() != null && style.strokeWidth() > 0.0f;
+        boolean styleShadow = style.shadowColor() != null && style.shadowBlur() > 0.0f;
+        boolean styleBlur = style.blur();
+        boolean styleGlass = style.liquidGlass();
+        boolean hasProps = (features & (UiPropBits.MATERIAL_RIPPLE | UiPropBits.BLUR_MASK
+                | UiPropBits.BACKGROUND_PAINT | UiPropBits.BORDER_PAINT)) != 0L;
+        if (!styleBackground && !styleStroke && !styleShadow && !styleBlur && !styleGlass && !hasProps) return;
+
         UiBounds bounds = context.renderBounds(logicalBounds);
         if (bounds.width() <= 0.0f || bounds.height() <= 0.0f) return;
 
         float lifecycleAlpha = context.alpha();
         if (lifecycleAlpha <= 0.001f) return;
 
-        try (var role = role(context, UiSurfaceRole.DECORATION)) {
-            if (node.props().bool("materialRippleSurface", false)) {
+        if ((features & UiPropBits.MATERIAL_RIPPLE) != 0L && props.bool("materialRippleSurface", false)) {
+            try (var role = role(context, UiSurfaceRole.DECORATION)) {
                 UiNode owner = UiReactiveVisual.stateSource(node);
                 if (owner != null) {
                     long start = owner.state().rippleStartNanos();
@@ -72,22 +85,26 @@ final class UiBoxRenderer {
                             float rippleRadius = maxRadius * (.2f + .8f * eased);
                             int tint = UiReactiveVisual.color(node, "rippleColor", 0xFFFFFFFF);
                             context.commands().submit(UiGlowComponent.rippleMasked(bounds.x(), bounds.y(), bounds.width(), bounds.height(),
-                                    context.renderLength(node.props().number("rippleCornerRadius", style.radius())),
+                                    context.renderLength(props.number("rippleCornerRadius", style.radius())),
                                     Math.max(.8f, context.renderLength(.8f)), rippleRadius,
                                     bounds.x() + px, bounds.y() + py,
                                     UiColor.multiplyAlpha(tint, .13f * visible * lifecycleAlpha)));
                         }
                     }
                 }
-                return;
             }
+            return;
         }
 
-        float radius = context.renderLength(node.props().number("renderRadius", style.radius()));
-        float blurAlpha = node.props().number("renderBlurAlpha", style.blurAlpha()) * lifecycleAlpha;
+        float radius = (features & UiPropBits.RENDER_RADIUS) != 0L
+                ? context.renderLength(props.number("renderRadius", style.radius()))
+                : context.renderLength(style.radius());
+        float blurAlpha = (features & UiPropBits.RENDER_BLUR) != 0L
+                ? props.number("renderBlurAlpha", style.blurAlpha()) * lifecycleAlpha
+                : style.blurAlpha() * lifecycleAlpha;
 
-        try (var role = role(context, UiSurfaceRole.DECORATION)) {
-            if (style.shadowColor() != null && style.shadowBlur() > 0.0f) {
+        if (styleShadow) {
+            try (var role = role(context, UiSurfaceRole.DECORATION)) {
                 // Opt-in retained shadow tint/opacity for component elevation.
                 // Default callers without shadowColorReactive render exactly as before.
                 int shadow = UiReactiveVisual.color(node, "shadowColor", style.shadowColor());
@@ -106,108 +123,117 @@ final class UiBoxRenderer {
             }
         }
 
-        try (var role = role(context, UiSurfaceRole.BACKDROP)) {
-            // Glass prepares a different optical source; an ordinary blur mask cannot be applied to it.
-            Object blurMask = node.props().get("blurMask");
-            Object backdropBlur = node.props().get("backdropBlur");
-            if (!style.liquidGlass() && backdropBlur != null) {
-                try {
-                    UiDrawOperation operation = nativeBackdropBlurOperation(backdropBlur, blurMask,
-                            bounds, radius, context.transform().scale(), lifecycleAlpha);
-                    if (operation != null) context.commands().submit(operation);
-                } catch (IllegalArgumentException rejected) {
-                    DebugLog.warnOnce("ui.blur.spec.unsupported", "[UI] " + rejected.getMessage());
-                }
-            } else if (style.blur() && !style.liquidGlass()) {
-                if (blurMask == null) {
-                    context.commands().submit(UiBlurComponent.blurRect(
-                            bounds.x(), bounds.y(), bounds.width(), bounds.height(), radius,
-                            style.blurQuality(), style.blurBrightness(), blurAlpha, 0xFFFFFF));
-                } else {
-                    UiDrawOperation masked = null;
+        boolean blurMaskPresent = (features & UiPropBits.BLUR_MASK) != 0L;
+        if (styleBlur || styleGlass || blurMaskPresent) {
+            try (var role = role(context, UiSurfaceRole.BACKDROP)) {
+                // Glass prepares a different optical source; an ordinary blur mask cannot be applied to it.
+                Object blurMask = blurMaskPresent ? props.get("blurMask") : null;
+                Object backdropBlur = blurMaskPresent ? props.get("backdropBlur") : null;
+                if (!styleGlass && backdropBlur != null) {
                     try {
-                        masked = nativeBackdropBlurOperation(blurMask, bounds, radius,
-                                context.transform().scale(), style.blurQuality(), style.blurBrightness(), blurAlpha);
+                        UiDrawOperation operation = nativeBackdropBlurOperation(backdropBlur, blurMask,
+                                bounds, radius, context.transform().scale(), lifecycleAlpha);
+                        if (operation != null) context.commands().submit(operation);
                     } catch (IllegalArgumentException rejected) {
-                        DebugLog.warnOnce("ui.blur.mask.unsupported", "[UI] " + rejected.getMessage());
+                        DebugLog.warnOnce("ui.blur.spec.unsupported", "[UI] " + rejected.getMessage());
                     }
-                    if (masked != null) context.commands().submit(masked);
+                } else if (styleBlur && !styleGlass) {
+                    if (blurMask == null) {
+                        context.commands().submit(UiBlurComponent.blurRect(
+                                bounds.x(), bounds.y(), bounds.width(), bounds.height(), radius,
+                                style.blurQuality(), style.blurBrightness(), blurAlpha, 0xFFFFFF));
+                    } else {
+                        UiDrawOperation masked = null;
+                        try {
+                            masked = nativeBackdropBlurOperation(blurMask, bounds, radius,
+                                    context.transform().scale(), style.blurQuality(), style.blurBrightness(), blurAlpha);
+                        } catch (IllegalArgumentException rejected) {
+                            DebugLog.warnOnce("ui.blur.mask.unsupported", "[UI] " + rejected.getMessage());
+                        }
+                        if (masked != null) context.commands().submit(masked);
+                    }
+                }
+
+                if (styleGlass && (blurMask != null || backdropBlur != null)) {
+                    DebugLog.warnOnce("ui.blur.mask.glass", "[UI] Ordinary backdrop blur is not supported by liquid glass");
+                } else if (styleGlass) {
+                    UiBackdropRuntime.drawLiquidGlass(context.commands(), node,
+                            UiRect.of(bounds.x(), bounds.y(), bounds.width(), bounds.height()),
+                            props, () ->
+                            context.commands().submit(UiGlassComponent.liquidGlassRect(
+                                    bounds.x(),
+                                    bounds.y(),
+                                    bounds.width(),
+                                    bounds.height(),
+                                    radius,
+                                    0xFFFFFFFF,
+                                    lifecycleAlpha,
+                                    blurAlpha,
+                                    LiquidGlassPreset.BALANCED
+                            )));
                 }
             }
+        }
 
-            if (style.liquidGlass() && (blurMask != null || backdropBlur != null)) {
-                DebugLog.warnOnce("ui.blur.mask.glass", "[UI] Ordinary backdrop blur is not supported by liquid glass");
-            } else if (style.liquidGlass()) {
-                UiBackdropRuntime.drawLiquidGlass(context.commands(), node,
-                        UiRect.of(bounds.x(), bounds.y(), bounds.width(), bounds.height()),
-                        node.props(), () ->
-                        context.commands().submit(UiGlassComponent.liquidGlassRect(
+        boolean backgroundPaintPresent = (features & UiPropBits.BACKGROUND_PAINT) != 0L;
+        if (styleBackground || backgroundPaintPresent) {
+            try (var role = role(context, UiSurfaceRole.BACKGROUND)) {
+                Object backgroundPaint = backgroundPaintPresent ? props.get("backgroundPaint") : null;
+                Object backgroundMaterial = backgroundPaintPresent ? props.get("backgroundMaterial") : null;
+                if (backgroundPaint != null || backgroundMaterial != null) {
+                    renderNativeBackground(context, bounds, radius, style.backgroundColor(),
+                            backgroundPaint, backgroundMaterial, registry, assetAccess);
+                } else if (style.backgroundColor() != null) {
+                    int background = UiColor.multiplyAlpha(style.backgroundColor(), lifecycleAlpha);
+                    if (radius > 0.0f) {
+                        context.commands().submit(UiBoxComponent.roundedRect(
                                 bounds.x(),
                                 bounds.y(),
                                 bounds.width(),
                                 bounds.height(),
                                 radius,
-                                0xFFFFFFFF,
-                                lifecycleAlpha,
-                                blurAlpha,
-                                LiquidGlassPreset.BALANCED
-                        )));
+                                background
+                        ));
+                    } else {
+                        context.commands().submit(UiRectComponent.fill(
+                                bounds.x(),
+                                bounds.y(),
+                                bounds.width(),
+                                bounds.height(),
+                                background
+                        ));
+                    }
+                }
             }
         }
 
-        try (var role = role(context, UiSurfaceRole.BACKGROUND)) {
-            Object backgroundPaint = node.props().get("backgroundPaint");
-            Object backgroundMaterial = node.props().get("backgroundMaterial");
-            if (backgroundPaint != null || backgroundMaterial != null) {
-                renderNativeBackground(context, bounds, radius, style.backgroundColor(),
-                        backgroundPaint, backgroundMaterial, registry, assetAccess);
-            } else if (style.backgroundColor() != null) {
-                int background = UiColor.multiplyAlpha(style.backgroundColor(), lifecycleAlpha);
-                if (radius > 0.0f) {
-                    context.commands().submit(UiBoxComponent.roundedRect(
+        boolean borderPaintPresent = (features & UiPropBits.BORDER_PAINT) != 0L;
+        if (styleStroke || borderPaintPresent) {
+            try (var role = role(context, UiSurfaceRole.BORDER)) {
+                Object borderPaint = borderPaintPresent ? props.get("borderPaint") : null;
+                if (borderPaint != null) {
+                    if (!(borderPaint instanceof UiGradientDescriptor.Binding)) {
+                        DebugLog.warnOnce("ui.border.paint.unbound", "UI border paint requires a native gradient binding");
+                    } else {
+                        UiDrawOperation border = nativeBorderOperation(borderPaint, bounds, radius,
+                                context.renderLength(style.strokeWidth()), context.transform().scale(), lifecycleAlpha);
+                        if (border != null) context.commands().submit(border);
+                    }
+                } else if (style.strokeColor() != null && style.strokeWidth() > 0.0f) {
+                    context.commands().submit(UiBoxComponent.roundedRectStroke(
                             bounds.x(),
                             bounds.y(),
                             bounds.width(),
                             bounds.height(),
                             radius,
-                            background
-                    ));
-                } else {
-                    context.commands().submit(UiRectComponent.fill(
-                            bounds.x(),
-                            bounds.y(),
-                            bounds.width(),
-                            bounds.height(),
-                            background
+                            context.renderLength(style.strokeWidth()),
+                            UiColor.multiplyAlpha(style.strokeColor(), lifecycleAlpha)
                     ));
                 }
             }
         }
-
-        try (var role = role(context, UiSurfaceRole.BORDER)) {
-            Object borderPaint = node.props().get("borderPaint");
-            if (borderPaint != null) {
-                if (!(borderPaint instanceof UiGradientDescriptor.Binding)) {
-                    DebugLog.warnOnce("ui.border.paint.unbound", "[UI] Border paint requires a native gradient binding");
-                } else {
-                    UiDrawOperation border = nativeBorderOperation(borderPaint, bounds, radius,
-                            context.renderLength(style.strokeWidth()), context.transform().scale(), lifecycleAlpha);
-                    if (border != null) context.commands().submit(border);
-                }
-            } else if (style.strokeColor() != null && style.strokeWidth() > 0.0f) {
-                context.commands().submit(UiBoxComponent.roundedRectStroke(
-                        bounds.x(),
-                        bounds.y(),
-                        bounds.width(),
-                        bounds.height(),
-                        radius,
-                        context.renderLength(style.strokeWidth()),
-                        UiColor.multiplyAlpha(style.strokeColor(), lifecycleAlpha)
-                ));
-            }
-        }
-
     }
+
     private static void renderNativeBackground(UiRenderContext context, UiBounds bounds, float radius,
                                                Integer color, Object paintSlot, Object materialSlot,
                                                UiAssetRegistry registry, UiAssetTextureAccess access) {

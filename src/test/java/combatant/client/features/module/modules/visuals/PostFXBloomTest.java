@@ -11,6 +11,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import combatant.client.config.ConfigObject;
 import combatant.client.config.ConfigSerializer;
+import combatant.client.config.ModuleConfigView;
 import combatant.client.config.LegacyConfigMigration;
 import combatant.client.config.SettingDef;
 import combatant.client.config.values.BooleanValue;
@@ -292,7 +293,7 @@ final class PostFXBloomTest {
         Method apply = ConfigSerializer.class.getDeclaredMethod("applyJsonObject",
                 ConfigObject.class, JsonObject.class, Path.class);
         apply.setAccessible(true);
-        apply.invoke(null, module, profile, Path.of("postfx-profile-off-bloom-on.json"));
+        apply.invoke(null, ModuleConfigView.of(module), profile, Path.of("postfx-profile-off-bloom-on.json"));
         ModulePersistence.applyConfiguredEnabledState(module);
 
         PostProcessPass bloom = module.postProcessPasses().get(0);
@@ -309,7 +310,7 @@ final class PostFXBloomTest {
         assertTrue(bloom.isActive());
         assertEquals("Cinema", module.getConfigValue("postFxPreset").get());
 
-        apply.invoke(null, module, profile, Path.of("postfx-profile-off-bloom-on-again.json"));
+        apply.invoke(null, ModuleConfigView.of(module), profile, Path.of("postfx-profile-off-bloom-on-again.json"));
         ModulePersistence.applyConfiguredEnabledState(module);
         assertFalse(module.isActive());
         assertFalse(bloom.isActive());

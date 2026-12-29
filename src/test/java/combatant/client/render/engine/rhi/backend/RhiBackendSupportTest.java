@@ -28,7 +28,7 @@ import combatant.client.render.engine.rhi.RhiUniformBinding;
 import combatant.client.render.engine.rhi.pipeline.PipelineDomain;
 import combatant.client.render.engine.rhi.pipeline.PipelineMetadata;
 import combatant.client.render.engine.rhi.scissor.GlobalScissorState;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.rhi.scissor.RhiScissorPlan;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.resources.Identifier;
@@ -127,13 +127,51 @@ final class RhiBackendSupportTest {
     }
 
     @Test
+    void passBindingCacheTracksManyEntriesAndUpdatesInPlace() {
+        var calls = new ArrayList<String>();
+        RenderPass pass = pass(calls);
+        var cache = new RhiPassBindingCache();
+        GpuBuffer buffer = buffer(256);
+        GpuBufferSlice[] slices = new GpuBufferSlice[6];
+        for (int i = 0; i < slices.length; i++) slices[i] = new GpuBufferSlice(buffer, i * 16L, 16);
+        for (int i = 0; i < slices.length; i++) {
+            assertTrue(cache.bindUniform(pass, "Uniform" + i, slices[i]));
+        }
+        assertEquals(6, calls.stream().filter("setUniform:string"::equals).count());
+        assertFalse(cache.bindUniform(pass, "Uniform3", new GpuBufferSlice(buffer, 48L, 16)));
+        assertTrue(cache.bindUniform(pass, "Uniform3", slices[5]));
+        assertTrue(cache.bindUniform(pass, "Uniform0", slices[4]));
+
+        GpuTextureView view = view(16, 16, GpuFormat.RGBA8_UNORM);
+        GpuSampler sampler = sampler();
+        RhiSamplerBinding[] bindings = new RhiSamplerBinding[6];
+        for (int i = 0; i < bindings.length; i++) {
+            bindings[i] = new RhiSamplerBinding("Sampler" + i, view, sampler());
+            assertTrue(cache.bindSampler(pass, bindings[i]));
+            assertFalse(cache.bindSampler(pass, new RhiSamplerBinding("Sampler" + i, view, bindings[i].sampler())));
+        }
+        assertEquals(6, calls.stream().filter("setUniform:string,view"::equals).count());
+        assertTrue(cache.bindSampler(pass, new RhiSamplerBinding("Sampler3", view, sampler)));
+        assertFalse(cache.bindSampler(pass, new RhiSamplerBinding("Sampler3", view, sampler)));
+
+        cache.invalidate();
+        int afterInvalidate = calls.size();
+        assertTrue(cache.bindUniform(pass, "Uniform0", slices[0]));
+        assertTrue(cache.bindSampler(pass, bindings[0]));
+        assertEquals(afterInvalidate + 2, calls.size());
+        cache.invalidate();
+        assertTrue(cache.bindUniform(pass, "Uniform0", slices[0]));
+        assertTrue(cache.bindSampler(pass, bindings[0]));
+    }
+
+    @Test
     void scissorPlanClipsAndRestoresGlobalClip() {
         var calls = new ArrayList<String>();
         RenderPass pass = pass(calls);
         GlobalScissorState.resetForNewFrame();
-        RhiScissorPlan plan = new RhiScissorPlan(new NativeDrawScissor(10, 20, 300, 100), 200, 100);
-        NativeDrawScissor clipped = plan.effective();
-        assertEquals(new NativeDrawScissor(10, 20, 190, 80), clipped);
+        RhiScissorPlan plan = new RhiScissorPlan(new DrawScissor(10, 20, 300, 100), 200, 100);
+        DrawScissor clipped = plan.effective();
+        assertEquals(new DrawScissor(10, 20, 190, 80), clipped);
         plan.apply(pass, clipped);
         assertEquals("enableScissor:10,0,190,80", calls.getLast());
         plan.restore(pass);
@@ -145,7 +183,7 @@ final class RhiBackendSupportTest {
         assertEquals("enableScissor:5,6,40,30", calls.getLast());
         GlobalScissorState.resetForNewFrame();
         assertNull(new RhiScissorPlan(null, 200, 100).effective());
-        assertTrue(new RhiScissorPlan(new NativeDrawScissor(400, 0, 10, 10), 200, 100).effective().empty());
+        assertTrue(new RhiScissorPlan(new DrawScissor(400, 0, 10, 10), 200, 100).effective().empty());
     }
 
     @Test
@@ -208,8 +246,8 @@ final class RhiBackendSupportTest {
         Matrix4f transform = new Matrix4f().translation(1f, 2f, 3f);
         Matrix4f equalTransform = new Matrix4f().translation(1f, 2f, 3f);
         Matrix4f otherTransform = new Matrix4f().translation(4f, 5f, 6f);
-        var scissor = new NativeDrawScissor(1, 2, 30, 40);
-        var otherScissor = new NativeDrawScissor(5, 6, 70, 80);
+        var scissor = new DrawScissor(1, 2, 30, 40);
+        var otherScissor = new DrawScissor(5, 6, 70, 80);
         var uniforms = List.of(new RhiUniformBinding("MeshData",
                 new GpuBufferSlice(buffer(64), 0, 16)));
         var otherUniforms = List.of(new RhiUniformBinding("DynamicTransforms",
@@ -283,9 +321,9 @@ final class RhiBackendSupportTest {
         RenderPass pass = pass(calls);
         GlobalScissorState.resetForNewFrame();
         try {
-            var requested = new NativeDrawScissor(10, 20, 300, 100);
+            var requested = new DrawScissor(10, 20, 300, 100);
             var plan = new RhiScissorPlan(requested, 200, 100);
-            NativeDrawScissor clipped = RhiScissorPlan.effective(requested, 200, 100);
+            DrawScissor clipped = RhiScissorPlan.effective(requested, 200, 100);
             assertEquals(plan.effective(), clipped);
             assertNull(RhiScissorPlan.effective(null, 200, 100));
 
@@ -325,13 +363,13 @@ final class RhiBackendSupportTest {
     private static void assertMultiDrawParity(boolean expected,
                                               RenderPipeline firstPipeline, GpuMeshHandle firstMesh,
                                               float firstLineWidth, Matrix4f firstTransform,
-                                              NativeDrawScissor firstScissor,
+                                              DrawScissor firstScissor,
                                               List<RhiUniformBinding> firstUniforms,
                                               List<RhiSamplerBinding> firstSamplers,
                                               int firstInstanceCount,
                                               RenderPipeline nextPipeline, GpuMeshHandle nextMesh,
                                               float nextLineWidth, Matrix4f nextTransform,
-                                              NativeDrawScissor nextScissor,
+                                              DrawScissor nextScissor,
                                               List<RhiUniformBinding> nextUniforms,
                                               List<RhiSamplerBinding> nextSamplers,
                                               int nextInstanceCount) {

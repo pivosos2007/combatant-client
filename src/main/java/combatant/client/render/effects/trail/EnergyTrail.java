@@ -32,11 +32,24 @@ public final class EnergyTrail {
 
     private static final class Sample {
         final float[] data;
-        Vec3 origin = Vec3.ZERO;
+        double originX, originY, originZ;
         double time;
         float power;
 
         Sample(int points) { data = new float[points * 6]; }
+
+        void setOrigin(Vec3 origin) {
+            originX = origin.x;
+            originY = origin.y;
+            originZ = origin.z;
+        }
+
+        double originDistanceSquared(Vec3 other) {
+            double dx = originX - other.x;
+            double dy = originY - other.y;
+            double dz = originZ - other.z;
+            return dx * dx + dy * dy + dz * dz;
+        }
     }
 
     private List<Point> points = List.of();
@@ -123,7 +136,7 @@ public final class EnergyTrail {
         if (points.isEmpty()) return;
         double dt = now - lastTime;
         if (!Double.isFinite(lastTime) || dt < 0 || dt > MAX_GAP
-                || live.origin.distanceToSqr(pose.origin()) > TELEPORT_SQ) {
+                || live.originDistanceSquared(pose.origin()) > TELEPORT_SQ) {
             clear();
             dt = 0;
         }
@@ -133,7 +146,7 @@ public final class EnergyTrail {
         previous = live;
         live = swap;
         live.time = now;
-        live.origin = pose.origin();
+        live.setOrigin(pose.origin());
         live.power = power;
         for (int p = 0; p < points.size(); p++) {
             Point point = points.get(p);
@@ -166,14 +179,16 @@ public final class EnergyTrail {
         head = (head + 1) % SAMPLE_COUNT;
         count = Math.min(count + 1, SAMPLE_COUNT);
         Sample out = history[head];
-        out.origin = previous.origin.lerp(live.origin, blend);
+        out.originX = previous.originX + (live.originX - previous.originX) * blend;
+        out.originY = previous.originY + (live.originY - previous.originY) * blend;
+        out.originZ = previous.originZ + (live.originZ - previous.originZ) * blend;
         out.time = time;
         out.power = previous.power + (live.power - previous.power) * blend;
         for (int i = 0; i < out.data.length; i += 6) {
             for (int k = 0; k < 3; k++) out.data[i + k] = previous.data[i + k] + (live.data[i + k] - previous.data[i + k]) * blend;
-            double x = (out.origin.x + out.data[i]) * 0.85;
-            double y = (out.origin.y + out.data[i + 1]) * 0.85;
-            double z = (out.origin.z + out.data[i + 2]) * 0.85;
+            double x = (out.originX + out.data[i]) * 0.85;
+            double y = (out.originY + out.data[i + 1]) * 0.85;
+            double z = (out.originZ + out.data[i + 2]) * 0.85;
             position.set((float) (Math.sin(y * 1.7 + z * 0.9) + 0.5 * Math.cos(z * 2.3 - x * 1.1)),
                     (float) (Math.sin(z * 1.3 + x * 1.9) + 0.5 * Math.cos(x * 2.1 - y * 0.7)),
                     (float) (Math.sin(x * 1.1 + y * 2.1) + 0.5 * Math.cos(y * 1.9 - z * 1.3)));
@@ -195,12 +210,12 @@ public final class EnergyTrail {
     }
 
     public AABB bounds(float padding) {
-        Vec3 first = sample(0).origin;
-        double x0 = first.x, y0 = first.y, z0 = first.z, x1 = x0, y1 = y0, z1 = z0;
+        Sample first = sample(0);
+        double x0 = first.originX, y0 = first.originY, z0 = first.originZ, x1 = x0, y1 = y0, z1 = z0;
         for (int i = 1; i < count; i++) {
-            Vec3 p = sample(i).origin;
-            x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); z0 = Math.min(z0, p.z);
-            x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); z1 = Math.max(z1, p.z);
+            Sample p = sample(i);
+            x0 = Math.min(x0, p.originX); y0 = Math.min(y0, p.originY); z0 = Math.min(z0, p.originZ);
+            x1 = Math.max(x1, p.originX); y1 = Math.max(y1, p.originY); z1 = Math.max(z1, p.originZ);
         }
         return new AABB(x0, y0, z0, x1, y1 + 2.5, z1).inflate(padding);
     }
@@ -256,9 +271,9 @@ public final class EnergyTrail {
     }
 
     private void setPosition(int i, Sample sample, int offset, Vec3 camera, float drift, float rise) {
-        px[i] = (float) (sample.origin.x - camera.x) + sample.data[offset] + sample.data[offset + 3] * drift;
-        py[i] = (float) (sample.origin.y - camera.y) + sample.data[offset + 1] + sample.data[offset + 4] * drift + rise;
-        pz[i] = (float) (sample.origin.z - camera.z) + sample.data[offset + 2] + sample.data[offset + 5] * drift;
+        px[i] = (float) (sample.originX - camera.x) + sample.data[offset] + sample.data[offset + 3] * drift;
+        py[i] = (float) (sample.originY - camera.y) + sample.data[offset + 1] + sample.data[offset + 4] * drift + rise;
+        pz[i] = (float) (sample.originZ - camera.z) + sample.data[offset + 2] + sample.data[offset + 5] * drift;
     }
 
     private void side(int i, int count) {

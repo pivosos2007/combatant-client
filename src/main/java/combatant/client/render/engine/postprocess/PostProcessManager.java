@@ -24,7 +24,7 @@ import combatant.client.render.engine.renderer.FullScreenRenderer;
 import combatant.client.render.engine.renderer.MeshRenderer;
 import combatant.client.render.engine.rhi.CombatantRhi;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.runtime.RuntimeGate;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,7 +46,7 @@ public enum PostProcessManager {
         }
 
         @Override
-        public void copyRegion(GpuTextureView src, GpuTextureView dst, NativeDrawScissor region) {
+        public void copyRegion(GpuTextureView src, GpuTextureView dst, DrawScissor region) {
             PostProcessManager.copyRegion(src, dst, region);
         }
     };
@@ -204,12 +204,12 @@ public enum PostProcessManager {
         drawCopy(src, dst, null);
     }
 
-    public static void copyRegion(GpuTextureView src, GpuTextureView dst, NativeDrawScissor region) {
+    public static void copyRegion(GpuTextureView src, GpuTextureView dst, DrawScissor region) {
         if (src == null || dst == null || src == dst || region == null || region.empty()) return;
         drawCopy(src, dst, region);
     }
 
-    private static void drawCopy(GpuTextureView src, GpuTextureView dst, NativeDrawScissor region) {
+    private static void drawCopy(GpuTextureView src, GpuTextureView dst, DrawScissor region) {
         ensureSampler();
         CombatantRenderSystem.rhi().drawFullscreen(
                 FullscreenDrawCommand.builder("Combatant PostProcess Copy")

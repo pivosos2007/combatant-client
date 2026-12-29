@@ -18,7 +18,7 @@ import combatant.client.features.gui.hud.HudGlobalConfig;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
-import combatant.client.features.gui.hud.gauges.GaugeRegistry;
+import combatant.client.features.module.hud.gauges.GaugeRegistry;
 import combatant.client.runtime.animation.interpolation.ScalarInterpolation;
 import combatant.client.util.FastFps;
 import combatant.client.render.engine.math.HudScale;

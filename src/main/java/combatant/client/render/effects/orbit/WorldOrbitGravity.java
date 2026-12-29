@@ -24,7 +24,7 @@ import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.uniform.impl.JumpShockwaveUniforms;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -120,7 +120,7 @@ public final class WorldOrbitGravity implements PostProcessRegionedPass {
         if (camera == null || !matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, inverseViewProjection)) {
             return PostProcessRenderResult.NONE;
         }
-        NativeDrawScissor region = null;
+        DrawScissor region = null;
         if (allowLocalRegion && matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) {
             double extent = request.lensRadius() * 1.02 + 0.05;
             double cx = request.center().x, cy = request.center().y, cz = request.center().z;
@@ -137,7 +137,9 @@ public final class WorldOrbitGravity implements PostProcessRegionedPass {
         int packed = (phaseByte << 24) | (tint & 0x00FFFFFF);
         JumpShockwaveUniforms.update(
                 inverseViewProjection,
-                request.center().subtract(camera),
+                request.center().x - camera.x,
+                request.center().y - camera.y,
+                request.center().z - camera.z,
                 request.lensRadius(),
                 request.horizonRadius(),
                 request.strength(),

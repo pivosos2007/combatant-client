@@ -349,17 +349,22 @@ public final class UiReconciler {
     private List<UiNode> reconcileChildren(UiNode previousParent,
                                            UiNodeSpec parentSpec,
                                            Transaction transaction) {
+        List<UiNodeSpec> childSpecs = parentSpec.children();
+        if (childSpecs.isEmpty() && (previousParent == null || previousParent.children().isEmpty())) {
+            return List.of();
+        }
         List<UiNode> previousChildren = previousParent != null ? previousParent.children() : List.of();
-        Object2ObjectOpenHashMap<String, UiNode> keyed = new Object2ObjectOpenHashMap<>(previousChildren.size());
-        for (UiNode child : previousChildren) {
+        Object2ObjectOpenHashMap<String, UiNode> keyed = null;
+        for (int i = 0, n = previousChildren.size(); i < n; i++) {
+            UiNode child = previousChildren.get(i);
             if (!child.key().isBlank()) {
+                if (keyed == null) keyed = new Object2ObjectOpenHashMap<>(n);
                 keyed.put(child.siblingKey(), child);
             }
         }
 
-        List<UiNodeSpec> childSpecs = parentSpec.children();
         ObjectOpenHashSet<String> semanticKeys = null;
-        ObjectOpenHashSet<UiNode> used = new ObjectOpenHashSet<>(childSpecs.size());
+        ObjectOpenHashSet<UiNode> used = previousChildren.isEmpty() ? null : new ObjectOpenHashSet<>(childSpecs.size());
         ObjectArrayList<UiNode> next = new ObjectArrayList<>(childSpecs.size());
         for (int i = 0; i < childSpecs.size(); i++) {
             UiNodeSpec childSpec = childSpecs.get(i);
@@ -372,7 +377,7 @@ public final class UiReconciler {
                         throw new IllegalArgumentException("Duplicate semantic UI component key: " + siblingKey + " under " + parentSpec.key());
                     }
                 }
-                candidate = keyed.get(siblingKey);
+                if (keyed != null) candidate = keyed.get(siblingKey);
             } else if (i < previousChildren.size() && previousChildren.get(i).key().isBlank()) {
                 candidate = previousChildren.get(i);
             }
@@ -382,13 +387,16 @@ public final class UiReconciler {
             if (child != null) next.add(child);
         }
 
-        for (UiNode oldChild : previousChildren) {
-            if (!used.contains(oldChild)) {
-                transaction.retire(oldChild);
+        if (used != null) {
+            for (int i = 0, n = previousChildren.size(); i < n; i++) {
+                UiNode oldChild = previousChildren.get(i);
+                if (!used.contains(oldChild)) {
+                    transaction.retire(oldChild);
+                }
             }
+            used.clear();
         }
-        keyed.clear();
-        used.clear();
+        if (keyed != null) keyed.clear();
         next.trim();
         return next;
     }

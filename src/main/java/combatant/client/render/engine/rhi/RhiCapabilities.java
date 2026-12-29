@@ -28,7 +28,7 @@ import java.util.Set;
  */
 public final class RhiCapabilities {
     private final DeviceInfo deviceInfo;
-    private final boolean nativeDirectStateAccess;
+    private final boolean directStateAccess;
     private final boolean khrDebug;
     private final boolean computeShaders;
     private final boolean tessellationShaders;
@@ -46,7 +46,7 @@ public final class RhiCapabilities {
     private final String availableCapabilitiesLevel;
 
     private RhiCapabilities(DeviceInfo deviceInfo,
-                            boolean nativeDirectStateAccess,
+                            boolean directStateAccess,
                             boolean khrDebug,
                             boolean computeShaders,
                             boolean tessellationShaders,
@@ -63,7 +63,7 @@ public final class RhiCapabilities {
                             String glProfile,
                             String availableCapabilitiesLevel) {
         this.deviceInfo = deviceInfo;
-        this.nativeDirectStateAccess = nativeDirectStateAccess;
+        this.directStateAccess = directStateAccess;
         this.khrDebug = khrDebug;
         this.computeShaders = computeShaders;
         this.tessellationShaders = tessellationShaders;
@@ -93,7 +93,7 @@ public final class RhiCapabilities {
                 && info.backendName().toLowerCase(java.util.Locale.ROOT).contains("vulkan");
         return new RhiCapabilities(
                 info,
-                gl != null && gl.combatant$nativeDirectStateAccess(),
+                gl != null && gl.combatant$directStateAccessAvailable(),
                 gl != null && gl.combatant$khrDebug(),
                 vulkan ? VulkanRenderStateBridge.computeShadersSupported()
                         : gl != null && gl.combatant$computeShaders(),
@@ -182,8 +182,8 @@ public final class RhiCapabilities {
     }
 
     /** Mojang-resolved native ARB_direct_state_access policy. **/
-    public boolean nativeDirectStateAccess() {
-        return nativeDirectStateAccess;
+    public boolean directStateAccess() {
+        return directStateAccess;
     }
 
     /** Mojang-resolved KHR_debug policy, not a Combatant extension re-probe. **/
@@ -271,21 +271,21 @@ public final class RhiCapabilities {
     }
 
     /** Compute Shader Submission; Lowers it natively per backend. */
-    public boolean nativeComputeSubmission() {
+    public boolean computeSubmission() {
         if (!computeShaders || !shaderStorageBuffers) return false;
         return GlBackendAccess.current() != null
                 || combatant.client.render.engine.rhi.backend.vulkan.VulkanBackendAccess.current() != null;
     }
 
     /** Tesselation Submission; Lowers patches natively per backend. */
-    public boolean nativeTessellationSubmission() {
+    public boolean tessellationSubmission() {
         if (!tessellationShaders) return false;
         return GlBackendAccess.current() != null
                 || combatant.client.render.engine.rhi.backend.vulkan.VulkanBackendAccess.current() != null;
     }
 
     /** Geometry shaders use the same native advanced-pipeline ownership as tessellation. */
-    public boolean nativeGeometrySubmission() {
+    public boolean geometrySubmission() {
         if (!geometryShaders) return false;
         return GlBackendAccess.current() != null
                 || combatant.client.render.engine.rhi.backend.vulkan.VulkanBackendAccess.current() != null;

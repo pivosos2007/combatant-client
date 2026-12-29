@@ -7,10 +7,6 @@
 
 package combatant.client.features.gui.preview;
 
-import combatant.client.features.gui.clickgui.ClickGuiRenderer;
-import combatant.client.features.gui.clickgui.ClickGuiScreen;
-import combatant.client.features.gui.clickgui.layout.screen.settings.implement.module.SettingsPanelComponent;
-import combatant.client.features.gui.clickgui.settings.SettingRenderSurface;
 import combatant.client.render.engine.math.HudScale;
 import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.Minecraft;
@@ -25,19 +21,7 @@ import net.minecraft.util.Mth;
 public final class VisualPreviewScreen extends Screen {
     private final Screen parent;
     private final VisualPreviewProvider provider;
-    private final SettingsPanelComponent settingsPanel = new SettingsPanelComponent(SettingRenderSurface.MODULES);
-    private boolean settingsVisible = true;
-    private final combatant.client.input.minecraft.CombatantTextInputTarget textInputTarget = text -> {
-        if (!settingsVisible || text == null || text.isEmpty()) return false;
-        boolean handled = false;
-        for (int offset = 0; offset < text.length(); ) {
-            int codePoint = text.codePointAt(offset);
-            offset += Character.charCount(codePoint);
-            if (Character.isBmpCodePoint(codePoint)) handled |= settingsPanel.charTyped((char) codePoint, 0);
-        }
-        return handled;
-    };
-
+    private final VisualPreviewData data;
     private float mouseX;
     private float mouseY;
     private float yaw;
@@ -75,11 +59,24 @@ public final class VisualPreviewScreen extends Screen {
         if (provider == null) throw new IllegalArgumentException("provider");
         this.parent = parent;
         this.provider = provider;
-        settingsPanel.setHintsVisible(false);
+        this.data = new VisualPreviewData(provider.id(), provider.requiresWorld());
         resetTransform(true);
-        if (!provider.settings().isEmpty()) {
-            settingsPanel.open(provider.id(), provider.title(), provider.settings(), false);
-        }
+    }
+
+    public VisualPreviewData data() {
+        return data;
+    }
+
+    @Override
+    public void added() {
+        super.added();
+        data.activate();
+    }
+
+    @Override
+    public void removed() {
+        data.deactivate();
+        super.removed();
     }
 
     public static void open(VisualPreviewProvider provider) {
@@ -87,9 +84,6 @@ public final class VisualPreviewScreen extends Screen {
         if (mc == null || provider == null
                 || provider.requiresWorld() && !WorldRequiredVisualPreview.available()) return;
         Screen parent = ClientScreen.current();
-        if (parent instanceof ClickGuiScreen) {
-            ClickGuiRenderer.captureMainScreen();
-        }
         ClientScreen.show(mc, new VisualPreviewScreen(parent, provider));
     }
 
@@ -159,8 +153,6 @@ public final class VisualPreviewScreen extends Screen {
         mouseY = vy;
         float scale = sceneUiScale();
         if (provider.mousePressed(vx, vy, click.button())) return true;
-        if (settingsVisible && settingsPanel.isActive()
-                && settingsPanel.mouseClicked(vx, vy, click.button())) return true;
 
         VisualPreviewInteractionProfile profile = provider.interactionProfile();
         boolean subjectDrag = profile.subjectMode() == VisualPreviewSubjectMode.ROTATE
@@ -189,7 +181,6 @@ public final class VisualPreviewScreen extends Screen {
             dragging = false;
             dragButton = -1;
         }
-        if (settingsVisible) settingsPanel.mouseReleased(vx, vy, click.button());
         return true;
     }
 
@@ -200,8 +191,6 @@ public final class VisualPreviewScreen extends Screen {
         this.mouseX = vx;
         this.mouseY = vy;
         if (provider.mouseScrolled(vx, vy, verticalAmount)) return true;
-        if (settingsVisible && settingsPanel.isActive()
-                && settingsPanel.mouseScrolled(vx, vy, verticalAmount)) return true;
         switch (provider.interactionProfile().wheelMode()) {
             case SUBJECT_SCALE -> targetZoom = Math.clamp(
                     targetZoom * (float) Math.pow(1.10, verticalAmount), 0.35f, 3.5f);
@@ -217,20 +206,8 @@ public final class VisualPreviewScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent input) {
-        combatant.client.input.InputKey combatantKey =
-                combatant.client.input.minecraft.MinecraftInputAdapter.key(input);
-        combatant.client.input.InputModifiers combatantModifiers =
-                combatant.client.input.minecraft.MinecraftInputAdapter.modifiers(input);
         if (input.key() == combatant.client.input.InputKeys.ESCAPE) {
             onClose();
-            return true;
-        }
-        if (combatantKey.physicalKey() == combatant.client.input.InputKeys.S && combatantModifiers.alt()) {
-            settingsVisible = !settingsVisible;
-            return true;
-        }
-        if (settingsVisible && settingsPanel.isActive()
-                && settingsPanel.keyPressed(combatantKey.physicalKey(), combatantKey.shortcutKey(), combatantModifiers.mask())) {
             return true;
         }
         if (input.key() == combatant.client.input.InputKeys.R
@@ -243,37 +220,25 @@ public final class VisualPreviewScreen extends Screen {
 
     @Override
     public boolean charTyped(CharacterEvent input) {
-        if (settingsVisible && settingsPanel.isActive()) {
-            int codepoint = input.codepoint();
-            if (Character.isBmpCodePoint(codepoint)
-                    && settingsPanel.charTyped((char) codepoint, 0)) {
-                return true;
-            }
-        }
         return super.charTyped(input);
     }
 
     @Override
     public void tick() {
         super.tick();
-        if (provider.requiresWorld() && !WorldRequiredVisualPreview.available()) onClose();
+        if (data.requiresWorld() && !WorldRequiredVisualPreview.available()) onClose();
     }
 
     @Override
     public void onClose() {
         if (closing) return;
         closing = true;
+        data.deactivate();
         provider.close();
-        combatant.client.input.minecraft.CombatantTextInputBridge.blur(textInputTarget);
         dragging = false;
         dragButton = -1;
         Minecraft mc = Minecraft.getInstance();
         ClientScreen.show(mc, parent);
-        if (parent == null) {
-            ClickGuiRenderer.releaseCursorForGameplay();
-        } else if (parent instanceof ClickGuiScreen) {
-            ClickGuiRenderer.ensureCursorShown();
-        }
     }
 
     @Override
@@ -343,23 +308,12 @@ public final class VisualPreviewScreen extends Screen {
     }
 
     void renderSettings(float width, float height) {
-        if (!settingsVisible || !settingsPanel.isActive()) {
-            combatant.client.input.minecraft.CombatantTextInputBridge.blur(textInputTarget);
-            return;
-        }
-        combatant.client.input.minecraft.CombatantTextInputBridge.focus(
-                textInputTarget, Math.round(mouseX), Math.round(mouseY), Math.round(mouseX + 1f), Math.round(mouseY + 16f));
-        float inputScale = sceneUiScale();
-        float panelScale = Math.clamp(inputScale * 1.5f, 2.55f, 3.0f);
-        float expectedPanelW = 115.0f * panelScale;
-        float anchorX = width - expectedPanelW - 24.0f * panelScale - 12.0f;
-        settingsPanel.render(anchorX, 12.0f, 0.0f, height - 24.0f, mouseX, mouseY, settingsPanel.panelWidth(inputScale));
     }
 
     private boolean insideSubject(float x, float y) {
         float width = virtualWidth();
         float height = virtualHeight();
-        float rightReserve = provider.settings().isEmpty() || !settingsVisible ? 24.0f : 420.0f;
+        float rightReserve = 24.0f;
         return x >= 24.0f + provider.leftPanelWidth(width) && x <= width - rightReserve
                 && y >= 48.0f && y <= height - 48.0f;
     }
@@ -449,7 +403,7 @@ public final class VisualPreviewScreen extends Screen {
     }
 
     boolean settingsVisible() {
-        return settingsVisible && !provider.settings().isEmpty();
+        return false;
     }
 
     private float sceneUiScale() {

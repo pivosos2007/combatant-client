@@ -11,9 +11,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import combatant.client.util.logging.DebugMode;
 import combatant.client.config.MainConfig;
 import combatant.client.features.module.Modules;
-import combatant.client.features.gui.clickgui.settings.I18nDuplicateScanner;
-import combatant.client.features.gui.clickgui.settings.I18nPreflightManager;
-import combatant.client.features.gui.clickgui.settings.SettingI18n;
 import net.minecraft.server.packs.resources.ResourceManager;
 import combatant.client.features.module.modules.visuals.NameTags;
 import combatant.client.util.resources.asset.AssetAutoLoader;
@@ -55,12 +52,6 @@ public enum ResourceReloadHooks {
             // Static resource-backed systems are discovered through @AssetLoad.
             AssetAutoLoader.reload(manager);
             MaterialRegistry.global().reload(manager);
-
-            SettingI18n.prepareI18nPreflightPass();
-            if (isI18nDiagnosticsEnabled()) {
-                I18nDuplicateScanner.scan(manager, "resource reload");
-                I18nPreflightManager.preflight("resource reload");
-            }
 
             // Per-instance/dynamic caches keep their explicit owners.
             NameTags tags = Modules.get(NameTags.class);

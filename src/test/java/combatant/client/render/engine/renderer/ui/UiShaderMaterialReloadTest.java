@@ -22,7 +22,7 @@ import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import combatant.client.render.engine.rhi.resource.FrameResourceRetirementQueue;
-import combatant.client.render.engine.rhi.resource.NativeMeshPipelineCache;
+import combatant.client.render.engine.rhi.resource.MeshPipelineCache;
 import combatant.client.render.engine.rhi.shader.MeshPipelineDescriptor;
 import combatant.client.render.engine.rhi.shader.RhiMeshPipeline;
 import java.lang.reflect.Proxy;
@@ -50,10 +50,10 @@ final class UiShaderMaterialReloadTest {
 
     @Test void enumeratesNativeMaterialPermutationsWithoutAcquiringAnyResource() {
         var material = definition().defaults();
-        var all = UiNativeTablePaint.materialDescriptors(backend(), true, material);
+        var all = UiTablePaint.materialDescriptors(backend(), true, material);
         assertEquals(54, all.size());
         assertEquals(54, new HashSet<>(all).size());
-        var sampled = UiNativeTablePaint.materialDescriptors(backend(), false, material);
+        var sampled = UiTablePaint.materialDescriptors(backend(), false, material);
         assertEquals(8, sampled.size());
         assertTrue(all.containsAll(sampled));
         assertTrue(sampled.stream().allMatch(d -> d.resources().count(ShaderResourceKind.STORAGE_BUFFER) == 0));
@@ -63,15 +63,15 @@ final class UiShaderMaterialReloadTest {
         var material = definition().defaults();
         for (boolean storage : new boolean[]{true, false}) {
             var backend = backend();
-            var clips = UiNativeClip.initialPipelines(backend, storage);
+            var clips = UiDrawTransport.initialPipelines(backend, storage);
             assertEquals(4, clips.size());
-            assertTrue(clips.contains(UiNativeClip.RectPrimitive.PIPELINE));
-            for (var family : List.of(UiNativeClip.Family.SHAPE, UiNativeClip.Family.MSDF_TEXT,
-                    UiNativeClip.Family.MASK_TEXT)) {
+            assertTrue(clips.contains(UiDrawTransport.RectPrimitive.PIPELINE));
+            for (var family : List.of(UiDrawTransport.Family.SHAPE, UiDrawTransport.Family.MSDF_TEXT,
+                    UiDrawTransport.Family.MASK_TEXT)) {
                 assertTrue(clips.contains(storage ? family.storage : family.sampled));
             }
-            var variants = UiNativeTablePaint.materialDescriptors(backend, storage, material);
-            assertEquals(UiNativeTablePaint.descriptor(0, storage, 0, material),
+            var variants = UiTablePaint.materialDescriptors(backend, storage, material);
+            assertEquals(UiTablePaint.descriptor(0, storage, 0, material),
                     UiShaderMaterialReload.initialMaterial(variants, material));
         }
     }
@@ -95,23 +95,23 @@ final class UiShaderMaterialReloadTest {
                     }
                     default -> throw new AssertionError(method);
                 });
-        var cache = new NativeMeshPipelineCache();
+        var cache = new MeshPipelineCache();
         var queue = new FrameResourceRetirementQueue();
-        var replace = NativeMeshPipelineCache.class.getDeclaredMethod("replaceGeneration",
+        var replace = MeshPipelineCache.class.getDeclaredMethod("replaceGeneration",
                 AdvancedShaderBackend.class, java.util.Collection.class, FrameResourceRetirementQueue.class);
         replace.setAccessible(true);
-        List<MeshPipelineDescriptor> candidates = new ArrayList<>(UiNativeClip.initialPipelines(backend, true));
-        var variants = UiNativeTablePaint.materialDescriptors(backend, true, material);
+        List<MeshPipelineDescriptor> candidates = new ArrayList<>(UiDrawTransport.initialPipelines(backend, true));
+        var variants = UiTablePaint.materialDescriptors(backend, true, material);
         var materialDescriptor = UiShaderMaterialReload.initialMaterial(variants, material);
         candidates.add(materialDescriptor);
         replace.invoke(cache, backend, candidates, queue);
         assertEquals(candidates.size(), attempts.get());
         // Actual menu/Modules requests use the exact warmed descriptors.
         List<MeshPipelineDescriptor> actualRequests = List.of(
-                UiNativeClip.RectPrimitive.PIPELINE,
-                UiNativeClip.Family.SHAPE.storage,
-                UiNativeClip.Family.MSDF_TEXT.storage,
-                UiNativeClip.Family.MASK_TEXT.storage,
+                UiDrawTransport.RectPrimitive.PIPELINE,
+                UiDrawTransport.Family.SHAPE.storage,
+                UiDrawTransport.Family.MSDF_TEXT.storage,
+                UiDrawTransport.Family.MASK_TEXT.storage,
                 materialDescriptor);
         for (var descriptor : actualRequests) {
             assertNotNull(cache.acquire(backend, descriptor), descriptor.label());
@@ -122,7 +122,7 @@ final class UiShaderMaterialReloadTest {
         // Reload publishes a new generation for the same request set.
         replace.invoke(cache, backend, candidates, queue);
         assertEquals(candidates.size() * 2, attempts.get());
-        assertNotNull(cache.acquire(backend, UiNativeClip.Family.SHAPE.storage));
+        assertNotNull(cache.acquire(backend, UiDrawTransport.Family.SHAPE.storage));
         assertNotNull(cache.acquire(backend, materialDescriptor));
         assertEquals(candidates.size() * 2, attempts.get());
         assertEquals(candidates.size(), queue.backlog());
@@ -143,8 +143,8 @@ final class UiShaderMaterialReloadTest {
 
     @Test void enumeratesAllNativeClipFamiliesAndEffectVariantsForPrewarm() {
         var backend = backend();
-        var full = UiNativeClip.allPipelines(backend, true);
-        for (var family : UiNativeClip.Family.values()) {
+        var full = UiDrawTransport.allPipelines(backend, true);
+        for (var family : UiDrawTransport.Family.values()) {
             assertTrue(full.contains(family.storage), "missing storage clip family " + family);
             assertTrue(full.contains(family.sampled), "missing sampled clip family " + family);
             if (family.surfaceOutput() != null) {
@@ -156,7 +156,7 @@ final class UiShaderMaterialReloadTest {
         }
         assertEquals(full.size(), new HashSet<>(full).size());
 
-        var sampledOnly = UiNativeClip.allPipelines(backend, false);
+        var sampledOnly = UiDrawTransport.allPipelines(backend, false);
         assertFalse(sampledOnly.isEmpty());
         for (var descriptor : sampledOnly) {
             for (var slot : descriptor.resources().slots()) {
@@ -168,12 +168,12 @@ final class UiShaderMaterialReloadTest {
 
     @Test void enumeratesGradientTablePaintDescriptorsForPrewarm() {
         var backend = backend();
-        var full = UiNativeTablePaint.gradientDescriptors(backend, true);
-        assertTrue(full.contains(UiNativeTablePaint.descriptor(0, false, 0)));
-        assertTrue(full.contains(UiNativeTablePaint.descriptor(1, true, 2)));
-        assertTrue(full.contains(UiNativeTablePaint.descriptor(2, false, 1)));
+        var full = UiTablePaint.gradientDescriptors(backend, true);
+        assertTrue(full.contains(UiTablePaint.descriptor(0, false, 0)));
+        assertTrue(full.contains(UiTablePaint.descriptor(1, true, 2)));
+        assertTrue(full.contains(UiTablePaint.descriptor(2, false, 1)));
 
-        var sampledOnly = UiNativeTablePaint.gradientDescriptors(backend, false);
+        var sampledOnly = UiTablePaint.gradientDescriptors(backend, false);
         assertFalse(sampledOnly.isEmpty());
         for (var descriptor : sampledOnly) {
             for (var slot : descriptor.resources().slots()) {
@@ -192,17 +192,17 @@ final class UiShaderMaterialReloadTest {
                     return Files.isRegularFile(path) ? Optional.of(new Resource(null, () -> Files.newInputStream(path)))
                             : Optional.empty();
                 });
-        for (var descriptor : UiNativeClip.allPipelines(backend(), true)) {
+        for (var descriptor : UiDrawTransport.allPipelines(backend(), true)) {
             var fragment = descriptor.fragmentShader();
             assertDoesNotThrow(() -> combatant.client.render.engine.shader.CombatantShaderSources.load(
                     resources, fragment, com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT), fragment.toString());
         }
-        for (var descriptor : UiNativeTablePaint.gradientDescriptors(backend(), true)) {
+        for (var descriptor : UiTablePaint.gradientDescriptors(backend(), true)) {
             var fragment = descriptor.fragmentShader();
             assertDoesNotThrow(() -> combatant.client.render.engine.shader.CombatantShaderSources.load(
                     resources, fragment, com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT), fragment.toString());
         }
-        for (var descriptor : UiNativeTablePaint.materialDescriptors(backend(), true, definition().defaults())) {
+        for (var descriptor : UiTablePaint.materialDescriptors(backend(), true, definition().defaults())) {
             var fragment = descriptor.fragmentShader();
             assertDoesNotThrow(() -> combatant.client.render.engine.shader.CombatantShaderSources.load(
                     resources, fragment, com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT), fragment.toString());

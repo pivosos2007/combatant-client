@@ -7,7 +7,6 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-import combatant.client.config.ConfigSingleton;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.features.gui.hud.AbstractHudElement;
@@ -35,7 +34,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.util.Util;
 
 @HudElementRegister(order = 25)
-@ConfigSingleton
 public final class SwapTooltip extends AbstractHudElement {
 
     private static final float PAD_X = 5.0f;

@@ -13,7 +13,7 @@ import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.events.impl.RenderPrewarmCollectEvent;
 import combatant.client.features.gui.hud.HudClimateSurface;
-import combatant.client.features.gui.hud.BaseHudElement;
+import combatant.client.features.gui.hud.presentation.RenderableHudElement;
 import combatant.client.features.gui.hud.HudAnchorX;
 import combatant.client.features.gui.hud.HudAnchorY;
 import combatant.client.features.gui.hud.WidgetAnchorSide;
@@ -24,7 +24,7 @@ import java.util.Map;
 /**
  * Base draggable HUD element with self-owned config and layout.
  */
-public abstract class DraggableHudElement extends BaseHudElement implements ConfigPathProvider {
+public abstract class DraggableHudElement extends RenderableHudElement implements ConfigPathProvider {
 
     private final DraggableLayoutValue layoutValue = new DraggableLayoutValue("layout");
     @CommonSetting("setting.common.environmental_effects")
@@ -231,11 +231,6 @@ public abstract class DraggableHudElement extends BaseHudElement implements Conf
 
     public boolean supportsWidgetAnchoring() {
         return true;
-    }
-
-    @Override
-    public String getTranslationKeyPrefix() {
-        return "setting.draggable." + getId();
     }
 
     @Override

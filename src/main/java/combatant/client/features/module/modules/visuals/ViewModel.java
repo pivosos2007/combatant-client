@@ -25,7 +25,7 @@ import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.ItemIdSetValue;
 import combatant.client.config.values.ModeValue;
 import combatant.client.config.values.NumberValue;
-import combatant.client.features.gui.preview.VisualPreviewRuntime;
+import combatant.client.features.gui.preview.VisualPreviewData;
 import combatant.client.features.hmi_recode.HoldMyItems;
 import combatant.client.features.playeranimator.PlayerAnimator;
 import combatant.client.features.module.Module;
@@ -169,7 +169,7 @@ public class ViewModel extends Module {
 
     public boolean isActiveForHandRender() {
         return WorldRequiredVisualPreview.available()
-                && (isEnabled() || VisualPreviewRuntime.isPreviewingModule("viewmodel"));
+                && (isEnabled() || VisualPreviewData.isPreviewingModule("viewmodel"));
     }
 
     private boolean isBasicMode() {

@@ -11,6 +11,8 @@ package combatant.client.render.engine.renderer;
  * Screen-space UI warp. Coordinates stay in the same 2D HUD space; only emitted vertices are remapped.
  */
 public final class RenderWarp {
+    private static final ThreadLocal<float[]> PROJECTED_CORNERS = ThreadLocal.withInitial(() -> new float[8]);
+
     public static final RenderWarp IDENTITY = new RenderWarp(
             false,
             0.0f, 0.0f, 1.0f, 1.0f,
@@ -51,6 +53,9 @@ public final class RenderWarp {
     private final double h12;
     private final double h20;
     private final double h21;
+    private final boolean affine;
+    private final double a00, a01, a02, a10, a11, a12;
+    private final double b00, b01, b02;
 
     private RenderWarp(boolean active,
                        float x,
@@ -89,20 +94,39 @@ public final class RenderWarp {
         this.dstBlX = x + blX * strength;
         this.dstBlY = y + height + blY * strength;
 
-        double[] matrix = computeUnitSquareHomography(
-                dstTlX, dstTlY,
-                dstTrX, dstTrY,
-                dstBrX, dstBrY,
-                dstBlX, dstBlY
-        );
-        this.h00 = matrix[0];
-        this.h01 = matrix[1];
-        this.h02 = matrix[2];
-        this.h10 = matrix[3];
-        this.h11 = matrix[4];
-        this.h12 = matrix[5];
-        this.h20 = matrix[6];
-        this.h21 = matrix[7];
+        double dx1 = dstTrX - dstBrX;
+        double dy1 = dstTrY - dstBrY;
+        double dx2 = dstBlX - dstBrX;
+        double dy2 = dstBlY - dstBrY;
+        double dx3 = dstTlX - dstTrX + dstBrX - dstBlX;
+        double dy3 = dstTlY - dstTrY + dstBrY - dstBlY;
+        double det = dx1 * dy2 - dx2 * dy1;
+        double g = 0.0;
+        double h = 0.0;
+        if (Math.abs(det) > 0.000001) {
+            g = (dx3 * dy2 - dx2 * dy3) / det;
+            h = (dx1 * dy3 - dx3 * dy1) / det;
+        }
+        this.h00 = dstTrX - dstTlX + g * dstTrX;
+        this.h01 = dstBlX - dstTlX + h * dstBlX;
+        this.h02 = dstTlX;
+        this.h10 = dstTrY - dstTlY + g * dstTrY;
+        this.h11 = dstBlY - dstTlY + h * dstBlY;
+        this.h12 = dstTlY;
+        this.h20 = g;
+        this.h21 = h;
+        this.affine = g == 0.0 && h == 0.0;
+        double invW = width != 0.0f ? 1.0 / width : 0.0;
+        double invH = height != 0.0f ? 1.0 / height : 0.0;
+        this.a00 = this.h00 * invW;
+        this.a01 = this.h01 * invH;
+        this.a02 = this.h02 - this.h00 * x * invW - this.h01 * y * invH;
+        this.a10 = this.h10 * invW;
+        this.a11 = this.h11 * invH;
+        this.a12 = this.h12 - this.h10 * x * invW - this.h11 * y * invH;
+        this.b00 = this.h20 * invW;
+        this.b01 = this.h21 * invH;
+        this.b02 = 1.0 - this.h20 * x * invW - this.h21 * y * invH;
     }
 
     public static RenderWarp corners(float x,
@@ -214,88 +238,70 @@ public final class RenderWarp {
         float persp = Math.max(0.0f, perspective);
         float s = Math.max(0.05f, scale);
 
-        float[] tl = projectCorner(-width * 0.5f, -height * 0.5f, yawDeg, pitchDeg, rollDeg, cameraDistance, persp, s, cx, cy);
-        float[] tr = projectCorner(width * 0.5f, -height * 0.5f, yawDeg, pitchDeg, rollDeg, cameraDistance, persp, s, cx, cy);
-        float[] br = projectCorner(width * 0.5f, height * 0.5f, yawDeg, pitchDeg, rollDeg, cameraDistance, persp, s, cx, cy);
-        float[] bl = projectCorner(-width * 0.5f, height * 0.5f, yawDeg, pitchDeg, rollDeg, cameraDistance, persp, s, cx, cy);
+        float[] projected = PROJECTED_CORNERS.get();
+        float yaw = (float) Math.toRadians(clamp(yawDeg, -85.0f, 85.0f));
+        float pitch = (float) Math.toRadians(clamp(pitchDeg, -85.0f, 85.0f));
+        float roll = (float) Math.toRadians(rollDeg);
+        float cosX = (float) Math.cos(pitch);
+        float sinX = (float) Math.sin(pitch);
+        float cosY = (float) Math.cos(yaw);
+        float sinY = (float) Math.sin(yaw);
+        float cosZ = (float) Math.cos(roll);
+        float sinZ = (float) Math.sin(roll);
+        projectCorner(projected, 0, -width * 0.5f, -height * 0.5f,
+                cosX, sinX, cosY, sinY, cosZ, sinZ, cameraDistance, persp, s, cx, cy);
+        projectCorner(projected, 2, width * 0.5f, -height * 0.5f,
+                cosX, sinX, cosY, sinY, cosZ, sinZ, cameraDistance, persp, s, cx, cy);
+        projectCorner(projected, 4, width * 0.5f, height * 0.5f,
+                cosX, sinX, cosY, sinY, cosZ, sinZ, cameraDistance, persp, s, cx, cy);
+        projectCorner(projected, 6, -width * 0.5f, height * 0.5f,
+                cosX, sinX, cosY, sinY, cosZ, sinZ, cameraDistance, persp, s, cx, cy);
 
         return corners(
                 x, y, width, height,
-                tl[0] - x, tl[1] - y,
-                tr[0] - (x + width), tr[1] - y,
-                br[0] - (x + width), br[1] - (y + height),
-                bl[0] - x, bl[1] - (y + height),
+                projected[0] - x, projected[1] - y,
+                projected[2] - (x + width), projected[3] - y,
+                projected[4] - (x + width), projected[5] - (y + height),
+                projected[6] - x, projected[7] - (y + height),
                 1.0f
         );
     }
 
-    private static double[] computeUnitSquareHomography(float x0, float y0,
-                                                        float x1, float y1,
-                                                        float x2, float y2,
-                                                        float x3, float y3) {
-        double dx1 = x1 - x2;
-        double dy1 = y1 - y2;
-        double dx2 = x3 - x2;
-        double dy2 = y3 - y2;
-        double dx3 = x0 - x1 + x2 - x3;
-        double dy3 = y0 - y1 + y2 - y3;
-        double det = dx1 * dy2 - dx2 * dy1;
-
-        double g = 0.0;
-        double h = 0.0;
-        if (Math.abs(det) > 0.000001) {
-            g = (dx3 * dy2 - dx2 * dy3) / det;
-            h = (dx1 * dy3 - dx3 * dy1) / det;
-        }
-
-        double a = x1 - x0 + g * x1;
-        double b = x3 - x0 + h * x3;
-        double c = x0;
-        double d = y1 - y0 + g * y1;
-        double e = y3 - y0 + h * y3;
-        double f = y0;
-        return new double[]{a, b, c, d, e, f, g, h};
-    }
-
-    private static float[] projectCorner(float localX,
-                                         float localY,
-                                         float yawDeg,
-                                         float pitchDeg,
-                                         float rollDeg,
-                                         float cameraDistance,
-                                         float perspective,
-                                         float scale,
-                                         float centerX,
-                                         float centerY) {
-        float yaw = (float) Math.toRadians(clamp(yawDeg, -85.0f, 85.0f));
-        float pitch = (float) Math.toRadians(clamp(pitchDeg, -85.0f, 85.0f));
-        float roll = (float) Math.toRadians(rollDeg);
-
+    private static void projectCorner(float[] out,
+                                      int offset,
+                                      float localX,
+                                      float localY,
+                                      float cosX,
+                                      float sinX,
+                                      float cosY,
+                                      float sinY,
+                                      float cosZ,
+                                      float sinZ,
+                                      float cameraDistance,
+                                      float perspective,
+                                      float scale,
+                                      float centerX,
+                                      float centerY) {
         float x0 = localX;
         float y0 = localY;
         float z0 = 0.0f;
 
-        float cosX = (float) Math.cos(pitch);
-        float sinX = (float) Math.sin(pitch);
         float y1 = y0 * cosX - z0 * sinX;
         float z1 = y0 * sinX + z0 * cosX;
         float x1 = x0;
 
-        float cosY = (float) Math.cos(yaw);
-        float sinY = (float) Math.sin(yaw);
         float x2 = x1 * cosY + z1 * sinY;
         float z2 = -x1 * sinY + z1 * cosY;
         float y2 = y1;
 
-        float cosZ = (float) Math.cos(roll);
-        float sinZ = (float) Math.sin(roll);
         float x3 = x2 * cosZ - y2 * sinZ;
         float y3 = x2 * sinZ + y2 * cosZ;
         float z3 = z2;
 
         float denom = Math.max(cameraDistance * 0.15f, cameraDistance + z3 * perspective);
         float p = cameraDistance / denom;
-        return new float[]{centerX + x3 * p * scale, centerY + y3 * p * scale};
+        out[offset] = centerX + x3 * p * scale;
+        out[offset + 1] = centerY + y3 * p * scale;
     }
 
     private static float lerp(float a, float b, float t) {
@@ -339,19 +345,23 @@ public final class RenderWarp {
 
     public double mapX(double px, double py) {
         if (!active) return px;
-        return map(px, py, true);
+        if (affine) return a00 * px + a01 * py + a02;
+        double denom = b00 * px + b01 * py + b02;
+        if (Math.abs(denom) <= 0.000001) return px;
+        return (a00 * px + a01 * py + a02) / denom;
     }
 
     public double mapY(double px, double py) {
         if (!active) return py;
-        return map(px, py, false);
+        if (affine) return a10 * px + a11 * py + a12;
+        double denom = b00 * px + b01 * py + b02;
+        if (Math.abs(denom) <= 0.000001) return py;
+        return (a10 * px + a11 * py + a12) / denom;
     }
 
     public double interpolationInvW(double px, double py) {
-        if (!active) return 1.0;
-        double u = (px - x) / width;
-        double v = (py - y) / height;
-        double denom = h20 * u + h21 * v + 1.0;
+        if (!active || affine) return 1.0;
+        double denom = b00 * px + b01 * py + b02;
         if (Math.abs(denom) <= 0.000001) return 1.0;
         return 1.0 / denom;
     }
@@ -444,22 +454,19 @@ public final class RenderWarp {
         }
     }
 
-    private double map(double px, double py, boolean xAxis) {
-        double[] out = new double[2];
-        mapProjective(px, py, out);
-        return xAxis ? out[0] : out[1];
-    }
-
     private void mapProjective(double px, double py, double[] out) {
-        double u = (px - x) / width;
-        double v = (py - y) / height;
-        double denom = h20 * u + h21 * v + 1.0;
+        if (affine) {
+            out[0] = a00 * px + a01 * py + a02;
+            out[1] = a10 * px + a11 * py + a12;
+            return;
+        }
+        double denom = b00 * px + b01 * py + b02;
         if (Math.abs(denom) <= 0.000001) {
             out[0] = px;
             out[1] = py;
             return;
         }
-        out[0] = (h00 * u + h01 * v + h02) / denom;
-        out[1] = (h10 * u + h11 * v + h12) / denom;
+        out[0] = (a00 * px + a01 * py + a02) / denom;
+        out[1] = (a10 * px + a11 * py + a12) / denom;
     }
 }

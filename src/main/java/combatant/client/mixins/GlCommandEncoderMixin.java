@@ -10,7 +10,7 @@ package combatant.client.mixins;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.renderpearl.backend.opengl.GlRenderPipeline;
-import combatant.client.render.engine.rhi.backend.gl.GlNativeStateTracker;
+import combatant.client.render.engine.rhi.backend.gl.GlStateTracker;
 import com.mojang.renderpearl.backend.opengl.DirectStateAccess;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -27,7 +27,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class GlCommandEncoderMixin {
     @Shadow
     private GlRenderPipeline lastPipeline;
-    @Unique private long combatant$nativeGraphicsRevision;
+    @Unique private long combatant$graphicsRevision;
 
     /**
      * RenderPearl skips reapplying pipeline state when its cached pipeline identity is unchanged.
@@ -36,9 +36,9 @@ public abstract class GlCommandEncoderMixin {
      */
     @Inject(method = "setupDraw", at = @At("HEAD"))
     private void combatant$invalidatePipelineAfterNativeStateChange(CallbackInfo ci) {
-        long revision = GlNativeStateTracker.nativeGraphicsRevision();
-        if (combatant$nativeGraphicsRevision != revision) {
-            combatant$nativeGraphicsRevision = revision;
+        long revision = GlStateTracker.graphicsRevision();
+        if (combatant$graphicsRevision != revision) {
+            combatant$graphicsRevision = revision;
             lastPipeline = null;
         }
     }
@@ -49,7 +49,7 @@ public abstract class GlCommandEncoderMixin {
     )
     private void combatant$trackNativeProgram(GlRenderPipeline pipeline, Operation<Void> original) {
         original.call(pipeline);
-        GlNativeStateTracker.recordBlaze3dProgram(pipeline.program().getProgramId());
+        GlStateTracker.recordBlaze3dProgram(pipeline.program().getProgramId());
     }
 
     /**

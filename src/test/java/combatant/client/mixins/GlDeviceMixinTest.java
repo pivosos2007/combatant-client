@@ -19,24 +19,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GlDeviceMixinTest {
     @Test
-    void openLtwDeviceDoesNotEnableNativeDsaFromOtherExtensions() {
+    void openLtwDeviceDoesNotEnableDsaFromOtherExtensions() {
         var device = device("3.3 OpenLTW", Set.of(
                 "GL_ARB_buffer_storage", "GL_KHR_debug", "GL_EXT_texture_filter_anisotropic"));
 
-        assertFalse(device.combatant$nativeDirectStateAccess());
+        assertFalse(device.combatant$directStateAccessAvailable());
         assertTrue(device.combatant$khrDebug());
     }
 
     @Test
-    void nativeDsaSelectionDoesNotLeakBetweenDevices() {
+    void dsaSelectionDoesNotLeakBetweenDevices() {
         var nativeDevice = device("4.6", Set.of("GL_ARB_direct_state_access"));
         var emulatedDevice = device("4.6", Set.of());
 
-        assertTrue(nativeDevice.combatant$nativeDirectStateAccess());
-        assertFalse(emulatedDevice.combatant$nativeDirectStateAccess());
+        assertTrue(nativeDevice.combatant$directStateAccessAvailable());
+        assertFalse(emulatedDevice.combatant$directStateAccessAvailable());
         assertFalse(nativeDevice.combatant$khrDebug());
         assertFalse(emulatedDevice.combatant$khrDebug());
-        assertTrue(nativeDevice.combatant$nativeDirectStateAccess());
+        assertTrue(nativeDevice.combatant$directStateAccessAvailable());
     }
 
     private static GlDeviceMixin device(String version, Set<String> extensions) {

@@ -5,7 +5,7 @@
  */
 package combatant.client.render.engine.text;
 
-import combatant.client.render.engine.memory.NativePageArena;
+import combatant.client.render.engine.memory.OffHeapPageArena;
 import org.junit.jupiter.api.Test;
 import java.awt.Font;
 import java.lang.foreign.ValueLayout;
@@ -268,8 +268,8 @@ class OpenTypeShaperTest {
 
     @Test
     void nativePageCoalescesFreedRangesAndPreservesLiveNeighbors() {
-        try (var arena = new NativePageArena()) {
-            long budget = NativePageArena.roundedCapacity(1);
+        try (var arena = new OffHeapPageArena()) {
+            long budget = OffHeapPageArena.roundedCapacity(1);
             try (var a = arena.tryAllocate(48, budget);
                  var b = arena.tryAllocate(96, budget);
                  var c = arena.tryAllocate(48, budget)) {

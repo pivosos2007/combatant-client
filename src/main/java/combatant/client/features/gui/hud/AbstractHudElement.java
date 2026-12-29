@@ -8,11 +8,12 @@
 package combatant.client.features.gui.hud;
 
 import combatant.client.config.ConfigPathProvider;
+import combatant.client.features.gui.hud.presentation.RenderableHudElement;
 
 /**
  * Base class for non-draggable (vanilla/static) HUD elements with self-owned config.
  */
-public abstract class AbstractHudElement extends BaseHudElement implements ConfigPathProvider {
+public abstract class AbstractHudElement extends RenderableHudElement implements ConfigPathProvider {
 
     protected AbstractHudElement() {
         super();
@@ -24,11 +25,6 @@ public abstract class AbstractHudElement extends BaseHudElement implements Confi
 
     protected AbstractHudElement(String id, String title, String description, boolean defaultEnabled) {
         super(id, title, description, defaultEnabled);
-    }
-
-    @Override
-    public String getTranslationKeyPrefix() {
-        return "setting.hud_element." + getId();
     }
 
     @Override

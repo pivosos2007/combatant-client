@@ -3869,7 +3869,7 @@ class UiScriptScalarMountTest {
                 var unchanged = await(() -> {
                     pump.get();
                     var progress = cached.ownerProgress("read-set");
-                    return fixtureField(state, "pendingNativeCommit") != null
+                    return fixtureField(state, "pendingCommit") != null
                             && !admitted.equals(progress.decoded()) ? progress.decoded() : null;
                 });
                 assertEquals(admitted, cached.ownerProgress("read-set").applied());
@@ -3915,7 +3915,7 @@ class UiScriptScalarMountTest {
                 var stale = await(() -> {
                     pump.get();
                     var progress = cached.ownerProgress("read-set");
-                    return fixtureField(state, "pendingNativeCommit") != null
+                    return fixtureField(state, "pendingCommit") != null
                             && !unchanged.equals(progress.decoded()) ? progress.decoded() : null;
                 });
                 assertEquals(unchanged, cached.ownerProgress("read-set").applied());
@@ -3950,7 +3950,7 @@ class UiScriptScalarMountTest {
                     pump.get();
                     var progress = cached.ownerProgress("read-set");
                     return !((Boolean) fixtureField(state, "awaitingOwner")) && progress.ready() == null
-                            && fixtureField(state, "pendingNativeCommit") == null
+                            && fixtureField(state, "pendingCommit") == null
                             && progress.applied() != null && !stale.equals(progress.applied())
                             && progress.applied() == fixtureField(state, "sourceAcknowledgedPublication")
                             && progress.applied().equals(progress.acknowledged()) && !progress.scalarAdmissionPending()
@@ -4044,11 +4044,11 @@ class UiScriptScalarMountTest {
                 var candidate = await(() -> {
                     pump.get();
                     var progress = cached.ownerProgress("capture-ack");
-                    return fixtureField(state, "pendingNativeCommit") != null
+                    return fixtureField(state, "pendingCommit") != null
                             && !predecessor.equals(progress.decoded()) ? progress.decoded() : null;
                 });
                 assertNull(fixtureField(state, "requestedScalarCapture"));
-                assertNotNull(fixtureField(fixtureField(state, "pendingNativeCommit"), "sourceCapture"));
+                assertNotNull(fixtureField(fixtureField(state, "pendingCommit"), "sourceCapture"));
                 await(() -> candidate.equals(cached.ownerProgress("capture-ack").ready())
                         && !((Boolean) fixtureField(state, "awaitingOwner")) ? candidate : null);
                 assertEquals(predecessor, cached.ownerProgress("capture-ack").acknowledged());
@@ -4176,7 +4176,7 @@ class UiScriptScalarMountTest {
                 var pending = await(() -> {
                     pump.get();
                     var progress = cached.ownerProgress("plain-virtual");
-                    return fixtureField(state, "pendingNativeCommit") != null
+                    return fixtureField(state, "pendingCommit") != null
                             && !predecessor.equals(progress.decoded()) ? progress.decoded() : null;
                 });
                 assertTrue(((List<?>) fixtureField(state, "scalarMounts")).isEmpty());
@@ -4446,7 +4446,7 @@ class UiScriptScalarMountTest {
                     var pending = await(() -> {
                         pump.get();
                         var progress = cached.ownerProgress("collection");
-                        return fixtureField(ownerState, "pendingNativeCommit") != null
+                        return fixtureField(ownerState, "pendingCommit") != null
                                 && progress.decoded() != null && !originalPublication.equals(progress.decoded())
                                 ? progress.decoded() : null;
                     });
@@ -4492,7 +4492,7 @@ class UiScriptScalarMountTest {
                     if (!changeDeclarations) {
                         assertEquals(APPLIED, mounted.writeBoolean(mounted.instanceId(), retained.snapshot().revision(), 1, true));
                     }
-                    assertNull(fixtureField(ownerState, "pendingNativeCommit"));
+                    assertNull(fixtureField(ownerState, "pendingCommit"));
                     assertFalse(cached.ownerProgress("collection").scalarAdmissionPending());
                     assertEquals(Boolean.FALSE, fixtureField(ownerState, "sourceAdmissionRejected"));
                     assertEquals(originalPublication, cached.ownerProgress("collection").acknowledged());
@@ -4866,7 +4866,7 @@ class UiScriptScalarMountTest {
                 var stale = await(() -> {
                     pump.get();
                     var progress = cached.ownerProgress("multi");
-                    return fixtureField(state, "pendingNativeCommit") != null && progress.decoded() != null
+                    return fixtureField(state, "pendingCommit") != null && progress.decoded() != null
                             && !bootstrap.equals(progress.decoded()) ? progress.decoded() : null;
                 });
                 await(() -> stale.equals(cached.ownerProgress("multi").ready())
@@ -4879,7 +4879,7 @@ class UiScriptScalarMountTest {
                 assertTrue(((List<?>) fixtureField(state, "scalarMounts")).isEmpty());
                 assertEquals(APPLIED, bm.writeDouble(bm.instanceId(), bm.view().snapshot().revision(), 0, .35));
                 pump.get();
-                assertNull(fixtureField(state, "pendingNativeCommit"));
+                assertNull(fixtureField(state, "pendingCommit"));
                 assertSame(predecessor, runtime.root());
                 assertSame(aStorage, a.props());
                 assertSame(bStorage, b.props());
@@ -4971,7 +4971,7 @@ class UiScriptScalarMountTest {
                 var pending = await(() -> {
                     pump.get();
                     var progress = cached.ownerProgress("scalar-set");
-                    return fixtureField(state, "pendingNativeCommit") != null && progress.decoded() != null
+                    return fixtureField(state, "pendingCommit") != null && progress.decoded() != null
                             && !bootstrap.equals(progress.decoded()) ? progress.decoded() : null;
                 });
                 await(() -> pending.equals(cached.ownerProgress("scalar-set").ready())
@@ -5125,7 +5125,7 @@ class UiScriptScalarMountTest {
                 assertTrue(effect.update(1, scope -> scope.own(closes::incrementAndGet)));
                 assertSame(runtime, cached.bake(handle, handle.module(), "queued", 2, 100, 100,
                         text, 0, 0, 100, 100, () -> Map.of("label", "candidate")));
-                assertNotNull(fixtureField(state, "pendingNativeCommit"));
+                assertNotNull(fixtureField(state, "pendingCommit"));
                 assertSame(predecessorRoot, runtime.root());
                 assertEquals(predecessorRevision, runtime.treeRevision());
                 assertEquals("first", runtime.root().props().get("label"));
@@ -5280,7 +5280,7 @@ class UiScriptScalarMountTest {
     }
 
     private void cachedJavetPublication(boolean nested, boolean staleDuringAck, boolean reservationFailure,
-            boolean lostAck, boolean changedNativeTree) throws Exception {
+            boolean lostAck, boolean changedRetainedTree) throws Exception {
         var id = UiScriptModuleId.of("combatant:test/native_scalar_mount.js");
         var handle = new UiScriptModuleHandle(id);
         var modules = new UiScriptModuleLoader.SourceSet(Map.of(id, """
@@ -5341,7 +5341,7 @@ class UiScriptScalarMountTest {
                     cached.bakeTrackedSource(handle, handle.module(), "scalar", 100, 100,
                             text, 0, 0, 100, 100, mounted.view(), null, null);
                     var progress = cached.ownerProgress("scalar");
-                    return fixtureField(pendingSourceState, "pendingNativeCommit") != null
+                    return fixtureField(pendingSourceState, "pendingCommit") != null
                             && progress.decoded() != null && !bootstrap.equals(progress.decoded()) ? progress.decoded() : null;
                 });
                 // Poll diagnostics only: lane readiness must not release the owner admission fence.
@@ -5351,7 +5351,7 @@ class UiScriptScalarMountTest {
                             && !((Boolean) fixtureField(cachedStateForFixture(cached, "scalar"), "awaitingOwner"))
                             ? progress : null;
                 });
-                assertNotNull(fixtureField(pendingSourceState, "pendingNativeCommit"));
+                assertNotNull(fixtureField(pendingSourceState, "pendingCommit"));
                 assertEquals(pending, cached.ownerProgress("scalar").decoded());
                 assertNotEquals(pending, cached.ownerProgress("scalar").applied());
                 assertSame(firstRoot, runtime.root());
@@ -5363,9 +5363,9 @@ class UiScriptScalarMountTest {
                 // The exact ACK alone is not permission to bypass the owner admission boundary.
                 assertThrows(IllegalStateException.class, () -> cached.bindMountedScalar("scalar", handle, pending,
                         mounted, UiScriptScalarDeclaration.decode(descriptor(2))));
-                assertNotNull(fixtureField(pendingSourceState, "pendingNativeCommit"));
+                assertNotNull(fixtureField(pendingSourceState, "pendingCommit"));
                 assertEquals(1f, scalarTarget(runtime, nested).props().number("runtimeOpacity", -1));
-                if (changedNativeTree) {
+                if (changedRetainedTree) {
                     var target = runtime.root();
                     long revision = runtime.treeRevision();
                     // Same semantic owner and source snapshot, but another native tree.
@@ -5387,7 +5387,7 @@ class UiScriptScalarMountTest {
                     assertEquals(APPLIED, mounted.writeDouble(mounted.instanceId(), observed.revision(), 0, .35));
                     cached.bakeTrackedSource(handle, handle.module(), "scalar", 100, 100,
                             text, 0, 0, 100, 100, mounted.view(), null, null);
-                    assertNull(fixtureField(ownerState, "pendingNativeCommit"));
+                    assertNull(fixtureField(ownerState, "pendingCommit"));
                     assertFalse(cached.ownerProgress("scalar").scalarAdmissionPending());
                     // Switching to a mounted source revoked the bootstrap binding. Readiness
                     // alone must not grant the rejected candidate any callback authority.
@@ -5409,7 +5409,7 @@ class UiScriptScalarMountTest {
                     return progress != null && progress.applied() != null && !bootstrap.equals(progress.applied())
                             && progress.applied().equals(progress.acknowledged())
                             && progress.applied() == fixtureField(pendingSourceState, "sourceAcknowledgedPublication")
-                            && (!(staleDuringAck || changedNativeTree) || !pending.equals(progress.applied()))
+                            && (!(staleDuringAck || changedRetainedTree) || !pending.equals(progress.applied()))
                             && scalarTarget(next, nested).props().number("runtimeOpacity", -1)
                                     == (staleDuringAck ? .7f : .4f) ? next : null;
                 });
@@ -5421,12 +5421,12 @@ class UiScriptScalarMountTest {
                 }
                 assertSame(component, scalarTarget(runtime, nested).componentIdentities().getFirst());
                 assertFalse(cached.ownerProgress("scalar").scalarAdmissionPending());
-                if (lostAck || changedNativeTree) {
+                if (lostAck || changedRetainedTree) {
                     var first = cached.ownerProgress("scalar").acknowledged();
                     var descriptor = UiScriptScalarDeclaration.decode(descriptor(2));
                     var writer = cached.bindMountedScalar("scalar", handle, first, mounted, descriptor);
                     var target = scalarTarget(runtime, nested);
-                    if (changedNativeTree) {
+                    if (changedRetainedTree) {
                         long revision = runtime.treeRevision();
                         runtime.setTree(nativeLeaf(KEY));
                         assertSame(target, runtime.root());
@@ -5511,7 +5511,7 @@ class UiScriptScalarMountTest {
                             cached.bakeTrackedSource(handle, handle.module(), "scalar", 100, 100,
                                     text, 0, 0, 100, 100, mounted.view(), null, null);
                             var progress = cached.ownerProgress("scalar");
-                            var pendingCommit = fixtureField(admittedSourceState, "pendingNativeCommit");
+                            var pendingCommit = fixtureField(admittedSourceState, "pendingCommit");
                             return pendingCommit != null && progress.decoded() != null
                                     && !token.equals(progress.decoded()) ? progress.decoded() : null;
                         });
@@ -5535,7 +5535,7 @@ class UiScriptScalarMountTest {
                                     text, 0, 0, 100, 100, mounted.view(), null, null);
                         }
                         assertFalse(cached.ownerProgress("scalar").scalarAdmissionPending());
-                        assertNull(fixtureField(admittedSourceState, "pendingNativeCommit"));
+                        assertNull(fixtureField(admittedSourceState, "pendingCommit"));
                         assertNotEquals(rejectedPublication, cached.ownerProgress("scalar").applied());
                         assertEquals(token, cached.ownerProgress("scalar").acknowledged());
                         assertSame(previousRoot, runtime.root());
@@ -5588,7 +5588,7 @@ class UiScriptScalarMountTest {
                     cached.bakeTrackedSource(handle, handle.module(), "scalar", 100, 100,
                             text, 0, 0, 100, 100, mounted.view(), null, null);
                     var progress = cached.ownerProgress("scalar");
-                    return fixtureField(admittedSourceState, "pendingNativeCommit") != null
+                    return fixtureField(admittedSourceState, "pendingCommit") != null
                             && progress.decoded() != null && !replacementToken.equals(progress.decoded())
                             ? progress.decoded() : null;
                 });
@@ -5604,7 +5604,7 @@ class UiScriptScalarMountTest {
                 assertEquals(APPLIED, mounted.writeDouble(mounted.instanceId(), mounted.view().snapshot().revision(), 0, .45));
                 cached.bakeTrackedSource(handle, handle.module(), "scalar", 100, 100,
                         text, 0, 0, 100, 100, mounted.view(), null, null);
-                assertNull(fixtureField(admittedSourceState, "pendingNativeCommit"));
+                assertNull(fixtureField(admittedSourceState, "pendingCommit"));
                 assertEquals(replacementToken, cached.ownerProgress("scalar").acknowledged());
                 assertSame(removalTarget, scalarTarget(runtime, nested));
                 assertSame(removalStorage, removalTarget.props());

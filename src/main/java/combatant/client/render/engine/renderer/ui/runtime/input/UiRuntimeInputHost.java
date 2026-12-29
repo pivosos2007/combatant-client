@@ -45,7 +45,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
     private Int2ObjectOpenHashMap<UiInputDispatcher.FocusedTarget> keys;
     private UiInputDispatcher.FocusedTarget textTarget;
     // Set before cancellation/model reads, retained through a failed or terminal open.
-    private UiInputDispatcher.FocusedTarget nativeTextTarget;
+    private UiInputDispatcher.FocusedTarget activeTextTarget;
     private boolean openingEditor, claimingTextArea;
     private UiTextComposition composition = UiTextComposition.EMPTY;
     // A terminal editor remains the route marker until this exact text lease is released or reopened.
@@ -55,12 +55,12 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
     private boolean readingPresentation;
     private UiTextEditorGeometry.Viewport editorViewport;
     private float editorViewportX;
-    private NativePointer nativePointer;
+    private PointerRecord nativePointer;
     private UiMultiClickTracker multiClick;
-    private boolean pumpingNativePointer;
+    private boolean pumpingPointerRecord;
 
     /** One marker for the dispatcher's exact pressed registration, even after selection cancels. */
-    private static final class NativePointer {
+    private static final class PointerRecord {
         final UiNode origin;
         final UiActionRegistry.CapturedAction capture;
         final long focusEpoch, ownershipEpoch;
@@ -76,7 +76,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
         long tick;
         boolean started, cancelled;
         UiTextEditorSession session;
-        NativePointer(UiNode origin, UiActionRegistry.CapturedAction capture, long focusEpoch,
+        PointerRecord(UiNode origin, UiActionRegistry.CapturedAction capture, long focusEpoch,
                 long ownershipEpoch, boolean extend, float x, long tick) {
             this.origin = origin; this.capture = capture; this.focusEpoch = focusEpoch;
             this.ownershipEpoch = ownershipEpoch; this.extend = extend; this.x = x; this.initialX = x;
@@ -126,18 +126,18 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
     }
 
     /** Pure owner-side route fence: do not invoke model, registry or platform callbacks here. */
-    boolean nativeTextOwned(UiNode origin) {
-        var target = nativeTextTarget;
+    boolean textOwned(UiNode origin) {
+        var target = activeTextTarget;
         return target != null && textTarget == target && target.origin() == origin;
     }
 
-    private boolean samePress(NativePointer pointer) {
+    private boolean samePress(PointerRecord pointer) {
         var input = dispatcher;
         return input != null && input.state().pressedNode() == pointer.origin
                 && input.state().pressedButton() == 0 && input.state().pressedRegistration() == pointer.capture;
     }
 
-    private boolean currentPress(NativePointer pointer) {
+    private boolean currentPress(PointerRecord pointer) {
         return nativePointer == pointer && !pointer.cancelled && samePress(pointer)
                 && dispatcher.state().focusedNode() == pointer.origin
                 && dispatcher.controlFocusEpoch() == pointer.focusEpoch
@@ -146,48 +146,48 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
     }
 
     /** Allows the first native text lease to be claimed while this exact primary press is held. */
-    boolean nativePointerPending(UiNode origin) {
+    boolean pointerPending(UiNode origin) {
         var pointer = nativePointer;
         return pointer != null && pointer.origin == origin && currentPress(pointer);
     }
 
-    boolean beginNativePointer(UiNode origin, UiActionRegistry.CapturedAction capture,
+    boolean beginPointerRecord(UiNode origin, UiActionRegistry.CapturedAction capture,
             UiControlLifecycle route, float x, long now) {
-        if (capture == null || route == null || (!nativeTextOwned(origin) && route.nativeTextEditor() == null)) return false;
+        if (capture == null || route == null || (!textOwned(origin) && route.nativeTextEditor() == null)) return false;
         var input = dispatcher;
         if (input == null || input.state().pressedNode() != origin || input.state().focusedNode() != origin
                 || input.state().pressedRegistration() != capture || input.state().pressedButton() != 0) return true;
-        if (nativePointer != null) discardNativePointer();
+        if (nativePointer != null) discardPointerRecord();
         boolean extend = CombatantInput.state().isPressed(InputDevice.KEYBOARD, InputKeys.LEFT_SHIFT)
                 || CombatantInput.state().isPressed(InputDevice.KEYBOARD, InputKeys.RIGHT_SHIFT);
-        var pointer = new NativePointer(origin, capture, input.controlFocusEpoch(), input.controlOwnershipEpoch(), extend, x, now);
+        var pointer = new PointerRecord(origin, capture, input.controlFocusEpoch(), input.controlOwnershipEpoch(), extend, x, now);
         nativePointer = pointer;
-        if (nativeTextOwned(origin)) {
+        if (textOwned(origin)) {
             pointer.session = editor;
-            if (pointer.session == null || composition.active()) cancelNativePointerSelection();
+            if (pointer.session == null || composition.active()) cancelPointerRecordSelection();
         }
-        if (!Float.isFinite(x)) cancelNativePointerSelection();
-        else pumpNativePointer(now);
+        if (!Float.isFinite(x)) cancelPointerRecordSelection();
+        else pumpPointerRecord(now);
         return true;
     }
 
-    void moveNativePointer(float x, long now) {
+    void movePointerRecord(float x, long now) {
         var pointer = nativePointer;
         if (pointer == null) return;
-        if (!Float.isFinite(x)) { cancelNativePointerSelection(); return; }
+        if (!Float.isFinite(x)) { cancelPointerRecordSelection(); return; }
         pointer.x = x;
         if (!UiMultiClickTracker.withinSlop(pointer.initialX, x)) pointer.dragged = true;
-        pumpNativePointer(now);
+        pumpPointerRecord(now);
     }
 
     /** Release before hit testing, including releases outside the original control. */
-    boolean finishNativePointer(float x, int button, long now) {
+    boolean finishPointerRecord(float x, int button, long now) {
         var pointer = nativePointer;
         if (pointer == null || button != 0 || !samePress(pointer)) return false;
         boolean completedNormally = false;
         try {
-            moveNativePointer(x, now);
-            if (nativePointer == pointer && pointer.started && Float.isNaN(pointer.appliedX)) pumpNativePointer(now);
+            movePointerRecord(x, now);
+            if (nativePointer == pointer && pointer.started && Float.isNaN(pointer.appliedX)) pumpPointerRecord(now);
             completedNormally = true;
         } finally {
             if (nativePointer == pointer) {
@@ -197,7 +197,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
                         && pointer.appliedX == pointer.x - editorViewportX
                         && held >= 0 && held <= UiMultiClickTracker.WINDOW_NANOS
                         ? pointer.expectedDraft : null;
-                discardNativePointer();
+                discardPointerRecord();
                 if (completed != null) {
                     if (multiClick == null) multiClick = new UiMultiClickTracker();
                     multiClick.complete(completed, pointer.initialX, now, pointer.clicks);
@@ -207,19 +207,19 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
         return true;
     }
 
-    void pruneNativePointer() {
+    void prunePointerRecord() {
         var pointer = nativePointer;
         if (pointer == null) return;
-        if (!samePress(pointer)) discardNativePointer();
-        else if (!currentPress(pointer)) cancelNativePointerSelection();
+        if (!samePress(pointer)) discardPointerRecord();
+        else if (!currentPress(pointer)) cancelPointerRecordSelection();
     }
 
-    void discardNativePointer() {
-        cancelNativePointerSelection();
+    void discardPointerRecord() {
+        cancelPointerRecordSelection();
         nativePointer = null;
     }
 
-    private void cancelNativePointerSelection() {
+    private void cancelPointerRecordSelection() {
         if (multiClick != null) multiClick.reset();
         var pointer = nativePointer;
         if (pointer != null) {
@@ -233,15 +233,15 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
     }
 
     /** Owner pump also advances selection for a stationary pointer beyond the viewport. */
-    void pumpNativePointer(long now) {
-        if (pumpingNativePointer) return;
-        pumpingNativePointer = true;
-        try { advanceNativePointer(now); }
-        finally { pumpingNativePointer = false; }
+    void pumpPointerRecord(long now) {
+        if (pumpingPointerRecord) return;
+        pumpingPointerRecord = true;
+        try { advancePointerRecord(now); }
+        finally { pumpingPointerRecord = false; }
     }
 
-    private void advanceNativePointer(long now) {
-        pruneNativePointer();
+    private void advancePointerRecord(long now) {
+        prunePointerRecord();
         var pointer = nativePointer;
         if (pointer == null) {
             if (multiClick != null) multiClick.expire(now);
@@ -250,28 +250,28 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
         if (pointer.cancelled) return;
         long elapsed = now - pointer.tick;
         pointer.tick = now;
-        if (!nativeTextOwned(pointer.origin)) return; // first claim has not happened yet
+        if (!textOwned(pointer.origin)) return; // first claim has not happened yet
         var session = editor;
         var target = textTarget;
         if (pointer.session == null) pointer.session = session;
         if (session == null || pointer.session != session || composition.active()) {
-            cancelNativePointerSelection(); return;
+            cancelPointerRecordSelection(); return;
         }
         var presentation = textEditorPresentation(pointer.origin);
         var viewport = editorViewport;
         if (!currentPress(pointer) || editor != session || textTarget != target) return;
         if (presentation == null || !presentation.editing() || composition.active()) {
-            cancelNativePointerSelection(); return;
+            cancelPointerRecordSelection(); return;
         }
         if (pointer.started && pointer.expectedDraft != presentation.draft()) {
             // An external native edit/selection changed the exact drag anchor.
-            cancelNativePointerSelection(); return;
+            cancelPointerRecordSelection(); return;
         }
         if (viewport == null) return;
         var geometry = viewport.pointerLayout(presentation);
         if (geometry == null) return; // presenter must publish shaping for the current text
         float x = pointer.x - editorViewportX;
-        if (!Float.isFinite(x)) { cancelNativePointerSelection(); return; }
+        if (!Float.isFinite(x)) { cancelPointerRecordSelection(); return; }
         // If the pointer moved before the first layout, retain the original anchor and then extend.
         float hitX = pointer.started ? x : pointer.initialX - editorViewportX;
         boolean outside = x < 0 || x > geometry.viewportWidth();
@@ -288,12 +288,12 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
             moved = session.selectFromGeometry(presentation.draft(), hit.hit().offset(), pointer.started || pointer.extend,
                     hit.hit().leadingAffinity(), pointer.clicks, pointer.wordSeed,
                     () -> currentPress(pointer) && editor == session && editorViewport == viewport
-                            && textTarget == target && nativeTextTarget == target && !composition.active()
+                            && textTarget == target && activeTextTarget == target && !composition.active()
                             && viewport.current(geometry, presentation));
         } finally { retireEditorView(target, session); }
         if (moved == null || !currentPress(pointer) || editor != session || editorViewport != viewport
                 || textTarget != target) {
-            if (nativePointer == pointer) cancelNativePointerSelection();
+            if (nativePointer == pointer) cancelPointerRecordSelection();
             return;
         }
         viewport.dragMoved(moved, hit);
@@ -386,26 +386,26 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
             event.cancel();
             return;
         }
-        var nativeCapture = editorKeys == null ? null : editorKeys.get(key);
-        if (nativeCapture != null) {
+        var editorCapture = editorKeys == null ? null : editorKeys.get(key);
+        if (editorCapture != null) {
             event.cancel();
-            if (event.action() == InputAction.REPEAT && nativeCapture.repeatable()
-                    && nativeCapture.session() != null && editor == nativeCapture.session()) {
-                deliverEditorKey(nativeCapture.session(), normalized(event, true));
+            if (event.action() == InputAction.REPEAT && editorCapture.repeatable()
+                    && editorCapture.session() != null && editor == editorCapture.session()) {
+                deliverEditorKey(editorCapture.session(), normalized(event, true));
             }
             return;
         }
         var captured = keys == null ? null : keys.get(key);
         if (captured != null) {
             event.cancel();
-            if (nativeTextTarget == null && event.action() == InputAction.REPEAT) {
+            if (activeTextTarget == null && event.action() == InputAction.REPEAT) {
                 dispatcher.dispatchFocusedTarget(captured, normalized(event, true));
             }
             return;
         }
         var session = editor;
-        boolean nativeOwned = nativeTextTarget != null && nativeTextTarget == textTarget;
-        if (nativeOwned) {
+        boolean textOwned = activeTextTarget != null && activeTextTarget == textTarget;
+        if (textOwned) {
             var input = normalized(event, event.action() == InputAction.REPEAT);
             // Plain Tab is still document navigation, except while a platform composition is active.
             boolean navigation = key == InputKeys.TAB && !composition.active()
@@ -428,7 +428,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
             var navigation = normalized(event, false);
             if (UiInputDispatcher.traversalKey(navigation)
                     && (dispatcher.traverseFocus(
-                            InputModifierMask.has(navigation.modifiers(), InputModifierMask.SHIFT)) || nativeOwned)) {
+                            InputModifierMask.has(navigation.modifiers(), InputModifierMask.SHIFT)) || textOwned)) {
                 event.cancel();
                 if (allowsControl()) tabCaptured = true;
             }
@@ -470,11 +470,11 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
 
     private void deliverEditorKey(UiTextEditorSession session, UiKeyboardEvent event) {
         var target = textTarget;
-        if (openingEditor || target == null || nativeTextTarget != target || editor != session || !ownsTextTarget(target.origin())
+        if (openingEditor || target == null || activeTextTarget != target || editor != session || !ownsTextTarget(target.origin())
                 || textTarget != target || editor != session) return;
-        cancelNativePointerSelection();
+        cancelPointerRecordSelection();
         if (deliverVisualEditorKey(target, session, event)) return;
-        if (textTarget != target || editor != session || nativeTextTarget != target) return;
+        if (textTarget != target || editor != session || activeTextTarget != target) return;
         try {
             var result = session.handleKey(event, composition.active(), ClipboardUtil::tryCopy, ClipboardUtil::get);
             if (result != null && textTarget == target && editor == session) editorResult = result;
@@ -496,7 +496,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
         var presentation = textEditorPresentation(target.origin());
         if (presentation == null || !presentation.editing() || composition.active()
                 || editorViewport != viewport || editor != session || textTarget != target
-                || nativeTextTarget != target) return true;
+                || activeTextTarget != target) return true;
         var geometry = viewport.pointerLayout(presentation);
         if (geometry == null) return false;
         int direction = key == InputKeys.LEFT || key == InputKeys.HOME ? -1 : 1;
@@ -507,11 +507,11 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
         try {
             moved = session.moveFromGeometry(presentation.draft(), hit.offset(), extend,
                     () -> editorViewport == viewport && editor == session && textTarget == target
-                            && nativeTextTarget == target && !composition.active()
+                            && activeTextTarget == target && !composition.active()
                             && viewport.current(geometry, presentation));
         } finally { retireEditorView(target, session); }
         if (moved != null && editorViewport == viewport && editor == session && textTarget == target
-                && nativeTextTarget == target && !composition.active()) {
+                && activeTextTarget == target && !composition.active()) {
             if (moved != presentation.draft() || viewport.leadingAffinity(presentation) != hit.leadingAffinity()) {
                 viewport.moved(moved, hit.leadingAffinity());
             }
@@ -546,7 +546,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
             }
             // Exactly one automatic attempt per text lease, never per frame. A rejected or
             // terminal native session keeps its route marker until focus loss or explicit reopen.
-            if (nativeTextTarget != target) {
+            if (activeTextTarget != target) {
                 var spec = target.route().nativeTextEditor();
                 if (!ownsTextTarget(target.origin()) || textTarget != target) return false;
                 if (spec != null) openNativeSetting(target, spec);
@@ -567,20 +567,20 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
 
     private boolean takeNativeText(UiInputDispatcher.FocusedTarget target) {
         if (textTarget != target || !ownsTextTarget(target.origin()) || textTarget != target) return false;
-        if (nativeTextTarget != target) {
+        if (activeTextTarget != target) {
             // Fence the old route before cancel() can invoke a binding observer or pump a receipt.
-            nativeTextTarget = target;
+            activeTextTarget = target;
             composition = UiTextComposition.EMPTY;
             target.route().cancel();
         }
-        return nativeTextTarget == target && textTarget == target && ownsTextTarget(target.origin())
-                && nativeTextTarget == target && textTarget == target;
+        return activeTextTarget == target && textTarget == target && ownsTextTarget(target.origin())
+                && activeTextTarget == target && textTarget == target;
     }
 
     private void installEditor(UiTextEditorSession session, UiSettingBinding.Result rejection) {
         if (editorStateTracker != null) editorStateTracker.reset();
         // First admission may complete during the initiating press; replacement never inherits it.
-        if (nativePointer != null && (nativePointer.session != null || editor != null)) cancelNativePointerSelection();
+        if (nativePointer != null && (nativePointer.session != null || editor != null)) cancelPointerRecordSelection();
         editorViewport = null;
         editor = session;
         editorResult = rejection;
@@ -600,12 +600,12 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
             if (previous != null && !previous.retired()) throw new IllegalStateException("UI text editor already open");
             var session = new UiTextEditorSession(acceptedText, sourceRevision, maxUtf16Units,
                     maxHistoryEntries, maxHistoryUtf16Units,
-                    () -> nativeTextTarget == target && textTarget == target && ownsTextTarget(origin)
-                            && nativeTextTarget == target && textTarget == target);
+                    () -> activeTextTarget == target && textTarget == target && ownsTextTarget(origin)
+                            && activeTextTarget == target && textTarget == target);
             boolean installed = false;
             try {
                 if (!takeNativeText(target) || editor != previous || !session.isOpen()
-                        || editor != previous || textTarget != target || nativeTextTarget != target) {
+                        || editor != previous || textTarget != target || activeTextTarget != target) {
                     throw new IllegalStateException("UI text lease changed");
                 }
                 installEditor(session, null);
@@ -621,14 +621,14 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
             int maxHistoryEntries, int maxHistoryUtf16Units) {
         requireThread();
         var target = requireTextLease(origin);
-        var spec = new UiNativeTextEditorSpec(registry, binding, maxUtf16Units,
+        var spec = new UiTextEditorSpec(registry, binding, maxUtf16Units,
                 maxHistoryEntries, maxHistoryUtf16Units);
         var session = openNativeSetting(target, spec);
         if (session == null) throw new IllegalStateException("No current writable text binding");
         return session;
     }
 
-    private UiTextEditorSession openNativeSetting(UiInputDispatcher.FocusedTarget target, UiNativeTextEditorSpec spec) {
+    private UiTextEditorSession openNativeSetting(UiInputDispatcher.FocusedTarget target, UiTextEditorSpec spec) {
         if (openingEditor) return null;
         openingEditor = true;
         try {
@@ -637,16 +637,16 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
             if (!takeNativeText(target) || editor != previous) return null;
             var origin = target.origin();
             var opened = UiTextEditorSession.tryOpenSetting(spec, target.capture(), origin, target.action(),
-                    () -> nativeTextTarget == target && textTarget == target && ownsTextTarget(origin)
-                            && nativeTextTarget == target && textTarget == target);
+                    () -> activeTextTarget == target && textTarget == target && ownsTextTarget(origin)
+                            && activeTextTarget == target && textTarget == target);
             var session = opened.session();
             boolean installed = false;
             try {
-                if (editor != previous || textTarget != target || nativeTextTarget != target
+                if (editor != previous || textTarget != target || activeTextTarget != target
                         || !ownsTextTarget(origin) || editor != previous || textTarget != target
-                        || nativeTextTarget != target) return null;
+                        || activeTextTarget != target) return null;
                 if (session != null && (!session.isOpen() || editor != previous || textTarget != target
-                        || nativeTextTarget != target)) return null;
+                        || activeTextTarget != target)) return null;
                 installEditor(session, opened.rejection());
                 installed = true;
                 return session;
@@ -659,7 +659,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
         requireThread();
         var target = textTarget;
         var session = editor;
-        if (openingEditor || target == null || nativeTextTarget != target || target.origin() != origin || session == null) return null;
+        if (openingEditor || target == null || activeTextTarget != target || target.origin() != origin || session == null) return null;
         boolean admitted;
         try { admitted = session.allowsDraftAccess(); }
         finally { retireEditorView(target, session); }
@@ -685,8 +685,8 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
             synchronize();
             var target = textTarget;
             var session = editor;
-            if (openingEditor || target == null || nativeTextTarget != target || target.origin() != origin
-                    || !ownsTextTarget(origin) || textTarget != target || nativeTextTarget != target
+            if (openingEditor || target == null || activeTextTarget != target || target.origin() != origin
+                    || !ownsTextTarget(origin) || textTarget != target || activeTextTarget != target
                     || editor != session) return null;
             if (session == null) return terminalView();
             var observedComposition = composition;
@@ -709,7 +709,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
     }
 
     private void clearEditorView() {
-        cancelNativePointerSelection();
+        cancelPointerRecordSelection();
         composition = UiTextComposition.EMPTY;
         if (editorStateTracker != null) editorStateTracker.forgetDraft();
         editorViewport = null;
@@ -774,7 +774,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
         try {
             moved = session.moveFromGeometry(presentation.draft(), hit.offset(), extend,
                     () -> editorViewport == viewport && editor == session && textTarget == target
-                            && nativeTextTarget == target && !composition.active()
+                            && activeTextTarget == target && !composition.active()
                             && viewport.current(geometry, presentation));
         } finally { retireEditorView(target, session); }
         if (moved == null || editorViewport != viewport || editor != session || textTarget != target) return false;
@@ -790,7 +790,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
             return UiTextComposition.EMPTY;
         }
         var session = editor;
-        if (nativeTextTarget == target) {
+        if (activeTextTarget == target) {
             boolean admitted;
             try { admitted = !openingEditor && session != null && session.allowsDraftAccess(); }
             finally { retireEditorView(target, session); }
@@ -806,12 +806,12 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
         if (target == null || !ownsTextTarget(target.origin()) || textTarget != target) return;
         var session = editor;
         boolean live;
-        try { live = nativeTextTarget != target || !openingEditor && session != null && session.allowsDraftAccess(); }
+        try { live = activeTextTarget != target || !openingEditor && session != null && session.allowsDraftAccess(); }
         finally { retireEditorView(target, session); }
         if (!live || textTarget != target || editor != session) return;
         var next = UiTextComposition.from(event);
         if (!composition.sameContent(next)) composition = next;
-        if (composition.active()) cancelNativePointerSelection();
+        if (composition.active()) cancelPointerRecordSelection();
     }
 
     @Override public boolean insertText(String text) {
@@ -820,9 +820,9 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
         var target = textTarget;
         if (target == null || !ownsTextTarget(target.origin()) || textTarget != target) return false;
         composition = UiTextComposition.EMPTY;
-        cancelNativePointerSelection();
+        cancelPointerRecordSelection();
         var session = editor;
-        if (nativeTextTarget == target) {
+        if (activeTextTarget == target) {
             // Consume even during admission, after a failed open, or after a terminal session.
             if (!openingEditor && session != null) {
                 try { session.acceptCommittedText(text); }
@@ -835,7 +835,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
     }
 
     void focusChanged() {
-        pruneNativePointer();
+        prunePointerRecord();
         var target = textTarget;
         if (target != null && (!dispatcher.currentFocusedTarget(target) || !target.route().textEnabled())
                 && textTarget == target) releaseText();
@@ -843,7 +843,7 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
     }
 
     void documentReleased() {
-        discardNativePointer();
+        discardPointerRecord();
         clearKeys();
         releaseText();
     }
@@ -857,10 +857,10 @@ public final class UiRuntimeInputHost implements AutoCloseable, CombatantTextInp
     }
 
     private void releaseText() {
-        cancelNativePointerSelection();
+        cancelPointerRecordSelection();
         composition = UiTextComposition.EMPTY;
         textTarget = null;
-        nativeTextTarget = null;
+        activeTextTarget = null;
         var session = editor;
         editor = null;
         editorResult = null;

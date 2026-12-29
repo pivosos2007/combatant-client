@@ -31,6 +31,7 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
+import combatant.client.features.module.hud.HudActionData;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.combat.TPSSync;
 import combatant.client.mixins.accessors.PlayerInventoryAccessor;
@@ -44,7 +45,7 @@ import combatant.client.util.player.simulation.PlayerSimulationCache;
         displayName = "WindJump",
         category = ModuleCategory.MOVEMENT, subcategory = ModuleSubcategory.BASIC,
         description = "module.windjump.description")
-public class WindJump extends Module {
+public class WindJump extends Module implements HudActionData.WindChargeSource {
 
     private static final String ACTION_WINDJUMP = "windjump";
     private static final String ACTION_WINDTHROW = "windthrow";
@@ -89,9 +90,8 @@ public class WindJump extends Module {
     @SettingId(ACTION_WINDTHROW) @BindSetting private final combatant.client.config.values.ActionBind windThrowBind =
             new ActionBind(new KeyBindValue(ACTION_WINDTHROW, "LEFT_ALT+X"), BindMode.PRESS);
 
-    @combatant.client.features.gui.hud.actions.HudAction(id = ACTION_WINDJUMP,
-            label = "Wind Jump", description = "Jump using a wind charge", icon = "wind")
-    public combatant.client.features.gui.hud.actions.HudActionRegistry.State hudWindJump() {
+    @Override
+    public HudActionData.ChargeStatus windJumpStatus() {
         var player = Minecraft.getInstance().player;
         boolean hasCharge = player != null && (getWindChargeHand(player) != null
                 || findWindChargeHotbarSlot(player) >= 0);
@@ -101,16 +101,13 @@ public class WindJump extends Module {
         boolean cooling = player != null && (player.tickCount < nextAllowedUseTick
                 || player.getCooldowns().isOnCooldown(net.minecraft.world.item.Items.WIND_CHARGE.getDefaultInstance()));
         boolean queued = pendingUse != null;
-        return new combatant.client.features.gui.hud.actions.HudActionRegistry.State(
-                new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.WIND_CHARGE),
-                hasCharge && context || queued, queued,
+        return new HudActionData.ChargeStatus(hasCharge && context || queued, queued,
                 hasCharge && context && !cooling && player.fallDistance > 1.0f,
                 cooling ? 1.0f : 0.0f);
     }
 
-    @combatant.client.features.gui.hud.actions.HudAction(id = ACTION_WINDTHROW,
-            label = "Wind Throw", description = "Directional wind charge throw", icon = "wind")
-    public combatant.client.features.gui.hud.actions.HudActionRegistry.State hudWindThrow() {
+    @Override
+    public HudActionData.ChargeStatus windThrowStatus() {
         var player = Minecraft.getInstance().player;
         boolean hasCharge = player != null && (player.onGround() ? hasWindCharge(player)
                 : getWindChargeHand(player) != null || findWindChargeHotbarSlot(player) >= 0);
@@ -120,9 +117,8 @@ public class WindJump extends Module {
         boolean cooling = player != null && (player.tickCount < nextAllowedUseTick
                 || player.getCooldowns().isOnCooldown(net.minecraft.world.item.Items.WIND_CHARGE.getDefaultInstance()));
         boolean queued = pendingUse != null;
-        return new combatant.client.features.gui.hud.actions.HudActionRegistry.State(
-                new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.WIND_CHARGE),
-                hasCharge && context || queued, queued, false, cooling ? 1.0f : 0.0f);
+        return new HudActionData.ChargeStatus(hasCharge && context || queued, queued, false,
+                cooling ? 1.0f : 0.0f);
     }
 
     @Override

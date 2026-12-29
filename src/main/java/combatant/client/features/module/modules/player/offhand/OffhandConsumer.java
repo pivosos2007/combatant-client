@@ -7,8 +7,6 @@
 
 package combatant.client.features.module.modules.player.offhand;
 
-import combatant.client.features.gui.hud.actions.HudActionRegistry;
-import combatant.client.features.gui.hud.draggable.impl.Itemizer;
 import combatant.client.features.module.modules.player.offhand.OffhandItems.ItemChoice;
 import combatant.client.features.module.modules.player.offhand.OffhandSettings.CombatConsume;
 import combatant.client.features.module.modules.player.offhand.OffhandSettings.ConsumeControl;
@@ -76,21 +74,18 @@ public final class OffhandConsumer {
         this.switcher = switcher;
     }
 
-    public HudActionRegistry.State hudState(LocalPlayer player, boolean moduleEnabled) {
-        boolean ready = player != null && moduleEnabled && suggestedReady;
-        boolean inProgress = player != null && (forcingUse || offhandActive || useQueued || switcher.isRestoring()
-                || semiArmed && player.tickCount <= semiDeadlineTick);
-        ItemStack display = inProgress && !consumingStack.isEmpty() ? consumingStack : suggestedStack;
-        boolean linger = player != null && player.tickCount < displayUntilTick;
-        if (display.isEmpty() && linger) display = consumingStack;
-        boolean semi = settings.consumeControl().get() == ConsumeControl.SEMI;
-        float cooldown = player == null ? 0.0f
-                : Math.max(0.0f, Math.min(1.0f,
-                    (lockedUntilTick - player.tickCount) / (float) Math.max(1, settings.consumeCooldown().get())));
-        float progress = inProgress && player != null && player.isUsingItem()
-                ? Math.min(1.0f, player.getTicksUsingItem() / 32.0f) : 0.0f;
-        return new HudActionRegistry.State(display, ready || inProgress || linger,
-                inProgress, ready && semi && !inProgress, cooldown, inProgress, progress);
+    /** Domain snapshot for HUD action presentation; contains no HUD registry types. */
+    public record OfferState(boolean suggestedReady, ItemStack suggestedStack, ItemStack consumingStack,
+                             boolean forcingUse, boolean offhandActive, boolean useQueued, boolean restoring,
+                             boolean semiArmed, int semiDeadlineTick, int displayUntilTick, int lockedUntilTick,
+                             boolean semiControl, int consumeCooldownTicks) {
+    }
+
+    public OfferState offerState() {
+        return new OfferState(suggestedReady, suggestedStack, consumingStack, forcingUse, offhandActive,
+                useQueued, switcher.isRestoring(), semiArmed, semiDeadlineTick, displayUntilTick,
+                lockedUntilTick, settings.consumeControl().get() == ConsumeControl.SEMI,
+                settings.consumeCooldown().get());
     }
 
 
@@ -318,7 +313,6 @@ public final class OffhandConsumer {
             gappleWasEnchanted = display.is(Items.ENCHANTED_GOLDEN_APPLE);
             if (gappleConsumption) appleGuardUntilTick = Math.max(
                     appleGuardUntilTick, player.tickCount + (gappleWasEnchanted ? 160 : 80));
-            Itemizer.showAutoEat(display);
         } else {
             stop(player);
         }

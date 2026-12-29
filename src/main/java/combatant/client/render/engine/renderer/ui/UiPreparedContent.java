@@ -45,7 +45,7 @@ final class UiPreparedContent {
             throw new IllegalStateException("Prepared content would sample its replay target");
         var snapshot = clip != null ? clip : UiClipSnapshot.NONE;
         if (snapshot.usesAnalyticPipeline()
-                && UiNativeClip.drawPreparedPremultiplied(CombatantRenderSystem.rhi(), mesh, color,
+                && UiDrawTransport.drawPreparedPremultiplied(CombatantRenderSystem.rhi(), mesh, color,
                         replay, image, sampler, snapshot, scissor, effects)) return true;
 
         RenderPipeline pipeline = snapshot.usesAnalyticPipeline()

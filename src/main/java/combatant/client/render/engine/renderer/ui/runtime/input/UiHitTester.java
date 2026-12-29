@@ -11,6 +11,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiLayerOrder;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNodeType;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiPropBits;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.render.UiLayerTransform;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiLayerClip;
@@ -61,9 +62,13 @@ public final class UiHitTester {
         }
         // A disabled parent disables its entire subtree. Its full control bounds,
         // including the label, are the cursor target. No child can be activated.
+        UiProps props = node.props();
+        long features = props.features();
         if (node.state().disabled()) {
-            return includeDisabled && !"none".equalsIgnoreCase(node.props().string("pointerEvents", "auto"))
-                    && containsVisualShape(node, bounds, localX, localY)
+            boolean pointerEventsNone = (features & UiPropBits.POINTER_EVENTS) != 0L
+                    && "none".equalsIgnoreCase(props.string("pointerEvents", "auto"));
+            return includeDisabled && !pointerEventsNone
+                    && containsVisualShape(node, bounds, localX, localY, props)
                     ? new UiHitResult(node, localX - bounds.x(), localY - bounds.y()) : UiHitResult.MISS;
         }
         List<UiNode> children = UiLayerOrder.paintOrder(node.children());
@@ -71,17 +76,17 @@ public final class UiHitTester {
             UiHitResult childHit = hitNode(children.get(i), localX, localY, includeDisabled, nowNanos);
             if (childHit.hit()) return childHit;
         }
-        if (!containsVisualShape(node, bounds, localX, localY)) return UiHitResult.MISS;
-        if (!node.props().bool("interactive", true)
-                || "none".equalsIgnoreCase(node.props().string("pointerEvents", "auto"))) return UiHitResult.MISS;
+        if (!containsVisualShape(node, bounds, localX, localY, props)) return UiHitResult.MISS;
+        if ((features & UiPropBits.INTERACTIVE) != 0L && !props.bool("interactive", true)) return UiHitResult.MISS;
+        if ((features & UiPropBits.POINTER_EVENTS) != 0L
+                && "none".equalsIgnoreCase(props.string("pointerEvents", "auto"))) return UiHitResult.MISS;
         return new UiHitResult(node, localX - bounds.x(), localY - bounds.y());
     }
 
-    private static boolean containsVisualShape(UiNode node, UiBounds bounds, float x, float y) {
+    private static boolean containsVisualShape(UiNode node, UiBounds bounds, float x, float y, UiProps props) {
         if (node.type() != UiNodeType.SHAPE) return true;
-        UiProps props = node.props();
-        String shape = props.string("shape", "").toLowerCase(Locale.ROOT);
-        if (!shape.equals("squircle") && !shape.equals("superellipse")) return true;
+        String shape = props.string("shape", "");
+        if (!shape.equalsIgnoreCase("squircle") && !shape.equalsIgnoreCase("superellipse")) return true;
 
         double halfWidth = bounds.width() * 0.5;
         double halfHeight = bounds.height() * 0.5;

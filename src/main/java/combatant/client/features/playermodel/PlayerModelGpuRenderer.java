@@ -11,7 +11,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
-import combatant.client.features.gui.preview.VisualPreviewRuntime;
+import combatant.client.features.gui.preview.VisualPreviewData;
 import combatant.client.features.module.Modules;
 import combatant.client.features.module.modules.visuals.Chams;
 import combatant.client.render.ShaderEspRenderContext;
@@ -124,7 +124,7 @@ public final class PlayerModelGpuRenderer {
         Minecraft mc = Minecraft.getInstance();
         boolean depthCapture = entityDepthTarget != null;
         boolean shaderEspCapture = shaderEspMaskTarget != null && ShaderEspRenderContext.isActive();
-        boolean preview = !depthCapture && !shaderEspCapture && VisualPreviewRuntime.isRenderingSubject()
+        boolean preview = !depthCapture && !shaderEspCapture && VisualPreviewData.isRenderingSubject()
                 && mc.level != null && mc.player != null && mc.gameMode != null;
         if (!collectingWorld && !preview && !depthCapture && !shaderEspCapture) return reject("non-render-context");
         // EntityDepthLayer always owns a private vanilla/RHI attachment.
@@ -265,9 +265,9 @@ public final class PlayerModelGpuRenderer {
         if (retryAfterNanos != 0 && System.nanoTime() - retryAfterNanos < 0)
             return false;
         Minecraft mc = Minecraft.getInstance();
-        if (VisualPreviewRuntime.isRenderingSubject()
+        if (VisualPreviewData.isRenderingSubject()
                 && (mc == null || mc.level == null || mc.player == null || mc.gameMode == null)) return false;
-        List<Submission> destination = VisualPreviewRuntime.isRenderingSubject()
+        List<Submission> destination = VisualPreviewData.isRenderingSubject()
                 ? PREVIEW_PENDING : HAND_PENDING;
         destination.add(new Submission(snapshot, new Matrix4f(matrices.last().pose()),
                 light, OverlayTexture.NO_OVERLAY, -1, surfaces));
@@ -281,7 +281,7 @@ public final class PlayerModelGpuRenderer {
 
     private static boolean shouldCaptureHandMask() {
         Chams chams = Modules.get(Chams.class);
-        return chams != null && (chams.isEnabled() || VisualPreviewRuntime.isPreviewingModule("chams"));
+        return chams != null && (chams.isEnabled() || VisualPreviewData.isPreviewingModule("chams"));
     }
 
     public static void renderHands(com.mojang.renderpearl.api.textures.GpuTextureView color,
@@ -305,7 +305,7 @@ public final class PlayerModelGpuRenderer {
      * The vanilla hand dispatcher cannot see these direct RHI submissions. */
     public static void renderHandMask(com.mojang.renderpearl.api.textures.GpuTextureView color,
                                       com.mojang.renderpearl.api.textures.GpuTextureView depth) {
-        boolean preview = VisualPreviewRuntime.isRenderingSubject();
+        boolean preview = VisualPreviewData.isRenderingSubject();
         HandMaskCapture capture = preview ? previewHandMaskCapture : handMaskCapture;
         if (preview) previewHandMaskCapture = null;
         else handMaskCapture = null;

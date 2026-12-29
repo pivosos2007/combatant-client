@@ -21,6 +21,8 @@ import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRef;
 import combatant.client.render.engine.renderer.ui.runtime.asset.UiAssetRegistry;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiBounds;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiPropBits;
+import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiColor;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.rhi.RhiColorReplay;
@@ -77,22 +79,28 @@ public final class UiImageRendererBridge {
     void render(UiNode node, UiAssetRef asset, UiBounds rawBounds, UiRenderContext context,
                 UiAssetTextureAccess access) {
         if (node == null || asset == null || !asset.isReady()) return;
-        Object placement = node.props().get("texturePlacement");
-        Object coverage = node.props().get("textureCoverage");
-        UiTexturePlacement admitted;
-        try {
-            admitted = retainedPlacement(asset, placement, coverage);
-        } catch (IllegalArgumentException rejected) {
-            DebugLog.warnOnce("ui.asset.retained-geometry.invalid", "[UI] " + rejected.getMessage());
-            return;
+        if ((node.props().features() & UiPropBits.IMAGE_PLACEMENT) != 0L) {
+            Object placement = node.props().get("texturePlacement");
+            Object coverage = node.props().get("textureCoverage");
+            if (placement != null || coverage != null) {
+                UiTexturePlacement admitted;
+                try {
+                    admitted = retainedPlacement(asset, placement, coverage);
+                } catch (IllegalArgumentException rejected) {
+                    DebugLog.warnOnce("ui.asset.retained-geometry.invalid", "[UI] " + rejected.getMessage());
+                    return;
+                }
+                if (coverage instanceof UiShape shape) {
+                    render(node, asset, rawBounds, context, access, admitted, shape, true);
+                    return;
+                }
+                if (admitted != null) {
+                    renderPlaced(node, asset, rawBounds, context, access, admitted);
+                    return;
+                }
+            }
         }
-        if (coverage instanceof UiShape shape) {
-            render(node, asset, rawBounds, context, access, admitted, shape, true);
-        } else if (admitted != null) {
-            renderPlaced(node, asset, rawBounds, context, access, admitted);
-        } else {
-            render(node, asset, rawBounds, context, access, null, null, false);
-        }
+        render(node, asset, rawBounds, context, access, null, null, false);
     }
 
     /** Native retained properties: placement is resolved against the acquired view; coverage
@@ -141,12 +149,19 @@ public final class UiImageRendererBridge {
             DebugLog.warnOnce("ui.asset.placement.unversioned", "[UI] Typed texture placement requires a versioned resident asset");
             return;
         }
-        UiBounds logicalBounds = new UiBounds(
-                node.props().number("renderX", rawBounds.x()),
-                node.props().number("renderY", rawBounds.y()),
-                Math.max(0.0f, node.props().number("renderWidth", rawBounds.width())),
-                Math.max(0.0f, node.props().number("renderHeight", rawBounds.height()))
-        );
+        UiProps props = node.props();
+        long features = props.features();
+        float rawX = rawBounds.x(), rawY = rawBounds.y();
+        if ((features & UiPropBits.IMAGE_POSITION) != 0L) {
+            rawX = props.number("renderX", rawX);
+            rawY = props.number("renderY", rawY);
+        }
+        float rawW = rawBounds.width(), rawH = rawBounds.height();
+        if ((features & UiPropBits.RENDER_SIZE) != 0L) {
+            rawW = props.number("renderWidth", rawW);
+            rawH = props.number("renderHeight", rawH);
+        }
+        UiBounds logicalBounds = new UiBounds(rawX, rawY, Math.max(0.0f, rawW), Math.max(0.0f, rawH));
         UiBounds bounds = context.renderBounds(logicalBounds);
         if (localCoverage) {
             if (!(bounds.width() > 0f) || !(bounds.height() > 0f)
@@ -159,19 +174,22 @@ public final class UiImageRendererBridge {
             }
         }
         UiStyle style = node.style();
-        String explicitTint = node.props().string("tint", "");
         int rawTint = UiReactiveVisual.color(
                 node, "tint", style.textColor() != null ? style.textColor() : 0xFFFFFFFF);
         int tint = UiColor.multiplyAlpha(rawTint, context.alpha());
-        boolean reactiveTint = node.props().get("tintReactive") instanceof java.util.Map<?, ?>;
-        boolean gradientEnabled = node.props().bool("gradientEnabled", false);
-        int gradientStart = UiColor.multiplyAlpha(
-                UiColor.parse(node.props().string("gradientStartColor", ""), rawTint),
-                context.alpha());
-        int gradientEnd = UiColor.multiplyAlpha(
-                UiColor.parse(node.props().string("gradientEndColor", ""), rawTint),
-                context.alpha());
-        float gradientAngle = node.props().number("gradientAngle", 90.0f);
+        boolean reactiveTint = (features & UiPropBits.TINT_REACTIVE) != 0L
+                && props.get("tintReactive") instanceof java.util.Map<?, ?>;
+        boolean gradientEnabled = (features & UiPropBits.IMAGE_GRADIENT) != 0L
+                && props.bool("gradientEnabled", false);
+        int gradientStart = rawTint, gradientEnd = rawTint;
+        float gradientAngle = 90.0f;
+        if (gradientEnabled) {
+            gradientStart = UiColor.multiplyAlpha(
+                    UiColor.parse(props.string("gradientStartColor", ""), rawTint), context.alpha());
+            gradientEnd = UiColor.multiplyAlpha(
+                    UiColor.parse(props.string("gradientEndColor", ""), rawTint), context.alpha());
+            gradientAngle = props.number("gradientAngle", 90.0f);
+        }
         if (!gradientEnabled && (tint >>> 24) == 0) return;
         if (gradientEnabled && ((gradientStart | gradientEnd) >>> 24) == 0) return;
         if (requiresLease(asset)) {
@@ -182,6 +200,7 @@ public final class UiImageRendererBridge {
         if (asset.kind() == UiAssetKind.SVG) {
             Identifier svgId = SvgRegistry.resolve(asset.getId());
             if (svgId == null) return;
+            String explicitTint = props.string("tint", "");
             SvgRenderOptions options = gradientEnabled
                     ? SvgRenderOptions.linearGradient(gradientStart, gradientEnd, gradientAngle)
                     : ((explicitTint == null || explicitTint.isBlank()) && !reactiveTint
@@ -345,14 +364,14 @@ public final class UiImageRendererBridge {
                 boolean compatible = UiAssetTextureAccess.acceptsColorView(view)
                         && target != null && RhiColorReplay.canSample(target.getColorTextureView(), view);
                 if (!compatible) return false;
-                var nativeSampling = acquired.nativeSampling();
+                var samplerSpec = acquired.samplerSpec();
                 GpuSampler sampler = UiAssetTextureAccess.colorSampler(acquired, sampling);
                 if (sampler == null) return false;
                 UiTexturePlacement.Resolved mapped = null;
                 if (placement != null) {
                     try {
                         mapped = placement.resolve(UiRect.of(bounds.x(), bounds.y(), bounds.width(), bounds.height()),
-                                view.getWidth(0), view.getHeight(0), context.renderLength(1f), nativeSampling);
+                                view.getWidth(0), view.getHeight(0), context.renderLength(1f), samplerSpec);
                     } catch (IllegalArgumentException rejected) {
                         DebugLog.warnOnce("ui.asset.placement.invalid", "[UI] Texture placement rejected: " + rejected.getMessage());
                         return false;

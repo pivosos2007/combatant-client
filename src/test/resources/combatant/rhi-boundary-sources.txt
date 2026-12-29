@@ -14,7 +14,7 @@ combatant/client/render/engine/framegraph/FrameGraphResourceUse.java
 combatant/client/render/engine/framegraph/FrameGraphTextureDescriptor.java
 combatant/client/render/engine/framegraph/FrameGraphVolumeDescriptor.java
 combatant/client/render/engine/rhi/backend/gl/GlCapabilityLevel.java
-combatant/client/render/engine/rhi/backend/gl/GlNativeStateTracker.java
+combatant/client/render/engine/rhi/backend/gl/GlStateTracker.java
 combatant/client/render/engine/rhi/backend/gl/GlValidation.java
 combatant/client/render/engine/rhi/backend/RhiDrawBatchPlanner.java
 combatant/client/render/engine/rhi/backend/RhiDrawBindingPlan.java
@@ -48,8 +48,8 @@ combatant/client/render/engine/rhi/resource/FrameGraphPhysicalResource.java
 combatant/client/render/engine/rhi/resource/FrameGraphPhysicalResourceAllocator.java
 combatant/client/render/engine/rhi/resource/FrameGraphPhysicalResourcePool.java
 combatant/client/render/engine/rhi/resource/FrameResourceRetirementQueue.java
-combatant/client/render/engine/rhi/resource/NativeComputePipelineCache.java
-combatant/client/render/engine/rhi/resource/NativeMeshPipelineCache.java
+combatant/client/render/engine/rhi/resource/ComputePipelineCache.java
+combatant/client/render/engine/rhi/resource/MeshPipelineCache.java
 combatant/client/render/engine/rhi/resource/ReadOnlyTableArena.java
 combatant/client/render/engine/rhi/resource/RenderResourceStatsSnapshot.java
 combatant/client/render/engine/rhi/resource/ResourceLeakTracker.java
@@ -67,7 +67,7 @@ combatant/client/render/engine/rhi/RhiSamplerBinding.java
 combatant/client/render/engine/rhi/RhiStatsSnapshot.java
 combatant/client/render/engine/rhi/RhiUniformBinding.java
 combatant/client/render/engine/rhi/scissor/GlobalScissorState.java
-combatant/client/render/engine/rhi/scissor/NativeDrawScissor.java
+combatant/client/render/engine/rhi/scissor/DrawScissor.java
 combatant/client/render/engine/rhi/scissor/RhiScissorPlan.java
 combatant/client/render/engine/rhi/shader/AdvancedBlendMode.java
 combatant/client/render/engine/rhi/shader/AdvancedCullMode.java
@@ -78,8 +78,8 @@ combatant/client/render/engine/rhi/shader/ComputePipelineDescriptor.java
 combatant/client/render/engine/rhi/shader/IndexedIndirectRange.java
 combatant/client/render/engine/rhi/shader/MeshIndirectDrawCommand.java
 combatant/client/render/engine/rhi/shader/MeshPipelineDescriptor.java
-combatant/client/render/engine/rhi/shader/NativeGraphicsDescriptor.java
-combatant/client/render/engine/rhi/shader/NativeUniformBinding.java
+combatant/client/render/engine/rhi/shader/GraphicsPipelineDescriptor.java
+combatant/client/render/engine/rhi/shader/PipelineUniformBinding.java
 combatant/client/render/engine/rhi/shader/PatchDrawCommand.java
 combatant/client/render/engine/rhi/shader/PatchPipelineDescriptor.java
 combatant/client/render/engine/rhi/shader/ReadOnlyTableBinding.java

@@ -34,7 +34,7 @@ final class RhiModuleBoundaryTest {
             "rhi.shader.RhiValidation",
             "rhi.resource.ReadOnlyTableArena",
             "rhi.resource.TexturePool",
-            "rhi.resource.NativeMeshPipelineCache",
+            "rhi.resource.MeshPipelineCache",
             "rhi.resource.RenderResourceStatsSnapshot",
             "rhi.uniform.CombatantUniformAllocator");
 

@@ -37,8 +37,12 @@ def bootstrapJar = tasks.register('bootstrapJar', Jar) {
 tasks.named('jar', Jar) {
     dependsOn bootstrapJar
     archiveFileName = 'combatant-profiler-agent.jar'
+    // A second copy on the system class path masks the bootstrap bridge from Fabric Knot.
+    exclude 'combatant/profiling/agent/TraceBridge*.class'
     from(bootstrapJar.flatMap { it.archiveFile }) { into 'agent-libs' }
     from(configurations.agentLibraries) { into 'agent-libs' }
-    manifest.attributes('Premain-Class': 'combatant.profiling.agent.ProfilerAgent',
+    manifest.attributes('Main-Class': 'combatant.profiling.agent.ProfilerAttach',
+            'Agent-Class': 'combatant.profiling.agent.ProfilerAgent',
+            'Premain-Class': 'combatant.profiling.agent.ProfilerAgent',
             'Can-Retransform-Classes': 'true')
 }

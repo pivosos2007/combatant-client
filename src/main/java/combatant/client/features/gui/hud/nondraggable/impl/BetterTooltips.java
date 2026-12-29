@@ -7,9 +7,7 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-import combatant.client.config.ConfigSingleton;
 import combatant.client.config.SettingDef;
-import combatant.client.config.SettingTextMetadata;
 import combatant.client.features.food.FoodDisplay;
 import combatant.client.features.food.FoodTooltipOverlay;
 import combatant.client.mixininterface.IGuiGraphics;
@@ -50,7 +48,6 @@ import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
 
 @HudElementRegister(order = 20)
-@ConfigSingleton
 public final class BetterTooltips extends AbstractHudElement {
 
     public static final BetterTooltips INSTANCE = new BetterTooltips();
@@ -112,6 +109,8 @@ public final class BetterTooltips extends AbstractHudElement {
     private BetterTooltips() {
         super("vanilla_tooltips", "Tooltips", "hud.static.vanilla_tooltips.description", true);
         exposeEnabledSetting();
+        registerGlassTextSource(guiGlassSettings);
+        registerGlassTextSource(itemGlassSettings);
     }
 
     @Override
@@ -702,13 +701,6 @@ public final class BetterTooltips extends AbstractHudElement {
     protected void collectExtraConfigValues(java.util.Map<String, ConfigValue<?>> values) {
         for (ConfigValue<?> value : guiGlassSettings.values()) values.put(value.getName(), value);
         for (ConfigValue<?> value : itemGlassSettings.values()) values.put(value.getName(), value);
-    }
-
-    @Override
-    public SettingTextMetadata textMetadata(ConfigValue<?> value) {
-        SettingTextMetadata metadata = guiGlassSettings.textMetadata(value);
-        if (metadata != null) return metadata;
-        return itemGlassSettings.textMetadata(value);
     }
 
     public List<SettingDef> getSettingsGroup(String groupId) {

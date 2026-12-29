@@ -14,11 +14,15 @@ import combatant.client.config.values.ItemCooldownRulesValue.Trigger;
 import combatant.client.config.values.ItemCooldownRulesValue.UseBlockMode;
 import combatant.client.render.engine.renderer.ui.runtime.action.UiSettingEditCommand;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import static combatant.client.render.engine.renderer.ui.runtime.script.UiScriptPacket.*;
 
@@ -305,6 +309,223 @@ final class UiScriptEditCodec {
         }
     }
 
+    static UiSettingEditCommand readNative(Object value) {
+        if (value == null) return null;
+        if (!(value instanceof List<?> command) || command.isEmpty()) throw invalid();
+        String op = UiVm.stringify(command.get(0));
+        boolean proposal = op.equals("preview") || op.equals("apply");
+        if (command.size() != (proposal ? 6 : 4)) throw invalid();
+        long binding = nativeIdentity(command.get(1), false);
+        long sequence = nativeIdentity(command.get(2), false);
+        long operand = nativeIdentity(command.get(3), op.equals("begin") || op.equals("apply"));
+        if (binding <= 0 || sequence <= 0 || operand < 0
+                || !op.equals("begin") && !op.equals("apply") && operand == 0) throw invalid();
+        return switch (op) {
+            case "begin" -> new UiSettingEditCommand.Begin(binding, sequence, operand);
+            case "preview" -> new UiSettingEditCommand.Preview(binding, sequence, operand,
+                    nativeValue(command.get(4), command.get(5)));
+            case "commit" -> new UiSettingEditCommand.Commit(binding, sequence, operand);
+            case "cancel" -> new UiSettingEditCommand.Cancel(binding, sequence, operand);
+            case "apply" -> new UiSettingEditCommand.Apply(binding, sequence, operand,
+                    nativeValue(command.get(4), command.get(5)));
+            default -> throw invalid();
+        };
+    }
+
+    private static long nativeIdentity(Object value, boolean allowZero) {
+        Long exact = nativeExactLong(value);
+        if (exact == null || exact < (allowZero ? 0L : 1L)) throw invalid();
+        return exact;
+    }
+
+    private static Long nativeExactLong(Object value) {
+        if (value instanceof BigInteger integer) {
+            try { return integer.longValueExact(); }
+            catch (ArithmeticException failure) { return null; }
+        }
+        if (value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte)
+            return ((Number) value).longValue();
+        if (value instanceof Number number) {
+            double d = number.doubleValue();
+            if (!Double.isFinite(d) || d != Math.rint(d) || Math.abs(d) > 9007199254740991d) return null;
+            try { return BigDecimal.valueOf(d).longValueExact(); }
+            catch (ArithmeticException failure) { return null; }
+        }
+        return null;
+    }
+
+    private static UiSettingEditCommand.Value nativeValue(Object kindValue, Object raw) {
+        String kind = UiVm.stringify(kindValue);
+        return switch (kind) {
+            case "boolean" -> raw instanceof Boolean bool ? new UiSettingEditCommand.Bool(bool) : null;
+            case "i32" -> nativeI32(raw);
+            case "i64" -> {
+                Long value = nativeExactLong(raw);
+                yield value == null ? null : new UiSettingEditCommand.Int64(value);
+            }
+            case "f32" -> raw instanceof Number number ? new UiSettingEditCommand.Float32((float) number.doubleValue()) : null;
+            case "f64" -> raw instanceof Number number ? new UiSettingEditCommand.Float64(number.doubleValue()) : null;
+            case "text" -> raw instanceof String text && text.length() <= UiSettingEditCommand.MAX_TEXT_UNITS
+                    ? new UiSettingEditCommand.Text(text) : null;
+            case "color" -> nativeColor(raw);
+            case "string-list" -> nativeStringList(raw);
+            case "color-list" -> nativeColorList(raw);
+            case "cooldown-rules" -> nativeCooldownRules(raw);
+            case "gradient" -> nativeGradient(raw);
+            case "boolean-group" -> nativeBooleanGroup(raw);
+            default -> throw invalid();
+        };
+    }
+
+    private static UiSettingEditCommand.Value nativeI32(Object raw) {
+        if (!(raw instanceof Number number)) return null;
+        double value = number.doubleValue();
+        if (!Double.isFinite(value) || value != Math.rint(value)
+                || value < Integer.MIN_VALUE || value > Integer.MAX_VALUE) return null;
+        return new UiSettingEditCommand.Int32((int) value);
+    }
+
+    private static int nativeArgb(Object raw) {
+        Long bits = nativeExactLong(raw);
+        if (bits == null || bits < Integer.MIN_VALUE || bits > 0xffffffffL) return Integer.MIN_VALUE;
+        long unsigned = bits < 0 ? bits + 0x100000000L : bits;
+        return (int) unsigned;
+    }
+
+    private static UiSettingEditCommand.Color nativeColor(Object raw) {
+        if (!(raw instanceof List<?> pair) || pair.size() != 2 || !(pair.get(1) instanceof Boolean rainbow)) return null;
+        Long bits = nativeExactLong(pair.get(0));
+        if (bits == null || bits < Integer.MIN_VALUE || bits > 0xffffffffL) return null;
+        long unsigned = bits < 0 ? bits + 0x100000000L : bits;
+        return new UiSettingEditCommand.Color((int) unsigned, rainbow);
+    }
+
+    private static UiSettingEditCommand.BooleanGroup nativeBooleanGroup(Object raw) {
+        if (!(raw instanceof List<?> entries) || entries.size() > UiSettingEditCommand.BooleanGroup.MAX_OPTIONS) return null;
+        Map<String, Boolean> values = new LinkedHashMap<>();
+        for (Object item : entries) {
+            if (!(item instanceof List<?> pair) || pair.size() != 2 || !(pair.get(0) instanceof String key)
+                    || !(pair.get(1) instanceof Boolean enabled)) return null;
+            if (key.isEmpty() || key.length() > UiSettingEditCommand.BooleanGroup.MAX_KEY_UNITS
+                    || values.containsKey(key)) return null;
+            values.put(key, enabled);
+        }
+        try { return new UiSettingEditCommand.BooleanGroup(values); }
+        catch (IllegalArgumentException invalid) { return null; }
+    }
+
+    private static UiSettingEditCommand.StringList nativeStringList(Object raw) {
+        if (!(raw instanceof List<?> entries) || entries.size() > UiSettingEditCommand.StringList.MAX_ENTRIES) return null;
+        List<String> values = new ArrayList<>(entries.size());
+        for (Object item : entries) {
+            if (!(item instanceof String text)) return null;
+            values.add(text);
+        }
+        try { return new UiSettingEditCommand.StringList(values); }
+        catch (IllegalArgumentException invalid) { return null; }
+    }
+
+    private static UiSettingEditCommand.ColorList nativeColorList(Object raw) {
+        if (!(raw instanceof List<?> entries) || entries.size() > UiSettingEditCommand.ColorList.MAX_ENTRIES) return null;
+        List<UiSettingEditCommand.ColorListEntry> values = new ArrayList<>(entries.size());
+        for (Object item : entries) {
+            if (!(item instanceof List<?> pair) || pair.size() != 2 || !(pair.get(0) instanceof String id)) return null;
+            UiSettingEditCommand.Color override = null;
+            if (pair.get(1) != null && pair.get(1) != UiVm.UNDEFINED) {
+                override = nativeColor(pair.get(1));
+                if (override == null) return null;
+            }
+            values.add(new UiSettingEditCommand.ColorListEntry(id, override));
+        }
+        try { return new UiSettingEditCommand.ColorList(values); }
+        catch (IllegalArgumentException invalid) { return null; }
+    }
+
+    private static UiSettingEditCommand.CooldownRules nativeCooldownRules(Object raw) {
+        if (!(raw instanceof List<?> entries) || entries.size() > UiSettingEditCommand.CooldownRules.MAX_ENTRIES) return null;
+        List<UiSettingEditCommand.CooldownRuleEntry> values = new ArrayList<>(entries.size());
+        var seen = new HashSet<String>();
+        for (Object item : entries) {
+            if (!(item instanceof List<?> entry) || entry.size() != 8
+                    || !(entry.get(0) instanceof String id) || id.isEmpty()
+                    || id.length() > UiSettingEditCommand.CooldownRules.MAX_ID_UNITS || !seen.add(id)
+                    || !(entry.get(1) instanceof Boolean enabled)) return null;
+            Integer seconds = nativeRuleInt(entry.get(2), 0, 3600);
+            Integer uses = nativeRuleInt(entry.get(3), 1, 64);
+            Integer window = nativeRuleInt(entry.get(4), 0, 3600);
+            Scope scope = switch (UiVm.stringify(entry.get(5))) {
+                case "always" -> Scope.ALWAYS;
+                case "pvp_only" -> Scope.PVP_ONLY;
+                case "pvp_grace" -> Scope.PVP_GRACE;
+                default -> null;
+            };
+            Trigger trigger = switch (UiVm.stringify(entry.get(6))) {
+                case "interact_accept" -> Trigger.INTERACT_ACCEPT;
+                case "consume_finish" -> Trigger.CONSUME_FINISH;
+                case "totem_pop" -> Trigger.TOTEM_POP;
+                default -> null;
+            };
+            UseBlockMode block = switch (UiVm.stringify(entry.get(7))) {
+                case "none" -> UseBlockMode.NONE;
+                case "cooldown" -> UseBlockMode.COOLDOWN;
+                case "window" -> UseBlockMode.WINDOW;
+                case "any" -> UseBlockMode.ANY;
+                default -> null;
+            };
+            if (seconds == null || uses == null || window == null || scope == null || trigger == null || block == null)
+                return null;
+            Rule rule = new Rule(enabled, seconds, uses, window, scope, trigger, block);
+            if (!rule.isValid()) return null;
+            values.add(new UiSettingEditCommand.CooldownRuleEntry(id, rule));
+        }
+        try { return new UiSettingEditCommand.CooldownRules(values); }
+        catch (IllegalArgumentException invalid) { return null; }
+    }
+
+    private static Integer nativeRuleInt(Object raw, int lower, int upper) {
+        if (!(raw instanceof Number number)) return null;
+        double value = number.doubleValue();
+        if (!Double.isFinite(value) || value != Math.rint(value) || value < lower || value > upper) return null;
+        return (int) value;
+    }
+
+    private static UiSettingEditCommand.Gradient nativeGradient(Object raw) {
+        if (!(raw instanceof List<?> gradient) || gradient.size() != 3) return null;
+        if (!(gradient.get(0) instanceof Boolean enabled) || !(gradient.get(1) instanceof Number angleValue)) return null;
+        double angle = angleValue.doubleValue();
+        if (!Double.isFinite(angle) || angle < 0 || angle > 360) return null;
+        if (!(gradient.get(2) instanceof List<?> entries) || entries.size() < 2 || entries.size() > GradientValue.MAX_STOPS)
+            return null;
+        List<GradientValue.Stop> stops = new ArrayList<>(entries.size());
+        var seen = new HashSet<String>();
+        float last = -1f;
+        for (int i = 0; i < entries.size(); i++) {
+            Object item = entries.get(i);
+            if (!(item instanceof List<?> entry) || entry.size() != 4
+                    || !(entry.get(0) instanceof String id) || id.isEmpty() || id.length() > GradientValue.MAX_ID_UNITS
+                    || !seen.add(id) || !(entry.get(1) instanceof Number positionValue)
+                    || !(entry.get(3) instanceof Boolean rainbow)) return null;
+            double rawPosition = positionValue.doubleValue();
+            if (!Double.isFinite(rawPosition) || rawPosition < 0 || rawPosition > 1) return null;
+            float position = (float) rawPosition;
+            if (position < last || i == 0 && position != 0f || i == entries.size() - 1 && position != 1f) return null;
+            UiSettingEditCommand.Color color = nativeColor(java.util.Arrays.asList(entry.get(2), rainbow));
+            if (color == null) return null;
+            try {
+                stops.add(new GradientValue.Stop(id, position,
+                        new ColorValue.Semantic(color.argb(), color.rainbow())));
+            } catch (IllegalArgumentException invalid) {
+                return null;
+            }
+            last = position;
+        }
+        try {
+            return new UiSettingEditCommand.Gradient(new GradientValue.Spec(enabled, (float) angle, stops));
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+
     private static IllegalArgumentException invalid() { return new IllegalArgumentException("Invalid UI setting edit response"); }
 
     // Evaluated before authored modules. Each callback has a separate full-context decoder.
@@ -359,15 +580,15 @@ final class UiScriptEditCodec {
               }
               function identity(n, allowZero) {
                 const exact = exactInteger(n);
-                if (exact === null || exact < (allowZero ? 0n : 1n)) throw new NativeError('Invalid setting edit identity');
+                if (exact === null || exact < (allowZero ? 0n : 1n)) throw new IntrinsicError('Invalid setting edit identity');
                 return exact;
               }
               return function(handler, expectedGeneration, expectedInstance) {
             """ + UiScriptPacket.DECODER_SOURCE + String.format(java.util.Locale.ROOT, """
                 return function(packet) {
-                  const view = new NativeDataView(packet);
+                  const view = new IntrinsicDataView(packet);
                   if (byteLength(view) < %d || getI64(view, 32, true) !== 0n || getI64(view, 56, true) !== 0n) {
-                    throw new NativeError('Setting edit requires a full context');
+                    throw new IntrinsicError('Setting edit requires a full context');
                   }
                   let context;
                   try { context = decodeContext(packet); }
@@ -378,19 +599,19 @@ final class UiScriptEditCodec {
                   let op = 0, binding = 0n, sequence = 0n, operand = 0n;
                   let tag = %d, scalar = null, units = 0;
                   if (command !== null) {
-                    if (!isArray(command) || !hasOwn(command, 0)) throw new NativeError('Invalid setting edit command');
+                    if (!isArray(command) || !hasOwn(command, 0)) throw new IntrinsicError('Invalid setting edit command');
                     switch (command[0]) {
                       case 'begin': op = 1; break;
                       case 'preview': op = 2; break;
                       case 'commit': op = 3; break;
                       case 'cancel': op = 4; break;
                       case 'apply': op = 5; break;
-                      default: throw new NativeError('Unknown setting edit operation');
+                      default: throw new IntrinsicError('Unknown setting edit operation');
                     }
                     const proposal = op === 2 || op === 5;
                     const count = proposal ? 6 : 4;
-                    if (command.length !== count) throw new NativeError('Invalid setting edit arity');
-                    for (let i = 1; i < count; i++) if (!hasOwn(command, i)) throw new NativeError('Sparse setting edit command');
+                    if (command.length !== count) throw new IntrinsicError('Invalid setting edit arity');
+                    for (let i = 1; i < count; i++) if (!hasOwn(command, i)) throw new IntrinsicError('Sparse setting edit command');
                     binding = identity(command[1], false);
                     sequence = identity(command[2], false);
                     operand = identity(command[3], op === 1 || op === 5);
@@ -550,12 +771,12 @@ final class UiScriptEditCodec {
                           if (valid) { tag = %d; scalar = flat; units = size; }
                           break;
                         }
-                        default: throw new NativeError('Unknown setting edit value kind');
+                        default: throw new IntrinsicError('Unknown setting edit value kind');
                       }
                     }
                   }
                   const total = %d + 2 * units;
-                  if (total > byteLength(view)) throw new NativeError('Setting edit response capacity');
+                  if (total > byteLength(view)) throw new IntrinsicError('Setting edit response capacity');
                   editU16(view, 4, %d, true);
                   editU8(view, 6, op); editU8(view, 7, tag);
                   editU32(view, 8, total, true); editU32(view, 12, units, true);

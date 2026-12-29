@@ -50,7 +50,7 @@ final class TemporalTaaGlslCompileTest {
                     compile(compiler, options, env + "/" + name, source, shaderc_compute_shader);
                 }
                 Identifier id = Identifier.fromNamespaceAndPath("combatant", "shaders/temporal/velocity_camera.comp");
-                String velocity = CombatantShaderSources.loadNativeStage(resources, id, ".comp");
+                String velocity = CombatantShaderSources.loadStage(resources, id, ".comp");
                 compile(compiler, options, env + "/velocity_camera", velocity, shaderc_compute_shader);
             }
         } finally {

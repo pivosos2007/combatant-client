@@ -90,7 +90,7 @@ public final class HdrPipelineVariants {
                 HdrScene.ownsColorAttachment(attachment));
         if (variant != base) {
             RenderPipelineRegistry registry = RenderPipelineRegistry.global();
-            if (registry.get(variant) == null) registry.registerNative(variant);
+            if (registry.get(variant) == null) registry.registerPipeline(variant);
         }
         return variant;
     }
@@ -173,7 +173,7 @@ public final class HdrPipelineVariants {
                 to.combatant$setContract(from.combatant$getContract());
                 to.combatant$setLineSmooth(from.combatant$getLineSmooth());
             }
-            RenderPipelineRegistry.global().registerNative(this);
+            RenderPipelineRegistry.global().registerPipeline(this);
         }
     }
 

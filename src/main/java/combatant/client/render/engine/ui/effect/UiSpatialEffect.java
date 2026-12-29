@@ -51,12 +51,12 @@ public record UiSpatialEffect(Kind kind, Placement placement, UiCoverageFilter f
         var selected = placement == Placement.INNER
                 ? new UiCoverageFilter(filter.radius(), -filter.spread()) : filter;
         var support = selected.resolve(width, height, logicalWidth, logicalHeight);
-        return new Resolved(this, support, pixelOffset(offsetX, width, logicalWidth),
+        return new Resolved(this, support, resolvePixelOffset(offsetX, width, logicalWidth),
                 // Fullscreen UV uses the framebuffer texture's upward Y axis.
-                -pixelOffset(offsetY, height, logicalHeight));
+                -resolvePixelOffset(offsetY, height, logicalHeight));
     }
 
-    private static float pixelOffset(float offset, int extent, float logicalExtent) {
+    public static float resolvePixelOffset(float offset, int extent, float logicalExtent) {
         double value = offset * (extent / (double) logicalExtent);
         if (!Double.isFinite(value) || Math.abs(value) > extent)
             throw new IllegalArgumentException("Spatial displacement exceeds target extent");

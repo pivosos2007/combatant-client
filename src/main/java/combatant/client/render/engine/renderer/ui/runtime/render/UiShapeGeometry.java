@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
+import combatant.client.render.engine.renderer.ui.runtime.core.UiPropBits;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiProps;
 import combatant.client.render.engine.renderer.ui.runtime.style.UiStyle;
 import combatant.client.render.engine.ui.geometry.UiCornerKind;
@@ -56,17 +57,23 @@ final class UiShapeGeometry {
 
     static boolean isBoxShape(String shape, UiProps props) {
         // UiBoxShape is reserved for the flexible-box contract; scripted shape ids keep their dedicated paths.
-        if (props.get("corners") != null || props.get("edges") != null
-                || props.get("cornerTL") != null || props.get("cornerTopLeft") != null
-                || props.get("cornerTR") != null || props.get("cornerTopRight") != null
-                || props.get("cornerBR") != null || props.get("cornerBottomRight") != null
-                || props.get("cornerBL") != null || props.get("cornerBottomLeft") != null
-                || props.get("edgeTop") != null || props.get("topEdge") != null
-                || props.get("edgeRight") != null || props.get("rightEdge") != null
-                || props.get("edgeBottom") != null || props.get("bottomEdge") != null
-                || props.get("edgeLeft") != null || props.get("leftEdge") != null) {
-            return true;
+        if ((props.features() & UiPropBits.BOX_EDGES) != 0L) {
+            if (props.get("corners") != null || props.get("edges") != null
+                    || props.get("cornerTL") != null || props.get("cornerTopLeft") != null
+                    || props.get("cornerTR") != null || props.get("cornerTopRight") != null
+                    || props.get("cornerBR") != null || props.get("cornerBottomRight") != null
+                    || props.get("cornerBL") != null || props.get("cornerBottomLeft") != null
+                    || props.get("edgeTop") != null || props.get("topEdge") != null
+                    || props.get("edgeRight") != null || props.get("rightEdge") != null
+                    || props.get("edgeBottom") != null || props.get("bottomEdge") != null
+                    || props.get("edgeLeft") != null || props.get("leftEdge") != null) {
+                return true;
+            }
         }
+        return isBoxName(shape);
+    }
+
+    static boolean isBoxName(String shape) {
         return switch (shape) {
             case "box", "mixed", "flex", "flex-box", "flex_box", "squircle", "superellipse" -> true;
             default -> false;

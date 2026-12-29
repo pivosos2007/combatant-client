@@ -226,6 +226,11 @@ public final class ConfigProfileService {
         return storage.importProfileFile(source, moveSource);
     }
 
+    /** String boundary overload for callers that do not own filesystem path types. */
+    public ConfigProfileStorage.ImportResult importProfileFile(String source, boolean moveSource) throws IOException {
+        return importProfileFile(Path.of(source), moveSource);
+    }
+
 
     /**
      * Encodes the stored snapshot as a profile share code without applying it.

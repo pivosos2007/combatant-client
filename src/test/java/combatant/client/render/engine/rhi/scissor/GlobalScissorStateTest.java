@@ -11,7 +11,9 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 final class GlobalScissorStateTest {
@@ -36,6 +38,39 @@ final class GlobalScissorStateTest {
             }));
             assertEquals(new GlobalScissorState.Snapshot(10, 20, 100, 50),
                     GlobalScissorState.snapshot());
+        } finally {
+            GlobalScissorState.resetForNewFrame();
+        }
+    }
+
+    @Test
+    void snapshotRecordsAreReusedWhileTheEffectiveRectangleIsUnchanged() {
+        GlobalScissorState.resetForNewFrame();
+        try {
+            assertNull(GlobalScissorState.snapshot());
+            assertNull(GlobalScissorState.logicalSnapshot());
+            GlobalScissorState.push(10, 20, 100, 50);
+            var outer = GlobalScissorState.snapshot();
+            assertSame(outer, GlobalScissorState.snapshot());
+            assertSame(outer, GlobalScissorState.logicalSnapshot());
+            assertEquals(new GlobalScissorState.Snapshot(10, 20, 100, 50), outer);
+
+            GlobalScissorState.push(1, 2, 30, 40);
+            var inner = GlobalScissorState.snapshot();
+            assertNotSame(outer, inner);
+            assertEquals(new GlobalScissorState.Snapshot(1, 2, 30, 40), inner);
+            GlobalScissorState.suspend();
+            assertNull(GlobalScissorState.snapshot());
+            assertSame(inner, GlobalScissorState.logicalSnapshot());
+            GlobalScissorState.resume();
+            assertSame(inner, GlobalScissorState.snapshot());
+
+            GlobalScissorState.pop();
+            assertEquals(outer, GlobalScissorState.snapshot());
+            var restored = GlobalScissorState.snapshot();
+            assertSame(restored, GlobalScissorState.snapshot());
+            GlobalScissorState.replace(10, 20, 100, 50);
+            assertSame(restored, GlobalScissorState.snapshot());
         } finally {
             GlobalScissorState.resetForNewFrame();
         }

@@ -13,7 +13,6 @@ import combatant.client.config.MainConfig;
 import combatant.client.features.account.AccountConfig;
 import combatant.client.features.account.AccountEntry;
 import combatant.client.features.account.SkinManager;
-import combatant.client.features.gui.clickgui.ClickGuiRenderer;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.theme.Theme;
 import combatant.client.features.theme.Themes;
@@ -90,14 +89,13 @@ public final class CombatantMainMenuScreen extends Screen {
             .withTintStrength(.34f);
 
     private static final long MENU_APPEAR_DURATION_MS = 520L;
-    private static final String[] BUTTON_ICONS = {"a", "b", "x", "", "", "s", "i"};
-    private static final String[] BUTTON_SVGS = {null, null, null, "folder-pen", "layout-dashboard", null, null};
+    private static final String[] BUTTON_ICONS = {"a", "b", "x", "", "s", "i"};
+    private static final String[] BUTTON_SVGS = {null, null, null, "folder-pen", null, null};
     private static final String[] BUTTON_LABEL_KEYS = {
             "menu.singleplayer",
             "menu.multiplayer",
             "screen.combatant.alt_manager.title",
             "screen.combatant.addon_manager.title",
-            "screen.combatant.main_menu.clickgui",
             "menu.options",
             "menu.quit"
     };
@@ -132,7 +130,6 @@ public final class CombatantMainMenuScreen extends Screen {
     private MainMenuShowroomLayout showroom;
     private MainMenuShowroomScene showroomScene;
     private final LogoRenderer logo = new LogoRenderer("main-menu");
-    private final MainMenuVisualPanel visualPanel = new MainMenuVisualPanel();
     private boolean fluidPointerDown;
 
     public CombatantMainMenuScreen() {
@@ -169,7 +166,6 @@ public final class CombatantMainMenuScreen extends Screen {
     @Override
     public void removed() {
         fluidPointerDown = false;
-        visualPanel.close();
         MainMenuBackdrop.release();
         logo.animation().seek(0);
         super.removed();
@@ -216,10 +212,9 @@ public final class CombatantMainMenuScreen extends Screen {
         float opacity = easeOutCubic(getMenuProgress(now));
         float fixedMouseX = toFixedX(mouseX);
         float fixedMouseY = toFixedY(mouseY);
-        hoveredButton = canInteract(opacity) && !visualPanel.open() ? getHoveredButton(fixedMouseX, fixedMouseY, opacity) : -1;
+        hoveredButton = canInteract(opacity) ? getHoveredButton(fixedMouseX, fixedMouseY, opacity) : -1;
         Bounds warningBounds = authWarningBounds();
         authWarningHovered = canInteract(opacity)
-                && !visualPanel.open()
                 && getAuthWarningAccount() != null
                 && warningBounds.contains(fixedMouseX, fixedMouseY);
         updateAnimations(deltaTime);
@@ -238,7 +233,6 @@ public final class CombatantMainMenuScreen extends Screen {
                 renderStaticClock(opacity);
                 renderAuthWarning(context, opacity);
                 renderFooter(opacity);
-                visualPanel.render(fixedWidth, fixedHeight, opacity, fixedMouseX, fixedMouseY, gridLayout, deltaTime);
             }
             CombatantRenderSystem.ui().drawContext().endLayer();
         } catch (RuntimeException throwable) {
@@ -264,7 +258,6 @@ public final class CombatantMainMenuScreen extends Screen {
         float opacity = easeOutCubic(getMenuProgress(Util.getMillis()));
         float mx = toFixedX((float) click.x());
         float my = toFixedY((float) click.y());
-        if (canInteract(opacity) && visualPanel.click(mx, my, click.button())) return true;
 
         AccountEntry warningAccount = getAuthWarningAccount();
         if (warningAccount != null && minecraft != null && canInteract(opacity)
@@ -293,18 +286,11 @@ public final class CombatantMainMenuScreen extends Screen {
             switchToVanillaTitleScreen(null);
             return true;
         }
-        combatant.client.input.InputKey uiKey =
-                combatant.client.input.minecraft.MinecraftInputAdapter.key(input);
-        combatant.client.input.InputModifiers uiModifiers =
-                combatant.client.input.minecraft.MinecraftInputAdapter.modifiers(input);
-        if (visualPanel.key(uiKey.physicalKey(), uiKey.shortcutKey(), uiModifiers.mask())) return true;
         return input.key() == combatant.client.input.InputKeys.ESCAPE || super.keyPressed(input);
     }
 
     @Override
     public boolean charTyped(CharacterEvent input) {
-        int point = input.codepoint();
-        if (Character.isBmpCodePoint(point) && visualPanel.character((char)point, 0)) return true;
         return super.charTyped(input);
     }
 
@@ -312,15 +298,13 @@ public final class CombatantMainMenuScreen extends Screen {
     public boolean mouseReleased(MouseButtonEvent click) {
         if (click.button() == combatant.client.input.InputKeys.MOUSE_LEFT) fluidPointerDown = false;
         updateUiMetrics();
-        return visualPanel.release(toFixedX((float)click.x()), toFixedY((float)click.y()), click.button())
-                || super.mouseReleased(click);
+        return super.mouseReleased(click);
     }
 
     @Override
     public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         updateUiMetrics();
-        return visualPanel.scroll(toFixedX((float)x), toFixedY((float)y), vertical)
-                || super.mouseScrolled(x, y, horizontal, vertical);
+        return super.mouseScrolled(x, y, horizontal, vertical);
     }
 
     @Override
@@ -340,7 +324,7 @@ public final class CombatantMainMenuScreen extends Screen {
     private void renderShowroom(float opacity, float mouseX, float mouseY, float dt) {
         float x = showroom.heroX(), y = showroom.heroY();
         float w = showroom.heroWidth(), h = showroom.heroHeight();
-        boolean interactive = canInteract(opacity) && !visualPanel.open();
+        boolean interactive = canInteract(opacity);
         var frame = logo.prepareFrame(x, y, w, h, mouseX, mouseY, dt, interactive);
         if (x > showroom.navX()) {
             commands.submit(UiRectComponent.fill(0, 0, fixedWidth * .62f, fixedHeight,
@@ -708,9 +692,8 @@ public final class CombatantMainMenuScreen extends Screen {
             case 1 -> ClientScreen.show(minecraft, new JoinMultiplayerScreen(this));
             case 2 -> ClientScreen.show(minecraft, new CombatantAltManagerScreen(this));
             case 3 -> ClientScreen.show(minecraft, new CombatantAddonManagerScreen(this));
-            case 4 -> ClickGuiRenderer.openFromMainMenu(this);
-            case 5 -> ClientScreen.show(minecraft, new OptionsScreen(this, minecraft.options));
-            case 6 -> minecraft.stop();
+            case 4 -> ClientScreen.show(minecraft, new OptionsScreen(this, minecraft.options));
+            case 5 -> minecraft.stop();
             default -> {
             }
         }

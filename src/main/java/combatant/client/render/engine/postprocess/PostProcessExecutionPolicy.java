@@ -30,7 +30,7 @@ public enum PostProcessExecutionPolicy {
     public static boolean computeAvailable(CombatantRhi rhi) {
         if (rhi == null) return false;
         var caps = rhi.capabilities();
-        return caps.nativeComputeSubmission() && caps.imageLoadStore();
+        return caps.computeSubmission() && caps.imageLoadStore();
     }
 
     public static boolean useCompute(CombatantRhi rhi) {
@@ -38,12 +38,12 @@ public enum PostProcessExecutionPolicy {
         if (rhi == null) return false;
 
         var caps = rhi.capabilities();
-        boolean available = caps.nativeComputeSubmission() && caps.imageLoadStore();
+        boolean available = caps.computeSubmission() && caps.imageLoadStore();
         if (!available && warningLogEnabled()) {
             DebugLog.warnOnce(
                     "render-effects-compute-capability-fallback",
-                    "Compute effects unavailable on this backend (nativeComputeSubmission={}, imageLoadStore={}); using raster fallbacks",
-                    caps.nativeComputeSubmission(),
+                    "Compute effects unavailable on this backend (computeSubmission={}, imageLoadStore={}); using raster fallbacks",
+                    caps.computeSubmission(),
                     caps.imageLoadStore());
         }
         return available;

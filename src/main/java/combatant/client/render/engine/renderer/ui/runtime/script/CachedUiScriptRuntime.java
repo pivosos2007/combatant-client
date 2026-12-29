@@ -44,6 +44,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  * the actual patch map, and layout invalidation is derived from the actual layout inputs. This
  * prevents callers from maintaining parallel data/layout hashes that can silently drift away from
  * the values they are supposed to describe.</p>
+ *
+ * <p>Performance rules for hosts: use {@link #bakeTracked} for data-driven trees so unchanged
+ * tracked inputs skip snapshotting, dispatch and reconciliation; cache host props/view models by
+ * revision and rebuild them only on real state/theme/locale/size changes; put pointer/hover/
+ * animation updates through the patch factories ({@link RuntimePatchFactory},
+ * {@link BoundsPatchFactory}, {@link DynamicPatchFactory}) instead of requesting a new tree every
+ * frame; never allocate props/snapshot maps per steady-state frame.</p>
  */
 // TODO: Integrate script-authored components with shared control behavior, scoped state and bindings while preserving cached templates, dependency tracking, dynamic patches and worker/thread boundaries. Do not rebuild script trees per pointer movement.
 public final class CachedUiScriptRuntime {
@@ -923,7 +930,7 @@ public final class CachedUiScriptRuntime {
             state.sourceAvailable = true;
         }
         acceptCompleted(state, handle, module, key);
-        if (state.disposed || state.pendingNativeCommit != null) return;
+        if (state.disposed || state.pendingCommit != null) return;
         // Do not sample a catalog between native reconciliation and owner admission. Even
         // if the lane ACK arrives now, its topology has not yet been synchronized.
         if (catalogSource && state.catalogSyncDeferred) return;
@@ -979,6 +986,8 @@ public final class CachedUiScriptRuntime {
                         : sourceSnapshot != null ? sourceSnapshot : propsFactory.create();
             }
             if (live == null) live = Map.of();
+            boolean stableProps = propsFactory != null && propsFactory.stableIdentity()
+                    && scalarCapture == null && sourceSnapshot == null && projection == null;
             long now = Util.getMillis();
             double delta = lastFrameMs > 0 ? Math.max(0.0, (now - lastFrameMs) / 1000.0) : 0.0;
             lastFrameMs = now;
@@ -993,11 +1002,15 @@ public final class CachedUiScriptRuntime {
                     && state.appliedPublication != null
                     && state.appliedPublication.equals(state.sourceAcknowledgedPublication)
                     && !state.sourceSubscription.isDirty() && state.trackedDependencies != null;
+            boolean stableLive = stableProps && state.trackedCommittedContext != null
+                    && state.trackedCommittedLive == live;
             boolean sameTree = state.treeReady && state.treeModule == module
                     && (state.surfaceGrants == null || state.surfaceGrants.revision() == state.appliedSurfaceRevision)
                     && state.committedWindow == state.virtualWindow
-                    && UiScriptDependencies.equivalent(cleanSource ? state.sourceReadSet.context
-                            : state.trackedDependencies, baseline, current);
+                    && (stableLive
+                        ? UiScriptDependencies.equivalentIgnoringProps(state.trackedDependencies, baseline, current)
+                        : UiScriptDependencies.equivalent(cleanSource ? state.sourceReadSet.context
+                            : state.trackedDependencies, baseline, current));
             if (sameTree) {
                 FRAME_STATS.trackedSkips++;
                 // A stale speculative request must not overwrite this tree if
@@ -1050,6 +1063,7 @@ public final class CachedUiScriptRuntime {
             RenderRequest request = new RenderRequest(generation, state.bindingEpoch, module, serial, ctx, System.nanoTime(), true, state.virtualWindow);
             state.requestedWindow = state.virtualWindow;
             state.trackedRequestedContext = ctx;
+            state.trackedRequestedLive = stableProps ? live : null;
             state.requestedScalarCapture = scalarCapture;
             state.requestedTracked = true;
             state.requestedSignature = serial;
@@ -1218,6 +1232,15 @@ public final class CachedUiScriptRuntime {
      * The previous successful runtime remains renderable while a new result is pending.
      */
     private TreeUpdate acceptCompleted(State state, UiScriptModuleHandle handle, UiScriptModule module, String key) {
+        if (!state.disposed && state.completed.get() == null && state.pendingCommit == null
+                && state.pendingSettingEdit == null && state.ownerDecision.get() == null
+                && state.animationSession == null && !state.awaitingOwner && !state.catalogSyncDeferred
+                && state.ownerDecisionFailureEpoch == Long.MIN_VALUE
+                && state.scalarAdmissionFence == null && state.settingControls == null
+                && state.source == null && state.surfaceGrants == null
+                && (state.appliedPublication == null || !appliedPublicationStale(state, false))) {
+            return TreeUpdate.UNCHANGED;
+        }
         // Resolve an uncertain ACK before consuming another result or admitting scalars.
         reconcilePublicationFence(state, module);
         finishScalarAdmission(state, handle, module);
@@ -1250,7 +1273,7 @@ public final class CachedUiScriptRuntime {
                 if (!state.treeReady || state.blocked || state.treeModule != module
                         || !catalog.matches(handle, module)) {
                     catalog.sync(null);
-                } else if (state.awaitingOwner || state.pendingNativeCommit != null || state.scalarAdmissionFence != null) {
+                } else if (state.awaitingOwner || state.pendingCommit != null || state.scalarAdmissionFence != null) {
                     // Preserve existing slots; new topology must not acquire model bindings
                     // until the exact lane ACK and native scalar admission have settled.
                     state.catalogSyncDeferred = true;
@@ -1285,7 +1308,7 @@ public final class CachedUiScriptRuntime {
             if (state.disposed) return TreeUpdate.FAILED;
         }
         if (state.ownerDecision.get() != null) schedule(state);
-        var staged = state.pendingNativeCommit;
+        var staged = state.pendingCommit;
         if (staged != null && state.awaitingOwner) return TreeUpdate.PENDING;
         Completed completed = staged == null ? state.completed.getAndSet(null) : staged.completed;
         boolean applied = false;
@@ -1414,7 +1437,7 @@ public final class CachedUiScriptRuntime {
                         if (surfaceGrants != null && (surface == null || surface.grants() != surfaceGrants
                                 || surface.publication() != result.publication())) return TreeUpdate.UNCHANGED;
                         var projection = surface == null ? null : surface.projection();
-                        var nativeRoot = projection == null ? result.root() : projection.rootFor(result.root());
+                        var retainedRoot = projection == null ? result.root() : projection.rootFor(result.root());
                         if (state.virtualSource != null
                                 && !state.virtualSource.acceptsScalarPublication(completed.window)) {
                             state.requestedModule = null;
@@ -1484,7 +1507,7 @@ public final class CachedUiScriptRuntime {
                             };
                             if (completed.window != null)
                                 state.virtualBinding.tryPublishCandidate(completed.window, result.root(), projection, preflight, null);
-                            else state.runtime.trySetTreeCandidate(nativeRoot, preflight);
+                            else state.runtime.trySetTreeCandidate(retainedRoot, preflight);
                             if (state.disposed) return TreeUpdate.FAILED;
                             String error = state.runtime.diagnostics().counters().lastError();
                             if (error != null && !error.isBlank()) throw new IllegalStateException(error);
@@ -1494,7 +1517,7 @@ public final class CachedUiScriptRuntime {
                                 state.requestedScalarCapture = null;
                                 return TreeUpdate.UNCHANGED;
                             }
-                            state.pendingNativeCommit = new PendingNativeCommit(completed, predecessor, scalarCapture,
+                            state.pendingCommit = new PendingCommit(completed, predecessor, scalarCapture,
                                     preparedScalars, surface, catalogSource);
                             applied = true; // Request readiness; the final owner decision follows native commit.
                             return TreeUpdate.PENDING;
@@ -1522,13 +1545,13 @@ public final class CachedUiScriptRuntime {
                                 published = completed.window != null
                                         ? state.virtualBinding.tryPublishCandidate(completed.window, result.root(), projection,
                                                 beforeTransfer, transfer)
-                                        : state.runtime.trySetTreeWithPreparedScalars(nativeRoot, beforeTransfer, transfer);
+                                        : state.runtime.trySetTreeWithPreparedScalars(retainedRoot, beforeTransfer, transfer);
                             }
                         } else {
                             published = completed.window != null
                                     ? state.virtualBinding.tryPublishCandidate(completed.window, result.root(), projection,
                                             candidateAdmission, null)
-                                    : state.runtime.trySetTreeCandidate(nativeRoot, candidateAdmission);
+                                    : state.runtime.trySetTreeCandidate(retainedRoot, candidateAdmission);
                         }
                         if (state.disposed) return TreeUpdate.FAILED;
                         String reconcileError = state.runtime.diagnostics().counters().lastError();
@@ -1555,10 +1578,13 @@ public final class CachedUiScriptRuntime {
                         FRAME_STATS.jsRenders++;
                         if (completed.tracked) {
                             state.trackedCommittedContext = completed.context;
+                            state.trackedCommittedLive = completed.context == state.trackedRequestedContext
+                                    ? state.trackedRequestedLive : null;
                             state.trackedDependencies = result.dependencies();
                             state.trackedFailedContext = null;
                         } else {
                             state.trackedCommittedContext = null;
+                            state.trackedCommittedLive = null;
                             state.trackedDependencies = null;
                         }
                         state.failedModule = null;
@@ -1636,11 +1662,11 @@ public final class CachedUiScriptRuntime {
                         state.ownerDecision.set(new OwnerDecision(completed.generation, completed.bindingEpoch,
                                 applied ? state.appliedTreeRevision : Long.MIN_VALUE, completed.result, applied, false));
                     }
-                    state.pendingNativeCommit = null;
+                    state.pendingCommit = null;
                     if (finish) schedule(state);
                 }
             } else if (completed != null && completed.result.publication() != null && !state.disposed) {
-                var pending = state.pendingNativeCommit;
+                var pending = state.pendingCommit;
                 long revision = pending == null ? state.appliedTreeRevision : pending.treeRevision;
                 state.ownerDecision.set(new OwnerDecision(completed.generation, completed.bindingEpoch,
                         applied ? revision : Long.MIN_VALUE, completed.result, applied, pending != null));
@@ -1690,7 +1716,7 @@ public final class CachedUiScriptRuntime {
         TreeUpdate accepted = acceptCompleted(state, handle, module, key);
         if (state.disposed) return TreeUpdate.FAILED;
         if (accepted == TreeUpdate.REBUILT) return accepted;
-        if (state.pendingNativeCommit != null) return TreeUpdate.PENDING;
+        if (state.pendingCommit != null) return TreeUpdate.PENDING;
         if (state.treeReady && !state.sourceAdmissionRejected
                 && state.treeSignature == treeSignature && state.treeModule == module) {
             return TreeUpdate.UNCHANGED;
@@ -1864,7 +1890,7 @@ public final class CachedUiScriptRuntime {
      */
     private static void reconcilePublicationFence(State state, UiScriptModule module) {
         // A staged candidate owns its readiness/final-decision recovery, not the general ACK fence.
-        if (state.pendingNativeCommit != null) return;
+        if (state.pendingCommit != null) return;
         // Read the release of awaitingOwner before reading the lane's failure marker.
         boolean awaiting = state.awaitingOwner;
         long failureEpoch = awaiting ? Long.MIN_VALUE : state.ownerDecisionFailureEpoch;
@@ -1901,7 +1927,7 @@ public final class CachedUiScriptRuntime {
     private static boolean acknowledgedPublicationCurrent(State state, UiScriptModuleHandle handle, UiScriptModule module,
             UiScriptRenderResult.Publication publication) {
         return !state.disposed && !state.blocked && state.treeReady && !state.awaitingOwner
-                && state.pendingNativeCommit == null
+                && state.pendingCommit == null
                 && module != null && handle.module() == module && !handle.isRuntimeBlocked()
                 && state.treeModule == module && publication != null && publication.revision() > 0
                 && state.runtime.isTreePublicationCurrent(state.appliedTreeRevision)
@@ -1916,7 +1942,7 @@ public final class CachedUiScriptRuntime {
             var instance = state.workerInstance;
             if (task.isCurrent() && !state.disposed && generation == request.generation
                     && state.bindingEpoch == request.bindingEpoch && !state.awaitingOwner
-                    && state.pendingNativeCommit == null
+                    && state.pendingCommit == null
                     && request.publication == state.currentAcknowledgement()
                     && request.sourceGeneration == request.module.sources().generation()
                     && instance != null && instance.ownsAcknowledgedPublication(request.publication)) {
@@ -2291,7 +2317,7 @@ public final class CachedUiScriptRuntime {
             state.requestedScalarCapture = null;
             state.appliedScalarCapture = null;
             state.scalarAdmissionFence = null;
-            state.pendingNativeCommit = null;
+            state.pendingCommit = null;
         }
         RuntimeException failure = null;
         try {
@@ -2368,6 +2394,12 @@ public final class CachedUiScriptRuntime {
 
     public interface PropsFactory {
         Map<String, ?> create();
+
+        /** True when the factory returns a new immutable snapshot on each change and otherwise
+         * reuses the exact previous map instance without mutating it in place. */
+        default boolean stableIdentity() {
+            return false;
+        }
     }
 
     @FunctionalInterface
@@ -2492,7 +2524,7 @@ public final class CachedUiScriptRuntime {
     /** Owner-confined candidate and its exact mounted-source provenance. Only presence is
      * observed by the lane; no provisional native nodes or scopes survive the preflight.
      */
-    private record PendingNativeCommit(Completed completed, long treeRevision,
+    private record PendingCommit(Completed completed, long treeRevision,
                                        UiScriptScalarMount.SourceCapture sourceCapture,
                                        boolean preparedScalars, SurfaceCandidate surface,
                                        UiScriptSettingControls catalog) { }
@@ -2530,7 +2562,7 @@ public final class CachedUiScriptRuntime {
         private SettingEditTicket pendingSettingEdit;
         private final AtomicReference<OwnerDecision> ownerDecision = new AtomicReference<>();
         // Only the owner accesses the payload; the lane observes presence as a scheduling fence.
-        private volatile PendingNativeCommit pendingNativeCommit;
+        private volatile PendingCommit pendingCommit;
         // Lane-only readiness token, published before releasing awaitingOwner; not a callback ACK.
         private volatile UiScriptRenderResult.Publication readyPublication;
         private volatile UiScriptRenderResult.Publication decodedPublication;
@@ -2590,7 +2622,9 @@ public final class CachedUiScriptRuntime {
         private boolean treeReady;
         private long nextTrackedSerial;
         private UiScriptRenderContext trackedRequestedContext;
+        private Map<String, ?> trackedRequestedLive;
         private UiScriptRenderContext trackedCommittedContext;
+        private Map<String, ?> trackedCommittedLive;
         private UiScriptRenderContext trackedFailedContext;
         private java.util.List<UiScriptDependencies.Dependency> trackedDependencies;
         private boolean layoutReady;
@@ -2692,8 +2726,10 @@ public final class CachedUiScriptRuntime {
             mailbox.set(null);
             requestedModule = null;
             trackedRequestedContext = null;
+            trackedRequestedLive = null;
             requestedScalarCapture = null;
             trackedCommittedContext = null;
+            trackedCommittedLive = null;
             trackedDependencies = null;
             trackedFailedContext = null;
             failedModule = null;
@@ -2731,7 +2767,7 @@ public final class CachedUiScriptRuntime {
 
         private boolean workerBlocked() {
             return awaitingOwner || ownerDecisionFailureEpoch != Long.MIN_VALUE
-                    || pendingNativeCommit != null || scalarAdmissionFence != null || settingEditInFlight;
+                    || pendingCommit != null || scalarAdmissionFence != null || settingEditInFlight;
         }
 
         private boolean hasDeclaredSources() {
@@ -2765,7 +2801,9 @@ public final class CachedUiScriptRuntime {
             mailbox.set(null);
             requestedModule = null;
             trackedRequestedContext = null;
+            trackedRequestedLive = null;
             trackedCommittedContext = null;
+            trackedCommittedLive = null;
             trackedFailedContext = null;
             trackedDependencies = null;
             virtualWindow = requestedWindow = committedWindow = failedWindow = null;

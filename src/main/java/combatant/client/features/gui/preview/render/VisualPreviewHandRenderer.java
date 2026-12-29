@@ -12,7 +12,7 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
-import combatant.client.features.gui.preview.VisualPreviewRuntime;
+import combatant.client.features.gui.preview.VisualPreviewData;
 import combatant.client.features.gui.preview.VisualPreviewSceneContext;
 import combatant.client.features.gui.preview.VisualPreviewInteractionProfile;
 import combatant.client.features.module.Modules;
@@ -55,7 +55,7 @@ public enum VisualPreviewHandRenderer {
         ensureRenderer(mc);
 
         PreviewRenderState previous = PreviewRenderState.capture();
-        try (VisualPreviewRuntime.Scope ignored = VisualPreviewRuntime.enterSubjectRender()) {
+        try (VisualPreviewData.Scope ignored = VisualPreviewData.enterSubjectRender()) {
             combatant.client.features.playermodel.PlayerModelGpuRenderer.beginPreview();
             var previewDepth = VisualPreviewDepthTarget.clear(mc);
             if (previewDepth == null) return;

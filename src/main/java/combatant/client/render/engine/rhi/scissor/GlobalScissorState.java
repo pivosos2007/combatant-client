@@ -23,6 +23,7 @@ public final class GlobalScissorState {
     private static int width;
     private static int height;
     private static boolean set;
+    private static Snapshot cachedSnapshot;
 
     private static int depth;
     private static int[] saved = new int[4 * 8];
@@ -75,6 +76,7 @@ public final class GlobalScissorState {
         set = false;
         depth = 0;
         suspensionDepth = 0;
+        cachedSnapshot = null;
     }
 
     /** The actually applied rectangle (null while an offscreen pass masks clipping). */
@@ -101,7 +103,15 @@ public final class GlobalScissorState {
 
     /** The enclosing logical rectangle, including while its GPU application is suspended. */
     public static Snapshot logicalSnapshot() {
-        return set ? new Snapshot(x, y, width, height) : null;
+        if (!set) return null;
+        Snapshot cached = cachedSnapshot;
+        if (cached != null && cached.x() == x && cached.y() == y
+                && cached.width() == width && cached.height() == height) {
+            return cached;
+        }
+        Snapshot created = new Snapshot(x, y, width, height);
+        cachedSnapshot = created;
+        return created;
     }
 
     /** Isolates synchronous callback changes, including abandoned pushes and offscreen masks.

@@ -7,7 +7,7 @@
 
 package combatant.client.render.engine.postprocess;
 
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -25,17 +25,17 @@ final class WorldPostProcessRegionTest {
         Matrix4f viewProjection = new Matrix4f().perspective((float) Math.toRadians(90.0), 1.0f, 0.1f, 100.0f);
         Vec3 camera = new Vec3(10.0, 20.0, 30.0);
         AABB bounds = new AABB(9.0, 19.0, 19.0, 11.0, 21.0, 21.0);
-        NativeDrawScissor expected = reference(viewProjection, camera, bounds, 800, 600, 0.0);
+        DrawScissor expected = reference(viewProjection, camera, bounds, 800, 600, 0.0);
         assertEquals(expected, WorldPostProcessRegion.project(viewProjection, camera, bounds, 800, 600, 0.0));
 
-        NativeDrawScissor padded = WorldPostProcessRegion.project(viewProjection, camera, bounds, 800, 600, 5.0);
-        assertEquals(new NativeDrawScissor(
+        DrawScissor padded = WorldPostProcessRegion.project(viewProjection, camera, bounds, 800, 600, 5.0);
+        assertEquals(new DrawScissor(
                 Math.max(0, expected.x() - 5),
                 Math.max(0, expected.y() - 5),
                 Math.min(800, expected.x() + expected.width() + 5) - Math.max(0, expected.x() - 5),
                 Math.min(600, expected.y() + expected.height() + 5) - Math.max(0, expected.y() - 5)
         ), padded);
-        assertTrue(WorldPostProcessRegion.coversTarget(new NativeDrawScissor(0, 0, 800, 600), 800, 600));
+        assertTrue(WorldPostProcessRegion.coversTarget(new DrawScissor(0, 0, 800, 600), 800, 600));
         assertFalse(WorldPostProcessRegion.coversTarget(expected, 800, 600));
     }
 
@@ -71,17 +71,17 @@ final class WorldPostProcessRegionTest {
 
     @Test
     void scaleToRoundsOutwardPadsAndRejectsInvalidMapping() {
-        NativeDrawScissor region = new NativeDrawScissor(10, 20, 30, 40);
-        assertEquals(new NativeDrawScissor(2, 5, 8, 10),
+        DrawScissor region = new DrawScissor(10, 20, 30, 40);
+        assertEquals(new DrawScissor(2, 5, 8, 10),
                 WorldPostProcessRegion.scaleTo(region, 800, 600, 200, 150, 0));
-        assertEquals(new NativeDrawScissor(0, 3, 12, 14),
+        assertEquals(new DrawScissor(0, 3, 12, 14),
                 WorldPostProcessRegion.scaleTo(region, 800, 600, 200, 150, 2));
-        assertTrue(WorldPostProcessRegion.scaleTo(new NativeDrawScissor(0, 0, 0, 0),
+        assertTrue(WorldPostProcessRegion.scaleTo(new DrawScissor(0, 0, 0, 0),
                 800, 600, 200, 150, 0).empty());
-        NativeDrawScissor edge = WorldPostProcessRegion.scaleTo(new NativeDrawScissor(790, 590, 10, 10),
+        DrawScissor edge = WorldPostProcessRegion.scaleTo(new DrawScissor(790, 590, 10, 10),
                 800, 600, 200, 150, 2);
         assertFalse(edge.empty());
-        assertEquals(new NativeDrawScissor(195, 145, 5, 5), edge);
+        assertEquals(new DrawScissor(195, 145, 5, 5), edge);
         assertNull(WorldPostProcessRegion.scaleTo(null, 800, 600, 200, 150, 0));
         assertNull(WorldPostProcessRegion.scaleTo(region, 0, 600, 200, 150, 0));
         assertNull(WorldPostProcessRegion.scaleTo(region, 800, 600, 200, 150, -1));
@@ -89,7 +89,7 @@ final class WorldPostProcessRegionTest {
 
     @Test
     void scaleToPolicyMatchesExplicitReducedExtents() {
-        NativeDrawScissor region = new NativeDrawScissor(10, 20, 30, 40);
+        DrawScissor region = new DrawScissor(10, 20, 30, 40);
         EffectResolutionPolicy policy = new EffectResolutionPolicy(
                 EffectResolutionPolicy.Scale.QUARTER, EffectResolutionPolicy.Reconstruction.LINEAR);
         assertEquals(201, policy.reducedExtent(801));
@@ -128,15 +128,15 @@ final class WorldPostProcessRegionTest {
         assertNull(WorldPostProcessRegion.project(identity, camera,
                 new AABB(Double.NaN, 0.0, 0.0, 1.0, 1.0, 1.0), 100, 100, 0.0));
 
-        NativeDrawScissor first = new NativeDrawScissor(2, 3, 4, 5);
-        NativeDrawScissor second = new NativeDrawScissor(10, 1, 3, 9);
-        assertEquals(new NativeDrawScissor(2, 1, 11, 9), WorldPostProcessRegion.union(first, second));
-        assertTrue(WorldPostProcessRegion.union(first, new NativeDrawScissor(0, 0, 0, 0)) == first);
+        DrawScissor first = new DrawScissor(2, 3, 4, 5);
+        DrawScissor second = new DrawScissor(10, 1, 3, 9);
+        assertEquals(new DrawScissor(2, 1, 11, 9), WorldPostProcessRegion.union(first, second));
+        assertTrue(WorldPostProcessRegion.union(first, new DrawScissor(0, 0, 0, 0)) == first);
         assertNull(WorldPostProcessRegion.union(first, null));
         assertNull(WorldPostProcessRegion.union(null, first));
 
         assertEquals(PostProcessRenderResult.NONE,
-                PostProcessRenderResult.region(new NativeDrawScissor(0, 0, 0, 0)));
+                PostProcessRenderResult.region(new DrawScissor(0, 0, 0, 0)));
         assertEquals(PostProcessRenderResult.NONE, PostProcessRenderResult.region(null));
         PostProcessRenderResult local = PostProcessRenderResult.region(first);
         assertTrue(local.applied());
@@ -146,7 +146,7 @@ final class WorldPostProcessRegionTest {
         assertFalse(PostProcessRenderResult.NONE.applied());
     }
 
-    private static NativeDrawScissor reference(Matrix4f viewProjection, Vec3 camera, AABB bounds,
+    private static DrawScissor reference(Matrix4f viewProjection, Vec3 camera, AABB bounds,
                                                int width, int height, double padding) {
         double minX = Double.POSITIVE_INFINITY;
         double minY = Double.POSITIVE_INFINITY;
@@ -171,7 +171,7 @@ final class WorldPostProcessRegionTest {
         int right = (int) Math.max(0.0, Math.min(width, Math.ceil(maxX + padding)));
         int bottom = (int) Math.max(0.0, Math.min(height, Math.ceil(maxY + padding)));
         return right > left && bottom > top
-                ? new NativeDrawScissor(left, top, right - left, bottom - top)
-                : new NativeDrawScissor(0, 0, 0, 0);
+                ? new DrawScissor(left, top, right - left, bottom - top)
+                : new DrawScissor(0, 0, 0, 0);
     }
 }

@@ -5,7 +5,7 @@
  */
 package combatant.client.render.engine.text;
 
-import combatant.client.render.engine.memory.NativePageArena;
+import combatant.client.render.engine.memory.OffHeapPageArena;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 
 import java.lang.foreign.Arena;
@@ -87,11 +87,13 @@ final class ShapingFrameCache {
 
     private static final class Storage {
         final Thread owner = Thread.currentThread();
-        final NativePageArena arena = new NativePageArena();
+        final OffHeapPageArena arena = new OffHeapPageArena();
         final Map<OpenTypeShaper, Map<String, Entry>> layouts = new IdentityHashMap<>();
         Map<OpenTypeShaper, Int2IntOpenHashMap> currentGlyphIds = new IdentityHashMap<>();
         Map<OpenTypeShaper, Int2IntOpenHashMap> previousGlyphIds = new IdentityHashMap<>();
-        Entry oldest, newest;
+        Entry oldest, newest, lastEntry;
+        OpenTypeShaper lastFace;
+        String lastText;
         long frame, budget, hits, misses, promotions, retiredBytes, spillBytes;
         long previousRetainedBytes, requestedBytes;
         boolean released;
@@ -106,7 +108,7 @@ final class ShapingFrameCache {
             while (oldest != null && oldest.lastFrame < frame - 1) evict(oldest);
             previousRetainedBytes = arena.usedBytes() - retiredBytes;
             // Retain the completed working set and reserve room for newly requested layouts.
-            budget = NativePageArena.roundedCapacity(Math.max(1,
+            budget = OffHeapPageArena.roundedCapacity(Math.max(1,
                     Math.addExact(previousRetainedBytes, requestedBytes)));
             arena.trim(budget);
             var recycle = previousGlyphIds;
@@ -114,11 +116,19 @@ final class ShapingFrameCache {
             currentGlyphIds = recycle;
             currentGlyphIds.clear();
             requestedBytes = hits = misses = promotions = spillBytes = 0;
+            lastEntry = null;
+            lastFace = null;
+            lastText = null;
         }
 
         OpenTypeShaper.ShapedRun shape(OpenTypeShaper face, String text) {
-            var byText = layouts.get(face);
-            Entry entry = byText == null ? null : byText.get(text);
+            Entry entry = lastEntry;
+            boolean lastHit = entry != null && lastFace == face
+                    && (lastText == text || text.equals(lastText));
+            if (!lastHit) {
+                var byText = layouts.get(face);
+                entry = byText == null ? null : byText.get(text);
+            }
             if (entry != null) {
                 hits++;
                 if (entry.lastFrame != frame) {
@@ -127,6 +137,11 @@ final class ShapingFrameCache {
                     requestedBytes += entry.bytes();
                     unlink(entry);
                     append(entry);
+                }
+                if (!lastHit) {
+                    lastEntry = entry;
+                    lastFace = face;
+                    lastText = text;
                 }
                 return entry.borrow();
             }
@@ -138,6 +153,9 @@ final class ShapingFrameCache {
                 entry = new Entry(this, face, layout, allocation.block);
                 layouts.computeIfAbsent(face, ignored -> new HashMap<>()).put(text, entry);
                 append(entry);
+                lastEntry = entry;
+                lastFace = face;
+                lastText = text;
                 allocation.block = null;
                 return entry.borrow();
             }
@@ -175,6 +193,9 @@ final class ShapingFrameCache {
         void release() {
             released = true;
             while (oldest != null) evict(oldest);
+            lastEntry = null;
+            lastFace = null;
+            lastText = null;
             currentGlyphIds.clear();
             previousGlyphIds.clear();
             previousRetainedBytes = requestedBytes = hits = misses = promotions = spillBytes = budget = 0;
@@ -196,13 +217,13 @@ final class ShapingFrameCache {
         final Storage storage;
         final OpenTypeShaper face;
         final OpenTypeShaper.Layout layout;
-        final NativePageArena.Allocation allocation;
+        final OffHeapPageArena.Allocation allocation;
         Entry older, newer;
         long lastFrame;
         private int readers;
         private boolean cached = true;
 
-        Entry(Storage storage, OpenTypeShaper face, OpenTypeShaper.Layout layout, NativePageArena.Allocation allocation) {
+        Entry(Storage storage, OpenTypeShaper face, OpenTypeShaper.Layout layout, OffHeapPageArena.Allocation allocation) {
             this.storage = storage;
             this.face = face;
             this.layout = layout;
@@ -235,7 +256,7 @@ final class ShapingFrameCache {
 
     private static final class LayoutAllocation implements LongFunction<MemorySegment>, AutoCloseable {
         private final Storage storage;
-        private NativePageArena.Allocation block;
+        private OffHeapPageArena.Allocation block;
         private Arena spill;
 
         LayoutAllocation(Storage storage) { this.storage = storage; }

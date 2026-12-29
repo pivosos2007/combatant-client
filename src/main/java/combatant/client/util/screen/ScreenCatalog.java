@@ -18,9 +18,6 @@ import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.advancements.AdvancementsScreen;
 import net.minecraft.client.gui.screens.inventory.*;
-import combatant.client.features.gui.clickgui.ClickGuiEditorScreen;
-import combatant.client.features.gui.clickgui.ClickGuiPickerScreen;
-import combatant.client.features.gui.clickgui.ClickGuiScreen;
 
 import java.util.*;
 
@@ -34,9 +31,6 @@ import java.util.*;
 public enum ScreenCatalog {
     ;
 
-    public static final String CLICK_GUI = "combatant:click_gui";
-    public static final String CLICK_GUI_EDITOR = "combatant:click_gui_editor";
-    public static final String CLICK_GUI_PICKER = "combatant:click_gui_picker";
 
     private static final Map<String, String> KNOWN = new LinkedHashMap<>();
     private static final Map<String, String> DISCOVERED = new LinkedHashMap<>();
@@ -74,9 +68,6 @@ public enum ScreenCatalog {
 
         registerKnown(ChatScreen.class, "Chat");
         registerKnown(PauseScreen.class, "Pause Menu");
-        registerKnown(CLICK_GUI, "ClickGUI");
-        registerKnown(CLICK_GUI_EDITOR, "ClickGUI Editor");
-        registerKnown(CLICK_GUI_PICKER, "ClickGUI Picker");
         registerKnown(AdvancementsScreen.class, "Advancements");
         registerKnown(BookViewScreen.class, "Book");
         registerKnown(BookEditScreen.class, "Book Editor");
@@ -104,12 +95,6 @@ public enum ScreenCatalog {
 
     public static boolean matches(Screen screen, Set<String> configuredIds) {
         if (screen == null || configuredIds == null || configuredIds.isEmpty()) return false;
-
-        for (String configuredId : configuredIds) {
-            if (matchesStableAlias(screen, configuredId)) {
-                return true;
-            }
-        }
 
         Class<?> current = screen.getClass();
         while (current != null && Screen.class.isAssignableFrom(current)) {
@@ -172,29 +157,9 @@ public enum ScreenCatalog {
         KNOWN.put(stableId, label);
     }
 
-    private static boolean matchesStableAlias(Screen screen, String configuredId) {
-        if (screen == null || configuredId == null || configuredId.isBlank()) return false;
-
-        if (screen instanceof ClickGuiScreen) {
-            return CLICK_GUI.equals(configuredId) || hasLegacyTail(configuredId, "ClickGuiScreen");
-        }
-        if (screen instanceof ClickGuiEditorScreen) {
-            return CLICK_GUI_EDITOR.equals(configuredId) || hasLegacyTail(configuredId, "ClickGuiEditorScreen");
-        }
-        if (screen instanceof ClickGuiPickerScreen) {
-            return CLICK_GUI_PICKER.equals(configuredId) || hasLegacyTail(configuredId, "ClickGuiPickerScreen");
-        }
-        return false;
-    }
-
-    private static boolean hasLegacyTail(String configuredId, String tail) {
-        return configuredId.equals(tail) || configuredId.endsWith('.' + tail);
-    }
-
     private static int sortWeight(String id) {
         if (Screen.class.getName().equals(id)) return 0;
         if (AbstractContainerScreen.class.getName().equals(id)) return 1;
-        if (CLICK_GUI.equals(id) || CLICK_GUI_EDITOR.equals(id) || CLICK_GUI_PICKER.equals(id)) return 2;
         return 10;
     }
 

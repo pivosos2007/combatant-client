@@ -112,15 +112,29 @@ public final class UiCompositeGroup {
                             @Nullable UiContentBlur contentBlur) {
         Objects.requireNonNull(spec, "spec");
         List<Entry> input = List.copyOf(entries);
-        this.spatial = List.copyOf(spatial).stream().filter(UiSpatialEffect::active).toList();
+        this.spatial = UiSurfaceCompositor.activeSpatialLayers(spatial);
         this.bloom = bloom != null && bloom.active() ? bloom : null;
         this.contentBlur = contentBlur != null && contentBlur.active() ? contentBlur : null;
         this.entries = spec.identity() ? List.of() : normalize(input);
         this.spec = this.entries.isEmpty() ? new UiCompositeSpec(spec.operation(), 0f) : spec;
-        transportSource = !this.spec.identity() && this.entries.stream().anyMatch(
-                entry -> entry instanceof Child child && child.group.emits());
-        emits = !this.spec.identity() && (transportSource || this.bloom != null
-                || this.spatial.stream().anyMatch(effect -> effect.kind() == UiSpatialEffect.Kind.GLOW));
+        boolean needsTransport = false;
+        boolean spatialGlow = false;
+        if (!this.spec.identity()) {
+            for (Entry entry : this.entries) {
+                if (entry instanceof Child child && child.group.emits()) {
+                    needsTransport = true;
+                    break;
+                }
+            }
+            for (int index = 0; index < this.spatial.size(); index++) {
+                if (this.spatial.get(index).kind() == UiSpatialEffect.Kind.GLOW) {
+                    spatialGlow = true;
+                    break;
+                }
+            }
+        }
+        transportSource = needsTransport;
+        emits = !this.spec.identity() && (transportSource || this.bloom != null || spatialGlow);
         if (emits && this.spec.operation() instanceof UiCompositeSpec.DestinationInvert)
             throw new IllegalArgumentException("Destination inversion cannot emit or transport light");
         if (transportSource) for (Entry entry : this.entries) {

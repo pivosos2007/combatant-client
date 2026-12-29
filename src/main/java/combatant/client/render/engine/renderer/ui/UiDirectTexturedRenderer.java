@@ -33,7 +33,20 @@ import net.minecraft.client.Minecraft;
 
 /** Submits textured UI meshes. */
 public final class UiDirectTexturedRenderer {
+    private static final ThreadLocal<ArrayList<RhiDrawCommand>> COMMAND_SCRATCH =
+            ThreadLocal.withInitial(() -> new ArrayList<>(2));
+
     private UiDirectTexturedRenderer() {
+    }
+
+    static ArrayList<RhiDrawCommand> acquireCommands() {
+        ArrayList<RhiDrawCommand> commands = COMMAND_SCRATCH.get();
+        commands.clear();
+        return commands;
+    }
+
+    static void releaseCommands(ArrayList<RhiDrawCommand> commands) {
+        if (commands != null) commands.clear();
     }
 
     public static void submit(
@@ -133,7 +146,7 @@ public final class UiDirectTexturedRenderer {
                 TextureTarget underlay = UiBlurResources.uiUnderlayTarget(minecraft, layer);
                 if (underlay != null) underlayView = underlay.getColorTextureView();
             }
-            if (UiNativeClip.draw(rhi, mesh, framebuffer.getColorTextureView(), underlayView,
+            if (UiDrawTransport.draw(rhi, mesh, framebuffer.getColorTextureView(), underlayView,
                     samplerView, sampler, resolvedClip)) return;
         }
         pipeline = resolvedPipeline;
@@ -146,7 +159,7 @@ public final class UiDirectTexturedRenderer {
             draw.analyticClip(resolvedClip);
         }
 
-        List<RhiDrawCommand> commands = new ArrayList<>(2);
+        ArrayList<RhiDrawCommand> commands = acquireCommands();
         try {
             draw.endTo(commands);
             if (effects.active()) UiSurfaceEffectLowering.apply(commands, 0, effects,
@@ -162,6 +175,7 @@ public final class UiDirectTexturedRenderer {
             for (RhiDrawCommand command : commands) {
                 if (command != null && command.mesh != null) command.mesh.close();
             }
+            releaseCommands(commands);
         }
     }
 

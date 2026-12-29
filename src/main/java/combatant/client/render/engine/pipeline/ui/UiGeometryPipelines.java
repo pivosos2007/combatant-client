@@ -108,8 +108,8 @@ public final class UiGeometryPipelines {
     @PipelineRegister
     public static final RenderPipeline UI_ROUNDED_STROKE_ANGULAR_BATCH = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS, UI_BATCH_UNIFORMS)
             .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/ui_rounded_stroke_angular_batch"))
-            .withVertexFormat(CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("common/geometry/pos_local_color_rect_params2.vert"))
+            .withVertexFormat(CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS3_PALETTE4, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/geometry/pos_local_color_rect_params3_palette4.vert"))
             .withFragmentShader(shader("ui/geometry/rounded_rect_stroke_angular_batch.frag"))
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
@@ -120,8 +120,8 @@ public final class UiGeometryPipelines {
     @PipelineRegister
     public static final RenderPipeline UI_ROUNDED_STROKE_ANGULAR_BATCH_ANALYTIC_CLIP = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS, UI_BATCH_UNIFORMS, UI_ANALYTIC_CLIP_UNIFORMS)
             .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/analytic_clip/ui_rounded_stroke_angular_batch"))
-            .withVertexFormat(CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("common/geometry/pos_local_color_rect_params2.vert"))
+            .withVertexFormat(CombatantVertexFormats.POS2_LOCAL_COLOR_RECT_PARAMS3_PALETTE4, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
+            .withVertexShader(shader("common/geometry/pos_local_color_rect_params3_palette4.vert"))
             .withFragmentShader(CombatantShaderSources.analyticClipVariantId(shader("ui/geometry/rounded_rect_stroke_angular_batch.frag")))
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)

@@ -217,7 +217,6 @@
     "accessors.TextIconButtonWidgetAccessor",
     "accessors.TooltipAccessor",
     "hmi_recode.HmiItemLayerRenderStateMixin",
-    "litematica.GuiConfigsMixin",
     "moreculling.CullingUtilsMixin",
     "security.AbstractSignEditScreenMixin",
     "security.AnvilScreenMixin",

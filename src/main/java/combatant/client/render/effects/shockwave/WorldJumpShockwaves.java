@@ -25,8 +25,7 @@ import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
 import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
-import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.uniform.impl.JumpShockwaveUniforms;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,7 +41,10 @@ public final class WorldJumpShockwaves implements PostProcessRegionedPass {
     private static final String TEMP_A = "combatant-jump-shockwave-a";
     private static final String TEMP_B = "combatant-jump-shockwave-b";
 
-    private final List<Request> pending = new ArrayList<>();
+    private final ShockwaveTargetCache tempTargets = new ShockwaveTargetCache(OWNER, TEMP_A, TEMP_B);
+    private ArrayList<Request> pending = new ArrayList<>();
+    private ArrayList<Request> active = new ArrayList<>();
+    private final ArrayList<Request> valid = new ArrayList<>();
     private DistortionRippleBatch rippleBatch;
     private RiftBatch riftBatch;
     private long pendingFrameId = Long.MIN_VALUE;
@@ -151,101 +153,106 @@ public final class WorldJumpShockwaves implements PostProcessRegionedPass {
         }
         List<Request> requests = drain();
         if (requests.isEmpty()) return PostProcessRenderResult.NONE;
-
-        GpuTextureView depth = execution.context().mainDepth();
-        boolean depthUsable = depthSampleable(depth, execution.context().width(), execution.context().height());
-        if (!depthUsable) {
-            depth = execution.context().preTranslucentDepth();
-            depthUsable = depthSampleable(depth, execution.context().width(), execution.context().height());
-        }
-
-        List<Request> valid = new ArrayList<>(requests.size());
-        for (Request request : requests) {
-            if (!request.depthTest() || depthUsable) valid.add(request);
-        }
-        if (valid.isEmpty()) return PostProcessRenderResult.NONE;
-
-        var matrices = execution.context().worldMatrices();
-        Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
-        if (camera == null || !matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, inverseViewProjection)) {
-            return PostProcessRenderResult.NONE;
-        }
-        int width = execution.context().width();
-        int height = execution.context().height();
-        NativeDrawScissor region = null;
-        if (allowLocalRegion && valid.size() == 1
-                && matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) {
-            Request request = valid.getFirst();
-            double extent = (double) request.radius() + request.thickness() + 0.5;
-            double cx = request.center().x, cy = request.center().y, cz = request.center().z;
-            region = WorldPostProcessRegion.project(viewProjection, camera,
-                    cx - extent, cy - 0.05, cz - extent,
-                    cx + extent, cy + 0.05, cz + extent, width, height, 2.0);
-            if (region != null && region.empty()) return PostProcessRenderResult.NONE;
-            if (WorldPostProcessRegion.coversTarget(region, width, height)) region = null;
-        }
-
-        TextureTarget tempA = null;
-        TextureTarget tempB = null;
-        if (valid.size() > 1) {
-            GpuFormat format = execution.source().texture().getFormat();
-            tempA = CombatantRenderSystem.resources().frameTransient(
-                    new TransientTargetDescriptor(TEMP_A, width, height, false, format, TransientTargetDescriptor.Lifetime.FRAME, OWNER));
-            if (valid.size() > 2) {
-                tempB = CombatantRenderSystem.resources().frameTransient(
-                        new TransientTargetDescriptor(TEMP_B, width, height, false, format, TransientTargetDescriptor.Lifetime.FRAME, OWNER));
+        try {
+            GpuTextureView depth = execution.context().mainDepth();
+            boolean depthUsable = depthSampleable(depth, execution.context().width(), execution.context().height());
+            if (!depthUsable) {
+                depth = execution.context().preTranslucentDepth();
+                depthUsable = depthSampleable(depth, execution.context().width(), execution.context().height());
             }
-            if (tempA == null || tempA.getColorTextureView() == null) return PostProcessRenderResult.NONE;
-            if (valid.size() > 2 && (tempB == null || tempB.getColorTextureView() == null)) {
+
+            valid.clear();
+            for (Request request : requests) {
+                if (!request.depthTest() || depthUsable) valid.add(request);
+            }
+            if (valid.isEmpty()) return PostProcessRenderResult.NONE;
+
+            var matrices = execution.context().worldMatrices();
+            Vec3 camera = matrices != null ? matrices.cameraPosition() : null;
+            if (camera == null || !matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, inverseViewProjection)) {
                 return PostProcessRenderResult.NONE;
             }
-        }
-
-        GpuSampler linear = PostProcessManager.getSampler();
-        GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        GpuTextureView source = execution.source();
-        boolean zeroToOneDepth = execution.rhi().capabilities().zeroToOneDepth();
-
-        for (int i = 0; i < valid.size(); i++) {
-            Request request = valid.get(i);
-            boolean last = i == valid.size() - 1;
-            GpuTextureView destination;
-            if (last) {
-                destination = execution.destination();
-            } else if ((i & 1) == 0) {
-                destination = tempA.getColorTextureView();
-            } else {
-                destination = tempB != null ? tempB.getColorTextureView() : tempA.getColorTextureView();
+            int width = execution.context().width();
+            int height = execution.context().height();
+            DrawScissor region = null;
+            if (allowLocalRegion && valid.size() == 1
+                    && matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, viewProjection)) {
+                Request request = valid.getFirst();
+                double extent = (double) request.radius() + request.thickness() + 0.5;
+                double cx = request.center().x, cy = request.center().y, cz = request.center().z;
+                region = WorldPostProcessRegion.project(viewProjection, camera,
+                        cx - extent, cy - 0.05, cz - extent,
+                        cx + extent, cy + 0.05, cz + extent, width, height, 2.0);
+                if (region != null && region.empty()) return PostProcessRenderResult.NONE;
+                if (WorldPostProcessRegion.coversTarget(region, width, height)) region = null;
             }
 
-            Vec3 relative = request.center().subtract(camera);
-            boolean useDepth = request.depthTest() && depthUsable;
-            JumpShockwaveUniforms.update(
-                    inverseViewProjection,
-                    relative,
-                    request.radius(),
-                    request.thickness(),
-                    request.strength(),
-                    request.argb(),
-                    useDepth,
-                    zeroToOneDepth
-            );
+            TextureTarget tempA = null;
+            TextureTarget tempB = null;
+            if (valid.size() > 1) {
+                GpuFormat format = execution.source().texture().getFormat();
+                tempA = CombatantRenderSystem.resources().frameTransient(
+                        tempTargets.descriptor(false, width, height, format));
+                if (valid.size() > 2) {
+                    tempB = CombatantRenderSystem.resources().frameTransient(
+                            tempTargets.descriptor(true, width, height, format));
+                }
+                if (tempA == null || tempA.getColorTextureView() == null) return PostProcessRenderResult.NONE;
+                if (valid.size() > 2 && (tempB == null || tempB.getColorTextureView() == null)) {
+                    return PostProcessRenderResult.NONE;
+                }
+            }
 
-            execution.rhi().drawFullscreen(
-                    FullscreenDrawCommand.builder("Combatant jump shockwave")
-                            .colorAttachment(destination)
-                            .pipeline(destination.texture().getFormat() == GpuFormat.RGBA16_FLOAT
-                                    ? ScreenEffectPipelines.POSTPROCESS_JUMP_SHOCKWAVE_HDR
-                                    : ScreenEffectPipelines.POSTPROCESS_JUMP_SHOCKWAVE)
-                            .uniform("JumpShockwave", JumpShockwaveUniforms.get())
-                            .sampler("u_Texture", source, linear)
-                            .sampler("u_Depth", useDepth ? depth : source, nearest)
-                            .scissor(region)
-                            .build()
-            );
-            source = destination;
+            GpuSampler linear = PostProcessManager.getSampler();
+            GpuSampler nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+            GpuTextureView source = execution.source();
+            boolean zeroToOneDepth = execution.rhi().capabilities().zeroToOneDepth();
+
+            for (int i = 0; i < valid.size(); i++) {
+                Request request = valid.get(i);
+                boolean last = i == valid.size() - 1;
+                GpuTextureView destination;
+                if (last) {
+                    destination = execution.destination();
+                } else if ((i & 1) == 0) {
+                    destination = tempA.getColorTextureView();
+                } else {
+                    destination = tempB != null ? tempB.getColorTextureView() : tempA.getColorTextureView();
+                }
+
+                boolean useDepth = request.depthTest() && depthUsable;
+                JumpShockwaveUniforms.update(
+                        inverseViewProjection,
+                        request.center().x - camera.x,
+                        request.center().y - camera.y,
+                        request.center().z - camera.z,
+                        request.radius(),
+                        request.thickness(),
+                        request.strength(),
+                        request.argb(),
+                        useDepth,
+                        zeroToOneDepth
+                );
+
+                execution.rhi().drawFullscreen(
+                        FullscreenDrawCommand.builder("Combatant jump shockwave")
+                                .colorAttachment(destination)
+                                .pipeline(destination.texture().getFormat() == GpuFormat.RGBA16_FLOAT
+                                        ? ScreenEffectPipelines.POSTPROCESS_JUMP_SHOCKWAVE_HDR
+                                        : ScreenEffectPipelines.POSTPROCESS_JUMP_SHOCKWAVE)
+                                .uniform("JumpShockwave", JumpShockwaveUniforms.get())
+                                .sampler("u_Texture", source, linear)
+                                .sampler("u_Depth", useDepth ? depth : source, nearest)
+                                .scissor(region)
+                                .build()
+                );
+                source = destination;
+            }
+            return region != null ? PostProcessRenderResult.region(region) : PostProcessRenderResult.FULL;
+        } finally {
+            valid.clear();
+            requests.clear();
         }
-        return region != null ? PostProcessRenderResult.region(region) : PostProcessRenderResult.FULL;
     }
 
     private synchronized RiftBatch drainRifts() {
@@ -266,15 +273,19 @@ public final class WorldJumpShockwaves implements PostProcessRegionedPass {
             pending.clear();
             rippleBatch = null;
             pendingFrameId = frameId;
-            return List.of();
+            active.clear();
+            return active;
         }
-        List<Request> out = List.copyOf(pending);
-        pending.clear();
-        return out;
+        active.clear();
+        ArrayList<Request> consumed = active;
+        active = pending;
+        pending = consumed;
+        return active;
     }
 
     private synchronized void clearPending() {
         pending.clear();
+        active.clear();
         rippleBatch = null;
         riftBatch = null;
         pendingFrameId = Long.MIN_VALUE;

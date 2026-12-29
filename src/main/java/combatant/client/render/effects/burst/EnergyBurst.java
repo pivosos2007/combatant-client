@@ -30,6 +30,9 @@ public final class EnergyBurst {
     private static final int MAX_POINTS = 2400;
     private final ArrayList<Burst> bursts = new ArrayList<>();
     private final ArrayList<Dissolve> dissolves = new ArrayList<>();
+    private final Vector3f rightRotation = new Vector3f(), upRotation = new Vector3f();
+    private final double[] spriteScratch = new double[12];
+    private final double[] sparkScratch = new double[5];
     private volatile Frame frame = new Frame(List.of(), List.of());
 
     public record Style(float radius, long life, float scale, int density, int primary, int secondary,
@@ -110,9 +113,10 @@ public final class EnergyBurst {
         if (RenderState.cameraPos == null || RenderState.cameraRotation == null) return;
         Frame current = frame;
         if (current.bursts.isEmpty() && current.dissolves.isEmpty()) return;
-        Vector3f r = new Vector3f(1, 0, 0).rotate(RenderState.cameraRotation);
-        Vector3f u = new Vector3f(0, 1, 0).rotate(RenderState.cameraRotation);
-        Vec3 right = new Vec3(r.x, r.y, r.z), up = new Vec3(u.x, u.y, u.z);
+        rightRotation.set(1f, 0f, 0f).rotate(RenderState.cameraRotation);
+        upRotation.set(0f, 1f, 0f).rotate(RenderState.cameraRotation);
+        double rx = rightRotation.x, ry = rightRotation.y, rz = rightRotation.z;
+        double ux = upRotation.x, uy = upRotation.y, uz = upRotation.z;
         for (boolean depth : new boolean[]{true, false}) {
             Renderer3D target = depth ? depthRenderer : renderer;
             if (target == null) continue;
@@ -129,31 +133,37 @@ public final class EnergyBurst {
                         float core = b.style.scale * (0.18f + 0.58f * smooth(t / 0.22f));
                         int halo = AnimatedRenderColors.scaleAlpha(b.style.primary, flash * 0.55f);
                         int whiteCore = AnimatedRenderColors.scaleAlpha(AnimatedRenderColors.mixArgb(b.style.primary, 0xFFFFFFFF, 0.72f), flash);
-                        sprite(mesh, b.origin, right, up, core * 1.65f, 0, halo);
-                        sprite(mesh, b.origin, right, up, core * 0.68f, 0, whiteCore);
+                        sprite(mesh, b.origin.x, b.origin.y, b.origin.z, rx, ry, rz, ux, uy, uz,
+                                core * 1.65f, core * 1.65f, 0f, halo);
+                        sprite(mesh, b.origin.x, b.origin.y, b.origin.z, rx, ry, rz, ux, uy, uz,
+                                core * 0.68f, core * 0.68f, 0f, whiteCore);
                     }
                 }
                 for (Spark spark : b.sparks) {
                     float p = clamp(t / spark.life);
                     if (p >= 1) continue;
                     float expansion = 1 - (1-p)*(1-p);
-                    Vec3 pos = b.origin.add(spark.direction.scale(expansion * spark.speed * b.style.scale))
-                            .add(0, (0.55 * p - 0.85 * p * p) * b.style.scale, 0);
+                    double dx = spark.direction.x, dy = spark.direction.y, dz = spark.direction.z;
+                    double travel = expansion * spark.speed * b.style.scale;
+                    double px = b.origin.x + dx * travel;
+                    double py = b.origin.y + dy * travel + (0.55 * p - 0.85 * p * p) * b.style.scale;
+                    double pz = b.origin.z + dz * travel;
                     float alpha = smooth(p / 0.08f) * (1 - smooth((p - 0.30f) / 0.70f));
                     int color = AnimatedRenderColors.scaleAlpha(AnimatedRenderColors.mixArgb(b.style.primary, b.style.secondary,
                             0.5f + 0.5f * (float)Math.sin(spark.phase)), alpha);
                     float size = spark.size * b.style.scale * (1 - 0.45f*p);
                     if (b.style.local) {
-                        Vec3 screenDirection = right.scale(spark.direction.dot(right)).add(up.scale(spark.direction.dot(up)));
-                        double length = screenDirection.length();
+                        double length = sparkScreenDirection(dx, dy, dz, rx, ry, rz, ux, uy, uz, sparkScratch);
                         if (length > 0.01) {
-                            float rotation = (float) Math.atan2(spark.direction.dot(up), spark.direction.dot(right));
+                            float rotation = (float) Math.atan2(sparkScratch[4], sparkScratch[3]);
                             float streak = size * (2.3f - 1.3f*p);
-                            sprite(mesh, pos.subtract(screenDirection.scale(streak * 0.25 / length)), right, up,
+                            double offset = streak * 0.25 / length;
+                            sprite(mesh, px - sparkScratch[0] * offset, py - sparkScratch[1] * offset,
+                                    pz - sparkScratch[2] * offset, rx, ry, rz, ux, uy, uz,
                                     streak, size * 0.65f, rotation, AnimatedRenderColors.scaleAlpha(color, 0.6f));
                         }
                     }
-                    sprite(mesh, pos, right, up, size, spark.phase + p, color);
+                    sprite(mesh, px, py, pz, rx, ry, rz, ux, uy, uz, size, size, spark.phase + p, color);
                 }
             }
             for (Dissolve d : current.dissolves) {
@@ -166,14 +176,17 @@ public final class EnergyBurst {
                 float lift = 1 - (1-t)*(1-t)*(1-t);
                 float alpha = clamp(age / 80f) * (1 - smooth(t));
                 for (Point p : d.points) {
-                    Vec3 pos = p.anchor.add(p.drift.scale(lift)).add(
-                            Math.sin(age * 0.012 + p.phase) * 0.075 * d.style.chaos * t,
-                            d.style.rise * lift * (0.75 + p.size * 0.35),
-                            Math.cos(age * 0.009 + p.phase * 1.37) * 0.055 * d.style.chaos * t);
+                    double px = p.anchor.x + p.drift.x * lift
+                            + Math.sin(age * 0.012 + p.phase) * 0.075 * d.style.chaos * t;
+                    double py = p.anchor.y + p.drift.y * lift
+                            + d.style.rise * lift * (0.75 + p.size * 0.35);
+                    double pz = p.anchor.z + p.drift.z * lift
+                            + Math.cos(age * 0.009 + p.phase * 1.37) * 0.055 * d.style.chaos * t;
                     float size = d.style.size * p.size * (1 + 0.08f * (float)Math.sin(age*0.018 + p.phase)) * (1 - 0.45f*smooth(t));
                     int color = AnimatedRenderColors.scaleAlpha(AnimatedRenderColors.mixArgb(d.style.primary, d.style.secondary,
                             0.5f + 0.5f * (float)Math.sin(p.phase)), alpha);
-                    sprite(mesh, pos, right, up, size, p.phase + age * 0.001f * p.spin, color);
+                    sprite(mesh, px, py, pz, rx, ry, rz, ux, uy, uz, size, size,
+                            p.phase + age * 0.001f * p.spin, color);
                 }
             }
         }
@@ -188,21 +201,61 @@ public final class EnergyBurst {
                 p.x - radius, p.y - radius, p.z - radius,
                 p.x + radius, p.y + radius, p.z + radius);
     }
-    private static void sprite(MeshBuilder mesh, Vec3 p, Vec3 right, Vec3 up, float size, float angle, int color) {
-        sprite(mesh, p, right, up, size, size, angle, color);
+
+    static double sparkScreenDirection(double dx, double dy, double dz,
+                                       double rx, double ry, double rz,
+                                       double ux, double uy, double uz,
+                                       double[] out) {
+        double dotRight = dx * rx + dy * ry + dz * rz;
+        double dotUp = dx * ux + dy * uy + dz * uz;
+        out[0] = rx * dotRight + ux * dotUp;
+        out[1] = ry * dotRight + uy * dotUp;
+        out[2] = rz * dotRight + uz * dotUp;
+        out[3] = dotRight;
+        out[4] = dotUp;
+        return Math.sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
     }
-    private static void sprite(MeshBuilder mesh, Vec3 p, Vec3 right, Vec3 up, float width, float height, float angle, int color) {
+
+    static void spriteCorners(double px, double py, double pz,
+                              double rx, double ry, double rz,
+                              double ux, double uy, double uz,
+                              float width, float height, float angle, double[] out) {
         double c = Math.cos(angle), s = Math.sin(angle);
-        Vec3 x = right.scale(c).add(up.scale(s)).scale(width*0.5), y = up.scale(c).subtract(right.scale(s)).scale(height*0.5);
+        double halfWidth = width * 0.5, halfHeight = height * 0.5;
+        double xx = (rx * c + ux * s) * halfWidth;
+        double xy = (ry * c + uy * s) * halfWidth;
+        double xz = (rz * c + uz * s) * halfWidth;
+        double yx = (ux * c - rx * s) * halfHeight;
+        double yy = (uy * c - ry * s) * halfHeight;
+        double yz = (uz * c - rz * s) * halfHeight;
+        out[0] = px - xx - yx;
+        out[1] = py - xy - yy;
+        out[2] = pz - xz - yz;
+        out[3] = px + xx - yx;
+        out[4] = py + xy - yy;
+        out[5] = pz + xz - yz;
+        out[6] = px + xx + yx;
+        out[7] = py + xy + yy;
+        out[8] = pz + xz + yz;
+        out[9] = px - xx + yx;
+        out[10] = py - xy + yy;
+        out[11] = pz - xz + yz;
+    }
+
+    private void sprite(MeshBuilder mesh, double px, double py, double pz,
+                        double rx, double ry, double rz,
+                        double ux, double uy, double uz,
+                        float width, float height, float angle, int color) {
+        spriteCorners(px, py, pz, rx, ry, rz, ux, uy, uz, width, height, angle, spriteScratch);
         mesh.ensureQuadCapacity();
-        int a = vertex(mesh, p.subtract(x).subtract(y), 0, 1, color);
-        int b = vertex(mesh, p.add(x).subtract(y), 1, 1, color);
-        int d = vertex(mesh, p.add(x).add(y), 1, 0, color);
-        int e = vertex(mesh, p.subtract(x).add(y), 0, 0, color);
+        int a = vertex(mesh, spriteScratch, 0, 0, 1, color);
+        int b = vertex(mesh, spriteScratch, 3, 1, 1, color);
+        int d = vertex(mesh, spriteScratch, 6, 1, 0, color);
+        int e = vertex(mesh, spriteScratch, 9, 0, 0, color);
         mesh.quad(a,b,d,e);
     }
-    private static int vertex(MeshBuilder mesh, Vec3 p, float u, float v, int color) {
-        return mesh.vec3(p.x,p.y,p.z).vec2(u,v).colorArgb(color).next();
+    private static int vertex(MeshBuilder mesh, double[] corners, int offset, float u, float v, int color) {
+        return mesh.vec3(corners[offset], corners[offset + 1], corners[offset + 2]).vec2(u,v).colorArgb(color).next();
     }
     public static float clamp(float t) { return Math.max(0, Math.min(1, t)); }
     public static float smooth(float t) { t = clamp(t); return t*t*(3-2*t); }

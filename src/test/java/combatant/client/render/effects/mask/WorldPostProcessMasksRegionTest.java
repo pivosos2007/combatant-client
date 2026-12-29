@@ -8,7 +8,7 @@
 package combatant.client.render.effects.mask;
 
 import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -30,14 +30,14 @@ final class WorldPostProcessMasksRegionTest {
         AABB left = new AABB(-2.0, -2.0, -10.0, -1.0, -1.0, -9.0);
         AABB right = new AABB(1.0, 1.0, -10.0, 2.0, 2.0, -9.0);
 
-        NativeDrawScissor first = WorldPostProcessRegion.project(viewProjection, camera, left, 800, 600, 2.0);
-        NativeDrawScissor second = WorldPostProcessRegion.project(viewProjection, camera, right, 800, 600, 2.0);
+        DrawScissor first = WorldPostProcessRegion.project(viewProjection, camera, left, 800, 600, 2.0);
+        DrawScissor second = WorldPostProcessRegion.project(viewProjection, camera, right, 800, 600, 2.0);
         assertNotNull(first);
         assertNotNull(second);
-        NativeDrawScissor expected = WorldPostProcessRegion.union(first, second);
+        DrawScissor expected = WorldPostProcessRegion.union(first, second);
         assertNotNull(expected);
 
-        NativeDrawScissor actual = WorldPostProcessMasks.regionForBounds(
+        DrawScissor actual = WorldPostProcessMasks.regionForBounds(
                 viewProjection, camera, List.of(left, right), 800, 600, 2.0);
         assertEquals(expected, actual);
         assertFalse(actual.empty());

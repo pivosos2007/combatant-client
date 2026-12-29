@@ -93,7 +93,7 @@ public final class UiResidentAssetProvider implements UiScopedAssetTextureAccess
         if (residents.containsKey(resident) || !resident.isCurrent()
                 || resident.resources() != CombatantRenderSystem.resources()
                 || resident.format() != GpuFormat.RGBA8_UNORM
-                || !UiAssetTextureAccess.acceptsNativeSampling(sampling, resident.sampling()))
+                || !UiAssetTextureAccess.acceptsSampling(sampling, resident.sampling()))
             throw new IllegalArgumentException("Incompatible or already published resident texture");
         requireRegistered();
         requireCurrent(expected);
@@ -155,7 +155,7 @@ public final class UiResidentAssetProvider implements UiScopedAssetTextureAccess
             Objects.requireNonNull(policy, "policy");
             Objects.requireNonNull(sampling, "sampling");
             requireDimensions(width, height);
-            if (!UiAssetTextureAccess.acceptsNativeSampling(sampling, spec))
+            if (!UiAssetTextureAccess.acceptsSampling(sampling, spec))
                 throw new IllegalArgumentException("Incompatible requested resident sampling");
             Math.incrementExact(revision);
             RenderSystem.assertOnRenderThread();
@@ -230,7 +230,7 @@ public final class UiResidentAssetProvider implements UiScopedAssetTextureAccess
         Objects.requireNonNull(spec, "spec");
         Objects.requireNonNull(policy, "policy");
         Objects.requireNonNull(sampling, "sampling");
-        if (!UiAssetTextureAccess.acceptsNativeSampling(sampling, spec))
+        if (!UiAssetTextureAccess.acceptsSampling(sampling, spec))
             throw new IllegalArgumentException("Incompatible requested resident sampling");
         RhiResidentTexture resident = previous.resident();
         if (resident == null) throw new IllegalStateException("Asset has no resident image: " + id);
@@ -244,7 +244,7 @@ public final class UiResidentAssetProvider implements UiScopedAssetTextureAccess
         var resolution = resident.samplingResolution();
         if (previous.reference().sampling() == sampling && resolution.requested().equals(spec)
                 && policy.allowed().containsAll(resolution.reasons())
-                && UiAssetTextureAccess.acceptsNativeSampling(sampling, resolution.effective())) return resolution;
+                && UiAssetTextureAccess.acceptsSampling(sampling, resolution.effective())) return resolution;
         Math.incrementExact(revision);
 
         RhiResidentTexture next = resident.shareWithSampling(spec, policy);

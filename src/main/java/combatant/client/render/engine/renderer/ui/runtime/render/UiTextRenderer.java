@@ -7,6 +7,7 @@
 
 package combatant.client.render.engine.renderer.ui.runtime.render;
 
+import combatant.client.render.engine.text.Font;
 import combatant.client.render.engine.text.FontInfo;
 import combatant.client.render.engine.text.TextRole;
 import combatant.client.render.engine.color.RenderColor;
@@ -114,28 +115,34 @@ public final class UiTextRenderer {
         float lineHeight = request.lineHeight() != null ? request.lineHeight() : glyphHeight;
         if (safe.isEmpty()) return new TextLayout(List.of(), 0.0f, 0.0f, lineHeight);
         boolean wraps = "normal".equals(request.whiteSpace()) || preserveWhitespace;
+        if (!wraps) {
+            String line = RuntimeTextLayout.singleLine(safe);
+            renderer.beginSize(fontSize, true, false);
+            try {
+                if (request.ellipsizes() && Float.isFinite(constraint)) {
+                    line = ellipsize(renderer, line, constraint, shadow, false);
+                }
+                float measured = (float) renderer.getWidth(line, shadow);
+                if (constraint == 0.0f || Float.isFinite(constraint)) measured = Math.min(measured, constraint);
+                return new TextLayout(List.of(new TextLine(line, measured)), measured, lineHeight, lineHeight);
+            } finally {
+                renderer.end();
+            }
+        }
         boolean breakWords = !"normal".equals(request.overflowWrap());
         List<String> lines = new ArrayList<>();
 
         renderer.beginSize(fontSize, true, false);
         try {
-            if (!wraps) {
-                String line = RuntimeTextLayout.singleLine(safe);
-                if (request.ellipsizes() && Float.isFinite(constraint)) {
-                    line = ellipsize(renderer, line, constraint, shadow, false);
-                }
-                lines.add(line);
-            } else {
-                String[] paragraphs = preserveWhitespace ? safe.split("\n", -1) : new String[]{safe};
-                for (String paragraph : paragraphs) {
-                    if (!preserveWhitespace) paragraph = collapseNormalWhitespace(paragraph);
-                    if (!Float.isFinite(constraint)) {
-                        lines.add(paragraph);
-                    } else if (preserveWhitespace) {
-                        wrapPreformattedParagraph(renderer, paragraph, constraint, shadow, breakWords, lines);
-                    } else {
-                        wrapParagraph(renderer, paragraph, constraint, shadow, breakWords, request.locale(), lines);
-                    }
+            String[] paragraphs = preserveWhitespace ? safe.split("\n", -1) : new String[]{safe};
+            for (String paragraph : paragraphs) {
+                if (!preserveWhitespace) paragraph = collapseNormalWhitespace(paragraph);
+                if (!Float.isFinite(constraint)) {
+                    lines.add(paragraph);
+                } else if (preserveWhitespace) {
+                    wrapPreformattedParagraph(renderer, paragraph, constraint, shadow, breakWords, lines);
+                } else {
+                    wrapParagraph(renderer, paragraph, constraint, shadow, breakWords, request.locale(), lines);
                 }
             }
 
@@ -160,7 +167,7 @@ public final class UiTextRenderer {
                 measuredLines.add(new TextLine(line, measuredWidth));
                 width = Math.max(width, measuredWidth);
             }
-            if (constraint == 0.0f || Float.isFinite(constraint) && (!wraps || breakWords)) {
+            if (constraint == 0.0f || Float.isFinite(constraint) && breakWords) {
                 width = Math.min(width, constraint);
             }
             return new TextLayout(measuredLines, width, lineHeight * lines.size(), lineHeight);
@@ -328,19 +335,43 @@ public final class UiTextRenderer {
     }
 
     private float measureGlyphHeight(TextRenderer renderer, float fontSize, boolean shadow) {
-        HeightKey key = new HeightKey(renderer, Fonts.generation(), fontSize, shadow);
+        long generation = Fonts.generation();
+        if (renderer == lastHeightRenderer && generation == lastHeightGeneration
+                && Float.floatToIntBits(fontSize) == Float.floatToIntBits(lastHeightSize)
+                && shadow == lastHeightShadow) {
+            return lastHeightValue;
+        }
+        HeightKey key = new HeightKey(renderer, generation, fontSize, shadow);
         Float cached = heightCache.get(key);
-        if (cached != null) return cached;
+        if (cached != null) {
+            lastHeightRenderer = renderer;
+            lastHeightGeneration = generation;
+            lastHeightSize = fontSize;
+            lastHeightShadow = shadow;
+            lastHeightValue = cached;
+            return cached;
+        }
 
         renderer.beginSize(fontSize, true, false);
         try {
             float height = (float) renderer.getHeight(shadow);
             heightCache.put(key, height);
+            lastHeightRenderer = renderer;
+            lastHeightGeneration = generation;
+            lastHeightSize = fontSize;
+            lastHeightShadow = shadow;
+            lastHeightValue = height;
             return height;
         } finally {
             renderer.end();
         }
     }
+
+    private TextRenderer lastHeightRenderer;
+    private long lastHeightGeneration = -1;
+    private float lastHeightSize;
+    private boolean lastHeightShadow;
+    private float lastHeightValue;
 
     public void render(TextRenderer fallback, String text, float x, float y, UiStyle style) {
         render(fallback, text, x, y, style, style.textColor() != null ? style.textColor() : 0xFFFFFFFF);
@@ -386,19 +417,20 @@ public final class UiTextRenderer {
         renderer.beginSize(fontSize, false, false);
         try {
             String renderText = paintText(renderer, text, shadow, ellipsisWidth);
-            float timeSec = (System.currentTimeMillis() % 3_600_000L) / 1000.0f;
-            if (!UiTextEffectRenderer.render(
-                    renderer,
-                    renderText,
-                    x,
-                    y,
-                    color,
-                    effect,
-                    timeSec,
-                    shadow
-            )) {
-                renderer.render(renderText, x, y, new RenderColor(color), shadow);
+            if (effect != null && effect.enabled()) {
+                float timeSec = (System.currentTimeMillis() % 3_600_000L) / 1000.0f;
+                if (UiTextEffectRenderer.render(
+                        renderer,
+                        renderText,
+                        x,
+                        y,
+                        color,
+                        effect,
+                        timeSec,
+                        shadow
+                )) return;
             }
+            renderer.render(renderText, x, y, new RenderColor(color), shadow);
         } finally {
             renderer.end();
         }
@@ -624,6 +656,30 @@ public final class UiTextRenderer {
                 request.fontSize() * Math.max(0.0001f, renderScale), request.shadow());
     }
 
+    /** Combined horizontal alpha fade and whole-line linear color gradient. */
+    public void renderLineFadeGradientClipped(LayoutRequest request, TextLine line, float x, float y,
+                                              float clipLeft, float clipRight,
+                                              float fadeLeft, float fadeRight,
+                                              int startColor, int endColor, float angleDeg,
+                                              float gradientWidth, float renderScale) {
+        if (line.text().isEmpty() || (((startColor | endColor) >>> 24) == 0)) return;
+        float scale = Math.max(0.0001f, renderScale);
+        TextRenderer renderer = currentRenderer(request);
+        boolean shadow = request.shadow();
+        renderer.beginSize(request.fontSize() * scale, false, false);
+        try {
+            float height = (float) renderer.getHeight(shadow);
+            float width = Math.max(0.0001f, gradientWidth * scale);
+            Font.GlyphQuadGradient gradient = (index, cp, x0, y0, x1, y1, out) ->
+                    linearGradientColors(x, y, width, height, x0, y0, x1, y1,
+                            startColor, endColor, angleDeg, out);
+            renderer.renderHorizontalFadeGradientClipped(line.text(), x, y, gradient,
+                    clipLeft, clipRight, fadeLeft, fadeRight, shadow);
+        } finally {
+            renderer.end();
+        }
+    }
+
     private static void drawFade(TextRenderer renderer, String text, float x, float y,
                                  float clipLeft, float clipRight, float fadeLeft, float fadeRight,
                                  int color, float fontSize, boolean shadow) {
@@ -654,11 +710,86 @@ public final class UiTextRenderer {
         return request.renderer();
     }
 
+    private record ResolvedRenderer(TextRenderer fallback, String backend, TextRenderer renderer) { }
+    private final java.util.IdentityHashMap<UiStyle, ResolvedRenderer> resolvedRenderers =
+            new java.util.IdentityHashMap<>(64);
+    private long resolvedRendererGeneration = -1;
+    private static final int RESOLVED_CACHE_SLOTS = 64;
+    private final UiStyle[] resolvedCacheStyles = new UiStyle[RESOLVED_CACHE_SLOTS];
+    private final TextRenderer[] resolvedCacheFallbacks = new TextRenderer[RESOLVED_CACHE_SLOTS];
+    private final String[] resolvedCacheBackends = new String[RESOLVED_CACHE_SLOTS];
+    private final TextRenderer[] resolvedCacheValues = new TextRenderer[RESOLVED_CACHE_SLOTS];
+
     private TextRenderer resolve(TextRenderer fallback, UiStyle style) {
         return resolve(fallback, style, style.textBackend());
     }
 
     private TextRenderer resolve(TextRenderer fallback, UiStyle style, String backend) {
+        if (style == null) return fallback != null ? fallback : TextRenderer.get();
+        long generation = Fonts.generation();
+        if (generation != resolvedRendererGeneration) {
+            resolvedRenderers.clear();
+            resolvedRendererGeneration = generation;
+            java.util.Arrays.fill(resolvedCacheStyles, null);
+            lastResolvedStyle = null;
+        }
+        if (style == lastResolvedStyle && fallback == lastResolvedFallback && backend.equals(lastResolvedBackend)) {
+            return lastResolvedRenderer;
+        }
+        int slot = (System.identityHashCode(style) ^ System.identityHashCode(fallback) * 31) & (RESOLVED_CACHE_SLOTS - 1);
+        if (resolvedCacheStyles[slot] == style && resolvedCacheFallbacks[slot] == fallback
+                && resolvedCacheBackends[slot].equals(backend)) {
+            TextRenderer renderer = resolvedCacheValues[slot];
+            lastResolvedStyle = style;
+            lastResolvedFallback = fallback;
+            lastResolvedBackend = resolvedCacheBackends[slot];
+            lastResolvedRenderer = renderer;
+            return renderer;
+        }
+        ResolvedRenderer cached = resolvedRenderers.get(style);
+        if (cached != null && cached.fallback == fallback && cached.backend.equals(backend)) {
+            lastResolvedStyle = style;
+            lastResolvedFallback = fallback;
+            lastResolvedBackend = cached.backend;
+            lastResolvedRenderer = cached.renderer;
+            resolvedCacheStyles[slot] = style;
+            resolvedCacheFallbacks[slot] = fallback;
+            resolvedCacheBackends[slot] = cached.backend;
+            resolvedCacheValues[slot] = cached.renderer;
+            return cached.renderer;
+        }
+        TextRenderer resolved = resolveDirect(fallback, style, backend);
+        if (resolvedRenderers.size() > 512) resolvedRenderers.clear();
+        resolvedRenderers.put(style, new ResolvedRenderer(fallback, backend, resolved));
+        resolvedCacheStyles[slot] = style;
+        resolvedCacheFallbacks[slot] = fallback;
+        resolvedCacheBackends[slot] = backend;
+        resolvedCacheValues[slot] = resolved;
+        lastResolvedStyle = style;
+        lastResolvedFallback = fallback;
+        lastResolvedBackend = backend;
+        lastResolvedRenderer = resolved;
+        return resolved;
+    }
+
+    /** Resolves the paint renderer for a style; callers that already resolved can reuse it. */
+    public TextRenderer rendererFor(TextRenderer fallback, UiStyle style) {
+        return resolve(fallback, style);
+    }
+
+    /** Leading offset computed from a layout request's resolved renderer and metrics. */
+    public float lineOffsetY(LayoutRequest request) {
+        Float lineHeight = request.lineHeight();
+        if (lineHeight == null) return 0.0f;
+        return (lineHeight - measureGlyphHeight(request.renderer(), request.fontSize(), request.shadow())) * 0.5f;
+    }
+
+    private UiStyle lastResolvedStyle;
+    private TextRenderer lastResolvedFallback;
+    private String lastResolvedBackend;
+    private TextRenderer lastResolvedRenderer;
+
+    private static TextRenderer resolveDirect(TextRenderer fallback, UiStyle style, String backend) {
         if ("vanilla".equalsIgnoreCase(backend) || "vanilla_sodium".equalsIgnoreCase(backend)) {
             return VanillaTextRenderer.INSTANCE;
         }

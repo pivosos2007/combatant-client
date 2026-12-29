@@ -230,7 +230,7 @@ class UiTextSettingEditorTest {
 
     @Test void nativeOpenReturnsSemanticRejectionWithoutConsumingACommand() {
         try (var f = new Fixture()) {
-            var spec = new UiNativeTextEditorSpec(f.runtime.actions(), f.binding, 32, 4, 256);
+            var spec = new UiTextEditorSpec(f.runtime.actions(), f.binding, 32, 4, 256);
             f.writable.set(false);
             var denied = UiTextEditorSession.tryOpenSetting(spec, f.capture, f.origin, ACTION, f.lease::get);
             assertNull(denied.session());
@@ -242,7 +242,7 @@ class UiTextSettingEditorTest {
             assertNull(busy.session());
             assertEquals(BUSY, busy.rejection());
             assertEquals(CANCELLED, f.binding.cancel(foreignEdit));
-            var shortSpec = new UiNativeTextEditorSpec(f.runtime.actions(), f.binding, 2, 0, 0);
+            var shortSpec = new UiTextEditorSpec(f.runtime.actions(), f.binding, 2, 0, 0);
             var invalid = UiTextEditorSession.tryOpenSetting(shortSpec, f.capture, f.origin, ACTION, f.lease::get);
             assertNull(invalid.session());
             assertEquals(INVALID, invalid.rejection());

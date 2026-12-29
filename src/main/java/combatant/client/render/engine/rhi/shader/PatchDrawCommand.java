@@ -9,7 +9,7 @@ package combatant.client.render.engine.rhi.shader;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiGraphicsCommand;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -52,9 +52,9 @@ public record PatchDrawCommand(String label,
                                List<SampledVolumeBinding> sampledVolumes,
                                @Nullable RhiStorageBuffer indirectCommands, long indirectOffset,
                                int indirectDrawCount, int indirectStrideBytes,
-                               List<NativeUniformBinding> uniformBindings,
+                               List<PipelineUniformBinding> uniformBindings,
                                List<ReadOnlyTableBinding> tableBindings,
-                               @Nullable NativeDrawScissor scissor,
+                               @Nullable DrawScissor scissor,
                                int instanceCount) implements RhiGraphicsCommand {
     /**
      * Normalizes null binding lists to empty immutable lists and copies supplied lists.
@@ -107,7 +107,7 @@ public record PatchDrawCommand(String label,
                             List<StorageImageBinding> images, List<SampledVolumeBinding> volumes,
                             @Nullable RhiStorageBuffer indirectCommands, long indirectOffset,
                             int indirectDrawCount, int indirectStrideBytes,
-                            List<NativeUniformBinding> uniforms, List<ReadOnlyTableBinding> tables) {
+                            List<PipelineUniformBinding> uniforms, List<ReadOnlyTableBinding> tables) {
         this(label, pipeline, colors, depth, mesh, buffers, samplers, images, volumes,
                 indirectCommands, indirectOffset, indirectDrawCount, indirectStrideBytes,
                 uniforms, tables, null, 1);

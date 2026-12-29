@@ -6,7 +6,7 @@
 package combatant.client.features.gui.hud.nondraggable.impl;
 
 import combatant.client.render.engine.text.RuntimeTextLayout;
-import combatant.client.features.gui.clickgui.layout.screen.settings.SettingsGuiPalette;
+import combatant.client.features.gui.presentation.SettingsGuiPalette;
 import combatant.client.features.gui.hud.HudRenderUtil;
 import combatant.client.features.gui.preview.api.PreviewFrame;
 import combatant.client.features.gui.preview.render.VisualPreviewItemRenderer;

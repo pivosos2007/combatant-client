@@ -7,7 +7,6 @@
 
 package combatant.client.features.gui.hud.nondraggable.impl;
 
-import combatant.client.config.ConfigSingleton;
 import combatant.client.config.values.BooleanValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
@@ -48,7 +47,6 @@ import net.minecraft.util.Util;
 import static combatant.client.features.theme.Theme.theme;
 
 @HudElementRegister(order = 10)
-@ConfigSingleton
 public final class BetterButtons extends AbstractHudElement {
 
     public static final BetterButtons INSTANCE = new BetterButtons();

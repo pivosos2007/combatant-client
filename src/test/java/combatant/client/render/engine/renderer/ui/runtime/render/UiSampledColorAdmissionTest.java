@@ -85,7 +85,7 @@ final class UiSampledColorAdmissionTest {
     @Test
     void nativeSamplerMustBeLiveAndMatchExplicitPolicy() {
         var lease = new TestLease();
-        lease.nativeSampling = RhiSamplerSpec.CLAMP_LINEAR;
+        lease.samplerSpec = RhiSamplerSpec.CLAMP_LINEAR;
         assertSame(lease.sampler, UiAssetTextureAccess.colorSampler(lease, DEFAULT));
         assertSame(lease.sampler, UiAssetTextureAccess.colorSampler(lease, LINEAR));
         assertNull(UiAssetTextureAccess.colorSampler(lease, NEAREST));
@@ -246,7 +246,7 @@ final class UiSampledColorAdmissionTest {
 
     private static final class TestLease implements UiAssetTextureAccess.Lease {
         private final TestSampler sampler = new TestSampler();
-        private RhiSamplerSpec nativeSampling;
+        private RhiSamplerSpec samplerSpec;
         private int closes;
         @Override public UiAssetRef reference() {
             return new UiAssetRef(UiAssetKind.TEXTURE, "test:color", 32, 16,
@@ -255,7 +255,7 @@ final class UiSampledColorAdmissionTest {
         @Override public RenderResourceManager resources() { return null; }
         @Override public GpuTextureView view() { return null; }
         @Override public GpuSampler sampler() { return sampler; }
-        @Override public RhiSamplerSpec nativeSampling() { return nativeSampling; }
+        @Override public RhiSamplerSpec samplerSpec() { return samplerSpec; }
         @Override public boolean isCurrent() { return true; }
         @Override public void close() { closes++; }
     }

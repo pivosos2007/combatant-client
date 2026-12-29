@@ -304,7 +304,7 @@ final class UiScriptPacket implements JavetScriptSession.NativeInput {
     // Capture the intrinsics before evaluating any resource module. The retained buffer must
     // never reach an author-replaceable constructor, getter or method.
     static final String INTRINSICS_SOURCE = """
-            const NativeDataView = DataView, NativeArray = Array, NativeError = Error;
+            const IntrinsicDataView = DataView, IntrinsicArray = Array, IntrinsicError = Error;
             const asNumber = Number, asBigInt = BigInt;
             const bindCall = fn => Function.prototype.call.bind(fn);
             const byteLength = bindCall(Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength').get);
@@ -324,7 +324,7 @@ final class UiScriptPacket implements JavetScriptSession.NativeInput {
             let packetRevision = 0n, acknowledgedResultRevision = 0n;
             let inputBase = null;
             function privateInputArray(length) {
-              return inputSetPrototype(new NativeArray(length), null);
+              return inputSetPrototype(new IntrinsicArray(length), null);
             }
             // Retained values are never exposed to authored code; each invocation gets fresh mutable containers.
             function copyInput(value) {
@@ -339,9 +339,9 @@ final class UiScriptPacket implements JavetScriptSession.NativeInput {
               return inputSetPrototype(result, inputObjectPrototype);
             }
             function decodeContext(packet) {
-              const view = new NativeDataView(packet);
+              const view = new IntrinsicDataView(packet);
               const capacity = byteLength(view);
-              const fail = () => { throw new NativeError('Invalid UI context packet'); };
+              const fail = () => { throw new IntrinsicError('Invalid UI context packet'); };
               if (capacity < %d || capacity > %d) fail();
               const total = getU32(view, 8, true);
               const revision = getI64(view, 40, true), ack = getI64(view, 32, true);
@@ -369,7 +369,7 @@ final class UiScriptPacket implements JavetScriptSession.NativeInput {
                 if (n > floor((total - p) / 2)) fail();
                 const start = take(n * 2);
                 if (n === 0) return '';
-                const chars = typed ? privateInputArray(min(n, 1024)) : new NativeArray(min(n, 1024));
+                const chars = typed ? privateInputArray(min(n, 1024)) : new IntrinsicArray(min(n, 1024));
                 let result = '';
                 for (let i = 0; i < n;) {
                   const count = min(chars.length, n - i);
@@ -397,7 +397,7 @@ final class UiScriptPacket implements JavetScriptSession.NativeInput {
                   case %d: {
                     const count = u32();
                     if (count > total - p || count > valueLimit - values) fail();
-                    const result = typed ? privateInputArray(count) : new NativeArray(count);
+                    const result = typed ? privateInputArray(count) : new IntrinsicArray(count);
                     for (let i = 0; i < count; i++) result[i] = read(depth + 1);
                     return result;
                   }

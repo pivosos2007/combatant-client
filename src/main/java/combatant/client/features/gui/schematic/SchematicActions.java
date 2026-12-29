@@ -15,7 +15,6 @@ import combatant.client.automation.compat.litematica.LitematicaWorkspace;
 import combatant.client.util.schematic.Schematic;
 import combatant.client.util.schematic.SchematicLibrary;
 import combatant.client.util.schematic.SchematicState;
-import combatant.client.util.screen.ClientScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.language.I18n;
@@ -64,9 +63,7 @@ public final class SchematicActions {
 
     public static void openMenu() {
         if (!combatant.client.automation.compat.litematica.LitematicaCompat.isAvailable()) return;
-        Minecraft mc = Minecraft.getInstance();
-        // Deferred one frame: the chat screen that ran the command closes itself after the command returns.
-        mc.schedule(() -> ClientScreen.show(mc, new SchematicScreen(ClientScreen.current(mc))));
+        feedback("Schematic menu is unavailable until the new UI is installed", "informative");
     }
 
     /** Import into Litematica FIRST. The old parser is used only for the

@@ -11,7 +11,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.rhi.RhiColorReplay;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.ui.effect.UiContentBlur;
 import combatant.client.render.engine.ui.effect.UiSpatialFilterScale;
 import combatant.client.util.logging.DebugLog;
@@ -101,9 +101,9 @@ final class UiSpatialBackdropPass {
     static @Nullable Prepared prepare(GpuTextureView source, GpuTextureView destination,
                                       @Nullable GpuTextureView replay, UiContentBlur filter, boolean captured) {
         if (!filter.active()) return null;
-        var viewport = UiNativeClip.compatibleViewport();
-        if (viewport == null || !UiNativeClip.compatibleTarget(source, viewport, null)
-                || !UiNativeClip.compatibleTarget(destination, viewport, null)
+        var viewport = UiDrawTransport.compatibleViewport();
+        if (viewport == null || !UiDrawTransport.compatibleTarget(source, viewport, null)
+                || !UiDrawTransport.compatibleTarget(destination, viewport, null)
                 || source.baseMipLevel() != 0 || destination.baseMipLevel() != 0
                 || (captured && (RhiColorReplay.sharesTexture(source, destination)
                         || RhiColorReplay.sharesTexture(source, replay)))) {
@@ -168,7 +168,7 @@ final class UiSpatialBackdropPass {
         UiSpatialClip.unclipped(() -> result[0] = UiContentBlurPass.render(source, scratch, filter, resolved, true));
         var output = result[0];
         if (layer != null && output != null && output == scratch.getLast())
-            RETAINED.complete(layer, new NativeDrawScissor(0, 0, width, height), output);
+            RETAINED.complete(layer, new DrawScissor(0, 0, width, height), output);
         return new Prepared(output, passCount(filter, resolved, width, height));
     }
 

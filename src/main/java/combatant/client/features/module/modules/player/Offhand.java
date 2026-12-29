@@ -20,8 +20,6 @@ import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.WorldChangeEvent;
-import combatant.client.features.gui.hud.actions.HudAction;
-import combatant.client.features.gui.hud.actions.HudActionRegistry;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -163,9 +161,8 @@ public final class Offhand extends Module {
         lease.setBusy(() -> swapper.isPending() || switcher.isInventoryBusy());
     }
 
-    @HudAction(id = "consume", label = "Consume", description = "Eat suitable food or an apple when offered", icon = "apple")
-    public HudActionRegistry.State hudConsume() {
-        return consumer.hudState(mc.player, isEnabled());
+    public OffhandConsumer.OfferState consumeOfferState() {
+        return consumer.offerState();
     }
 
     @Override

@@ -52,7 +52,7 @@ final class ShaderResourceGraphTest {
                 if (!java.util.Set.of(".comp", ".geom", ".tesc", ".tese").contains(extension)) continue;
                 String relative = root.relativize(path).toString().replace('\\', '/');
                 Identifier id = Identifier.fromNamespaceAndPath("combatant", relative);
-                String source = assertDoesNotThrow(() -> CombatantShaderSources.loadNativeStage(resources, id, extension), relative);
+                String source = assertDoesNotThrow(() -> CombatantShaderSources.loadStage(resources, id, extension), relative);
                 assertFalse(source.contains("#include"), relative);
                 assertEquals(1, occurrences(source, "#version"), relative);
             }

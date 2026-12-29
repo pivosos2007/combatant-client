@@ -42,7 +42,7 @@ public final class HdrFullscreenPipelines {
         RenderPipeline variant = variantFor(pipeline);
         if (variant != pipeline) {
             RenderPipelineRegistry registry = RenderPipelineRegistry.global();
-            if (registry.get(variant) == null) registry.registerNative(variant);
+            if (registry.get(variant) == null) registry.registerPipeline(variant);
         }
         return variant;
     }

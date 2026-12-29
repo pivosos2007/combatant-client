@@ -28,15 +28,15 @@ import combatant.client.render.engine.renderer.ui.clip.UiClipSnapshot;
 import combatant.client.render.engine.uniform.impl.UiClipUniforms;
 import combatant.client.render.engine.uniform.MeshBuilder;
 
-import java.util.HashMap;
+import java.util.Arrays;
 import java.util.List;
 
 public final class MeshRenderer {
     private static final MeshRenderer INSTANCE = new MeshRenderer();
     private static final Matrix4f PROJECTION = new Matrix4f();
     private static boolean taken;
-    private final HashMap<String, GpuBufferSlice> uniforms = new HashMap<>();
-    private final HashMap<String, SamplerBinding> samplers = new HashMap<>();
+    private final Bindings bindings = new Bindings();
+    private final RhiDrawCommand.Builder commandBuilder = RhiDrawCommand.builder("Combatant MeshRenderer");
     private @Nullable GpuTextureView colorAttachment;
     private @Nullable GpuTextureView depthAttachment;
     private @Nullable Integer clearColorArgb; // OptionalInt in renderpass
@@ -116,12 +116,12 @@ public final class MeshRenderer {
     }
 
     public MeshRenderer uniform(String name, GpuBufferSlice slice) {
-        if (name != null && slice != null) uniforms.put(name, slice);
+        bindings.uniform(name, slice);
         return this;
     }
 
     public MeshRenderer sampler(String name, GpuTextureView view, GpuSampler sampler) {
-        if (name != null && view != null && sampler != null) samplers.put(name, new SamplerBinding(view, sampler));
+        bindings.sampler(name, view, sampler);
         return this;
     }
 
@@ -148,6 +148,7 @@ public final class MeshRenderer {
     }
 
     private void finish(@Nullable List<RhiDrawCommand> commands) {
+        RhiDrawCommand.Builder command = commandBuilder.reset("Combatant MeshRenderer");
         GpuMeshHandle uploaded = null;
         try {
             if (pipeline == null) return;
@@ -161,21 +162,14 @@ public final class MeshRenderer {
 
             uploaded = CombatantRenderSystem.rhi().dynamicMeshes().upload(mesh);
 
-            RhiDrawCommand.Builder command = RhiDrawCommand.builder("Combatant MeshRenderer")
-                    .pipeline(pipeline)
+            command.pipeline(pipeline)
                     .colorAttachment(colorAttachment)
                     .depthAttachment(depthAttachment)
                     .clearColor(clearColorArgb)
                     .mesh(uploaded)
                     .transform(transform);
 
-            for (var e : uniforms.entrySet()) {
-                command.uniform(e.getKey(), e.getValue());
-            }
-            for (var e : samplers.entrySet()) {
-                SamplerBinding b = e.getValue();
-                command.sampler(e.getKey(), b.view, b.sampler);
-            }
+            bindings.applyTo(command);
 
             if (analyticClip != null) UiClipUniforms.bind(command, analyticClip);
             RhiDrawCommand encoded = command.build();
@@ -194,12 +188,113 @@ public final class MeshRenderer {
             mesh = null;
             transform = null;
             analyticClip = null;
-            uniforms.clear();
-            samplers.clear();
+            bindings.clear();
             taken = false;
         }
     }
 
-    private record SamplerBinding(GpuTextureView view, GpuSampler sampler) {
+    /**
+     * Reusable ordered binding storage for one draw. Parallel arrays avoid per-bind hash-node and
+     * record allocation; duplicate names replace in place and null arguments are ignored.
+     */
+    static final class Bindings {
+        private static final int INITIAL_CAPACITY = 4;
+        private String[] uniformNames = new String[INITIAL_CAPACITY];
+        private GpuBufferSlice[] uniformSlices = new GpuBufferSlice[INITIAL_CAPACITY];
+        private int uniformCount;
+        private String[] samplerNames = new String[INITIAL_CAPACITY];
+        private GpuTextureView[] samplerViews = new GpuTextureView[INITIAL_CAPACITY];
+        private GpuSampler[] samplerSamplers = new GpuSampler[INITIAL_CAPACITY];
+        private int samplerCount;
+
+        void uniform(String name, GpuBufferSlice slice) {
+            if (name == null || slice == null) return;
+            for (int i = 0; i < uniformCount; i++) {
+                if (uniformNames[i].equals(name)) {
+                    uniformSlices[i] = slice;
+                    return;
+                }
+            }
+            if (uniformCount == uniformNames.length) {
+                int next = uniformNames.length * 2;
+                uniformNames = Arrays.copyOf(uniformNames, next);
+                uniformSlices = Arrays.copyOf(uniformSlices, next);
+            }
+            uniformNames[uniformCount] = name;
+            uniformSlices[uniformCount] = slice;
+            uniformCount++;
+        }
+
+        void sampler(String name, GpuTextureView view, GpuSampler sampler) {
+            if (name == null || view == null || sampler == null) return;
+            for (int i = 0; i < samplerCount; i++) {
+                if (samplerNames[i].equals(name)) {
+                    samplerViews[i] = view;
+                    samplerSamplers[i] = sampler;
+                    return;
+                }
+            }
+            if (samplerCount == samplerNames.length) {
+                int next = samplerNames.length * 2;
+                samplerNames = Arrays.copyOf(samplerNames, next);
+                samplerViews = Arrays.copyOf(samplerViews, next);
+                samplerSamplers = Arrays.copyOf(samplerSamplers, next);
+            }
+            samplerNames[samplerCount] = name;
+            samplerViews[samplerCount] = view;
+            samplerSamplers[samplerCount] = sampler;
+            samplerCount++;
+        }
+
+        void applyTo(RhiDrawCommand.Builder command) {
+            for (int i = 0; i < uniformCount; i++) {
+                command.uniform(uniformNames[i], uniformSlices[i]);
+            }
+            for (int i = 0; i < samplerCount; i++) {
+                command.sampler(samplerNames[i], samplerViews[i], samplerSamplers[i]);
+            }
+        }
+
+        void clear() {
+            for (int i = 0; i < uniformCount; i++) {
+                uniformNames[i] = null;
+                uniformSlices[i] = null;
+            }
+            uniformCount = 0;
+            for (int i = 0; i < samplerCount; i++) {
+                samplerNames[i] = null;
+                samplerViews[i] = null;
+                samplerSamplers[i] = null;
+            }
+            samplerCount = 0;
+        }
+
+        int uniformCount() {
+            return uniformCount;
+        }
+
+        String uniformName(int index) {
+            return uniformNames[index];
+        }
+
+        GpuBufferSlice uniformSlice(int index) {
+            return uniformSlices[index];
+        }
+
+        int samplerCount() {
+            return samplerCount;
+        }
+
+        String samplerName(int index) {
+            return samplerNames[index];
+        }
+
+        GpuTextureView samplerView(int index) {
+            return samplerViews[index];
+        }
+
+        GpuSampler samplerSampler(int index) {
+            return samplerSamplers[index];
+        }
     }
 }

@@ -9,33 +9,23 @@ package combatant.client.features.gui.hud.actions;
 import combatant.client.config.values.ActionBind;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleManager;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.item.Item;
+import combatant.client.runtime.OwnerScope;
+import combatant.client.util.logging.DebugLog;
 import net.minecraft.world.item.ItemStack;
 
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Objects;
+import java.util.function.Function;
 
+/** HUD-owned action registration and presentation snapshots. */
 public final class HudActionRegistry {
-    private static final Map<Class<?>, List<AnnotatedAction>> CACHE = new ConcurrentHashMap<>();
+    private static final LinkedHashMap<String, Definition> DEFINITIONS = new LinkedHashMap<>();
 
     private HudActionRegistry() {}
-
-    /** Inventory-backed eligibility for item actions; offhand is not part of the 0..35 loop. */
-    public static boolean hasItem(LocalPlayer player, Item item) {
-        if (player == null || item == null) return false;
-        if (player.getOffhandItem().is(item)) return true;
-        for (int slot = 0; slot < 36; slot++) {
-            if (player.getInventory().getItem(slot).is(item)) return true;
-        }
-        return false;
-    }
 
     public record State(ItemStack stack, boolean available, boolean active, boolean aware, float cooldown,
                         boolean inProgress, float progress) {
@@ -61,68 +51,97 @@ public final class HudActionRegistry {
         }
     }
 
-    private record AnnotatedAction(HudAction annotation, Method method) {}
+    /** One action definition; the owner HUD registers it once and releases it with its scope. */
+    public record Definition(String moduleId, String actionId, String label,
+                             String description, String icon, Function<Module, State> state) {
+        public Definition {
+            if (moduleId == null || moduleId.isBlank()) throw new IllegalArgumentException("moduleId");
+            if (actionId == null || actionId.isBlank()) throw new IllegalArgumentException("actionId");
+            label = label == null ? "" : label;
+            description = description == null ? "" : description;
+            icon = icon == null ? "" : icon;
+            Objects.requireNonNull(state, "state");
+        }
+    }
 
-    /** Itemizer actions must be explicitly annotated and backed by a real function bind. */
-    public static List<String> actionIds() {
-        LinkedHashSet<String> ids = new LinkedHashSet<>();
-        for (Module module : ModuleManager.getModules()) {
-            Map<String, AnnotatedAction> registered = describedActions(module);
-            for (ActionBind bind : module.getActionBinds()) {
-                if (registered.containsKey(bind.actionId())) {
-                    ids.add(module.name() + ":" + bind.actionId());
-                }
+    public static void register(OwnerScope owner, Definition definition) {
+        Objects.requireNonNull(owner, "owner");
+        Objects.requireNonNull(definition, "definition");
+        if (!owner.isActive()) return;
+        String key = key(definition);
+        synchronized (DEFINITIONS) {
+            if (DEFINITIONS.containsKey(key)) {
+                throw new IllegalStateException("Duplicate HUD action: " + key);
             }
+            DEFINITIONS.put(key, definition);
+        }
+        try {
+            owner.own(() -> unregister(definition));
+        } catch (RuntimeException failure) {
+            unregister(definition);
+            throw failure;
+        }
+    }
+
+    public static void unregister(Definition definition) {
+        if (definition == null) return;
+        String key = key(definition);
+        synchronized (DEFINITIONS) {
+            DEFINITIONS.remove(key, definition);
+        }
+    }
+
+    /** Itemizer actions are registered by the HUD owner and keep registration order. */
+    public static List<String> actionIds() {
+        List<Definition> definitions = definitions();
+        LinkedHashSet<String> ids = new LinkedHashSet<>();
+        for (Definition definition : definitions) {
+            Module module = ModuleManager.get(definition.moduleId());
+            if (module == null || bind(module, definition.actionId()) == null) continue;
+            ids.add(module.name() + ":" + definition.actionId());
         }
         return List.copyOf(ids);
     }
 
     public static List<Snapshot> snapshots() {
         ArrayList<Snapshot> results = new ArrayList<>();
-        for (Module module : ModuleManager.getModules()) {
-            Map<String, AnnotatedAction> registered = describedActions(module);
-            for (ActionBind bind : module.getActionBinds()) {
-                AnnotatedAction action = registered.get(bind.actionId());
-                if (action == null) continue;
-                State state = state(module, action);
-                if (state == null) continue;
-                HudAction info = action.annotation();
-                results.add(new Snapshot(module.name() + ":" + info.id(), info.label(),
-                        info.description(), bind.serialized(), info.icon(), state.stack(), module.isEnabled(),
-                        state.available(), state.active(), state.aware(), state.cooldown(),
-                        state.inProgress(), state.progress()));
+        for (Definition definition : definitions()) {
+            Module module = ModuleManager.get(definition.moduleId());
+            if (module == null) continue;
+            ActionBind bind = bind(module, definition.actionId());
+            if (bind == null) continue;
+            State state;
+            try {
+                state = definition.state().apply(module);
+            } catch (RuntimeException failure) {
+                DebugLog.warnOnce("hud-action:" + key(definition),
+                        "HUD action state failed for %s: %s", key(definition), failure.toString());
+                continue;
             }
+            if (state == null) continue;
+            results.add(new Snapshot(module.name() + ":" + definition.actionId(), definition.label(),
+                    definition.description(), bind.serialized(), definition.icon(), state.stack(),
+                    module.isEnabled(), state.available(), state.active(), state.aware(), state.cooldown(),
+                    state.inProgress(), state.progress()));
         }
         results.sort(Comparator.comparing(Snapshot::id));
         return List.copyOf(results);
     }
 
-    private static Map<String, AnnotatedAction> describedActions(Module module) {
-        Map<String, AnnotatedAction> registered = new LinkedHashMap<>();
-        for (AnnotatedAction action : CACHE.computeIfAbsent(module.getClass(), HudActionRegistry::discover)) {
-            registered.put(action.annotation().id(), action);
+    private static List<Definition> definitions() {
+        synchronized (DEFINITIONS) {
+            return List.copyOf(DEFINITIONS.values());
         }
-        return registered;
     }
 
-    private static List<AnnotatedAction> discover(Class<?> type) {
-        ArrayList<AnnotatedAction> result = new ArrayList<>();
-        for (Method method : type.getDeclaredMethods()) {
-            HudAction meta = method.getAnnotation(HudAction.class);
-            if (meta == null || method.getParameterCount() != 0 || method.getReturnType() != State.class) continue;
-            method.setAccessible(true);
-            result.add(new AnnotatedAction(meta, method));
-        }
-        result.sort(Comparator.comparing(item -> item.annotation().id()));
-        return List.copyOf(result);
+    private static String key(Definition definition) {
+        return definition.moduleId().toLowerCase(java.util.Locale.ROOT) + ':' + definition.actionId();
     }
 
-    private static State state(Module module, AnnotatedAction action) {
-        if (action == null) return null;
-        try {
-            return (State) action.method().invoke(module);
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            return null;
+    private static ActionBind bind(Module module, String actionId) {
+        for (ActionBind bind : module.getActionBinds()) {
+            if (actionId.equals(bind.actionId())) return bind;
         }
+        return null;
     }
 }

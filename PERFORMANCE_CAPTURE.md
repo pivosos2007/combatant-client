@@ -6,9 +6,11 @@ and frame/resource statistics. It does not add a second profiling system.
 
 ## Capture prerequisites
 
-- Use a development client built with the `dev` source set. Its startup profiler agent is attached
-  automatically by the development run configuration; if `@profiler` reports that the agent is
-  missing, start the client with the bundled `combatant-profiler-agent.jar` as `-javaagent`.
+- Use `buildDev` and install the single Combatant JAR from `build/libs` in the instance's `mods`
+  folder. Leave profiler JVM arguments empty. The dev-only Fabric pre-launch entrypoint loads
+  the embedded agent with a short-lived Java helper before renderer initialization. It needs a
+  Java 25 runtime with `jdk.attach` and dynamic agent loading enabled. If attachment fails,
+  the client continues without profiling and reports the failure in the launcher log.
 - Keep the same GPU, driver, operating system, Java runtime, client JAR comparison pair, Sodium
   version, resource packs, display resolution, window mode, GUI scale, render distance, graphics
   quality preset, client config and world between the two builds.
@@ -68,6 +70,23 @@ accepts smaller prefixes when only one subsystem is needed, for example
 `@profiler trace combatant.client.render.engine.framegraph - 16 200000 20 600 off` or
 `@profiler trace combatant.client.render.engine.renderer.ui.runtime - 16 200000 20 600 off`.
 Keep the same prefix, depth, budget, duration, frame limit and GPU/JS flags on both builds.
+
+### ClickGUI color drag
+
+Warm up the same module and color picker once. Close the menu and hold the camera still.
+Use the same frame limit and VSync settings on every run. Wait for the previous report to finish.
+
+1. Run `@profiler trace combatant.client.features.gui.workspace - 2 1200000 40 0 off`.
+   Spend eight seconds on each phase in order. Keep the menu closed, leave Modules idle,
+   leave the expanded picker idle, drag continuously across saturation and brightness,
+   then release and leave the picker open. Compare frame intervals and the cost of
+   `mouseMoved`, `flushDrag`, `ModulePresentation.build` and `renderWorkspace`.
+2. Run `@profiler trace combatant.client.render.engine.renderer.ui.runtime.script.CachedUiScriptRuntime - 5 1200000 20 0 off`.
+   Reopen the picker in the first five seconds, drag for ten seconds and leave it idle for five.
+   Compare task dispatch and execution with `acceptCompleted`, `ensureLayout` and frame intervals.
+   The trace covers all active script documents. Keep the HUD fixed. The same timing window
+   on the first pass helps distinguish unrelated work. Treat queue timing as a partial measure
+   of input delay. These traces do not measure display latency.
 
 ## Existing frame and resource counters
 

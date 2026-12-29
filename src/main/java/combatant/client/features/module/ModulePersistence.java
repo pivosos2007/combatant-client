@@ -8,6 +8,7 @@
 package combatant.client.features.module;
 
 import combatant.client.config.ConfigSerializer;
+import combatant.client.config.ModuleConfigView;
 import combatant.client.config.LegacyConfigMigration;
 import combatant.client.config.SettingDef;
 import combatant.client.config.model.LoadResult;
@@ -67,7 +68,7 @@ public final class ModulePersistence {
             try {
                 DebugLog.config("Loading module config -> %s", module.name());
                 if (activate) loadAndApply(module);
-                else ConfigSerializer.load(module);
+                else ConfigSerializer.load(ModuleConfigView.of(module));
             } catch (RuntimeException e) {
                 FailureIsolation.reportModule(module, "config load", e);
             }
@@ -84,7 +85,7 @@ public final class ModulePersistence {
         if (module == null) return;
         try {
             DebugLog.config("Module config load -> %s", module.name());
-            ConfigSerializer.load(module);
+            ConfigSerializer.load(ModuleConfigView.of(module));
         } catch (RuntimeException e) {
             FailureIsolation.reportModule(module, "config load", e);
             return;
@@ -96,7 +97,7 @@ public final class ModulePersistence {
     public static void save(Module module) {
         if (module == null) return;
         try {
-            ConfigSerializer.requestSave(module);
+            ConfigSerializer.requestSave(ModuleConfigView.of(module));
         } catch (RuntimeException | LinkageError failure) {
             DebugLog.error("Failed to schedule module config save: " + module.name(), failure);
         }

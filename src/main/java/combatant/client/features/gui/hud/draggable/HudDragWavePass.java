@@ -16,7 +16,7 @@ import combatant.client.render.engine.postprocess.PostProcessRegionedPass;
 import combatant.client.render.engine.postprocess.PostProcessRenderResult;
 import combatant.client.render.engine.postprocess.PostProcessRegister;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 
 @PostProcessRegister
@@ -43,7 +43,7 @@ public final class HudDragWavePass implements PostProcessRegionedPass {
         float envelope = Math.clamp(phase / 0.12f, 0, 1) * (1 - phase);
         float footprint = Math.max(bounds.width(), bounds.height()) * 0.5f / screenH;
         float thickness = Math.clamp(footprint * 0.6f, 0.04f, 0.15f);
-        NativeDrawScissor region = allowLocalRegion
+        DrawScissor region = allowLocalRegion
                 ? HudDragWaveRegion.resolve(bounds, screenW, screenH, width, height,
                 phase, footprint, thickness) : null;
         if (region != null && region.empty()) return PostProcessRenderResult.NONE;

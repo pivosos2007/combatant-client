@@ -31,6 +31,10 @@ public final class PlayerPoseCapture {
     private static final float FEET_MODEL_Y = 1.501f;
     private static final long STALE_NANOS = 2_000_000_000L;
     private static final int PRUNE_THRESHOLD = 256;
+    private static final ThreadLocal<Vector3f> TRANSFORM_SCRATCH =
+            ThreadLocal.withInitial(Vector3f::new);
+    private static final ThreadLocal<double[]> WORLD_SCRATCH =
+            ThreadLocal.withInitial(() -> new double[3]);
 
     private static volatile boolean active;
     private static WeakReference<ClientLevel> world = new WeakReference<>(null);
@@ -65,8 +69,18 @@ public final class PlayerPoseCapture {
 
         /** World position of a part-local point (blocks). */
         public Vec3 world(Part part, float lx, float ly, float lz) {
-            Vector3f v = part.frame().transformPosition(lx, ly, lz, new Vector3f());
-            return new Vec3(origin.x + v.x, origin.y + v.y, origin.z + v.z);
+            double[] out = WORLD_SCRATCH.get();
+            writeWorld(part, lx, ly, lz, out, 0);
+            return new Vec3(out[0], out[1], out[2]);
+        }
+
+        /** Writes one part-local point transformed into world blocks without temporary vectors. */
+        public void writeWorld(Part part, float lx, float ly, float lz, double[] out, int offset) {
+            Vector3f v = TRANSFORM_SCRATCH.get();
+            part.frame().transformPosition(lx, ly, lz, v);
+            out[offset] = origin.x + v.x;
+            out[offset + 1] = origin.y + v.y;
+            out[offset + 2] = origin.z + v.z;
         }
 
         /**
@@ -74,7 +88,7 @@ public final class PlayerPoseCapture {
          * 1 = x max, 2 = y max, 4 = z max.
          */
         public void corners(Part part, double[] out) {
-            Vector3f v = new Vector3f();
+            Vector3f v = TRANSFORM_SCRATCH.get();
             for (int i = 0; i < 8; i++) {
                 float x = (i & 1) == 0 ? part.minX() : part.maxX();
                 float y = (i & 2) == 0 ? part.minY() : part.maxY();
@@ -135,7 +149,7 @@ public final class PlayerPoseCapture {
         playerModel.setupAnim(state);
 
         Matrix4f pose = matrices.last().pose();
-        Vector3f feet = pose.transformPosition(0.0f, FEET_MODEL_Y, 0.0f, new Vector3f());
+        Vector3f feet = pose.transformPosition(0.0f, FEET_MODEL_Y, 0.0f, TRANSFORM_SCRATCH.get());
         Matrix4f base = new Matrix4f(pose).translateLocal(-feet.x, -feet.y, -feet.z);
 
         Part[] parts = new Part[PartId.values().length];

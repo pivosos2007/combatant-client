@@ -18,7 +18,7 @@ import combatant.client.render.engine.rhi.pipeline.RenderPipelineRegistry;
 import combatant.client.render.engine.rhi.pipeline.RenderPipelineSpec;
 import combatant.client.render.engine.rhi.pipeline.PipelineDomain;
 import combatant.client.render.engine.rhi.resource.ReadOnlyTableArena;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.rhi.shader.AdvancedShaderBackend;
 
 import java.util.ArrayList;
@@ -69,7 +69,7 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
     private final List<ReadOnlyTableArena.Slice> tableLeases;
     public final boolean uiUnderlayReplay;
     /** Optional native per-command scissor in target-local top-left pixel coordinates. */
-    public final @Nullable NativeDrawScissor scissor;
+    public final @Nullable DrawScissor scissor;
 
     private RhiDrawCommand(Builder b, List<RhiColorAttachment> colors) {
         this.label = b.label;
@@ -160,7 +160,7 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
     }
 
     /** Returns an equivalent draw with an explicit native per-command scissor. */
-    public RhiDrawCommand withScissor(@Nullable NativeDrawScissor scissor) {
+    public RhiDrawCommand withScissor(@Nullable DrawScissor scissor) {
         if (java.util.Objects.equals(this.scissor, scissor)) return this;
         Builder copy = builder(label).pipeline(pipeline).pipelineSpec(pipelineSpec)
                 .instanceCount(instanceCount).transform(transform).lineWidth(lineWidth)
@@ -209,9 +209,9 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
 
     /** Mutable builder whose finished command takes immutable copies of its binding lists. */
     public static final class Builder {
-        private final String label;
-        private List<RhiUniformBinding> uniforms;
-        private List<RhiSamplerBinding> samplers;
+        private String label;
+        private ArrayList<RhiUniformBinding> uniforms;
+        private ArrayList<RhiSamplerBinding> samplers;
         private List<ReadOnlyTableArena.Slice> tableLeases;
         private RenderPipeline pipeline;
         private RenderPipelineSpec pipelineSpec;
@@ -226,10 +226,41 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
         private @Nullable Matrix4f transform;
         private float lineWidth = 1.0f;
         private boolean uiUnderlayReplay;
-        private @Nullable NativeDrawScissor scissor;
+        private @Nullable DrawScissor scissor;
 
         private Builder(String label) {
-            this.label = label == null || label.isBlank() ? "combatant-draw" : label;
+            this.label = normalizeLabel(label);
+        }
+
+        /**
+         * Resets this builder for another command while retaining binding list capacity.
+         * Commands already built keep their own copied attachment and binding state.
+         */
+        public Builder reset(String label) {
+            this.label = normalizeLabel(label);
+            if (uniforms != null) uniforms.clear();
+            if (samplers != null) samplers.clear();
+            if (tableLeases instanceof ArrayList<?> clearable) clearable.clear();
+            else tableLeases = null;
+            pipeline = null;
+            pipelineSpec = null;
+            primaryColorView = null;
+            primaryColorClear = OptionalInt.empty();
+            if (extraColorViews != null) extraColorViews.clear();
+            if (extraColorClears != null) extraColorClears.clear();
+            depthAttachment = null;
+            clearDepth = OptionalDouble.empty();
+            mesh = null;
+            instanceCount = 1;
+            transform = null;
+            lineWidth = 1.0f;
+            uiUnderlayReplay = false;
+            scissor = null;
+            return this;
+        }
+
+        private static String normalizeLabel(String label) {
+            return label == null || label.isBlank() ? "combatant-draw" : label;
         }
 
         public Builder pipeline(RenderPipeline pipeline) {
@@ -324,7 +355,7 @@ public final class RhiDrawCommand implements RhiGraphicsCommand {
             return this;
         }
 
-        public Builder scissor(@Nullable NativeDrawScissor scissor) {
+        public Builder scissor(@Nullable DrawScissor scissor) {
             this.scissor = scissor;
             return this;
         }

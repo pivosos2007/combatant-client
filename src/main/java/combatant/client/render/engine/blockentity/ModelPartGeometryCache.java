@@ -30,6 +30,7 @@ public final class ModelPartGeometryCache {
     public static final int DEFAULT_MAX_PARTS = 2_048;
     public static final int DEFAULT_MAX_TOTAL_VERTICES = 65_536;
     private static final int VERTEX_STRIDE = 8;
+    private static final int INITIAL_CAPTURE_VERTICES = 64;
     private static final ModelPartGeometryCache GLOBAL = new ModelPartGeometryCache();
 
     private final int maxParts;
@@ -274,7 +275,7 @@ public final class ModelPartGeometryCache {
 
         Recorder(int maxVertices) {
             this.maxVertices = Math.max(0, maxVertices);
-            int initial = Math.min(Math.max(1, this.maxVertices), 1024);
+            int initial = Math.min(Math.max(1, this.maxVertices), INITIAL_CAPTURE_VERTICES);
             this.buffer = new float[initial * VERTEX_STRIDE];
         }
 

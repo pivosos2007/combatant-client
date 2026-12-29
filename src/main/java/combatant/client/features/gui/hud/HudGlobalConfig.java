@@ -9,7 +9,7 @@ package combatant.client.features.gui.hud;
 
 import combatant.client.config.ConfigSingleton;
 import combatant.client.config.*;
-import combatant.client.features.gui.clickgui.settings.SettingTranslationOwner;
+import combatant.client.config.SettingTranslationOwner;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.config.values.EnumValue;
 import combatant.client.config.values.NumberValue;

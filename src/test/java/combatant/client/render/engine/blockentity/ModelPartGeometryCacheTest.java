@@ -110,6 +110,22 @@ final class ModelPartGeometryCacheTest {
     }
 
     @Test
+    void largePartCaptureGrowsRecorderAndMatchesVanilla() {
+        ModelPartGeometryCache cache = new ModelPartGeometryCache(4, 100_000);
+        List<ModelPart.Cube> cubes = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            cubes.addAll(cubeParts(i * 3f, 0f, 0f, 2f, 2f, 2f));
+        }
+        ModelPart part = new ModelPart(cubes, Map.of());
+        List<Vertex> expected = vanilla(part, rootPose(), LIGHT, OVERLAY, TINT);
+        assertTrue(expected.size() > 64);
+        List<Vertex> retained = cached(cache, part, cubes, rootPose(), LIGHT, OVERLAY, TINT);
+        assertNotNull(retained);
+        assertGeometryEquals(expected, retained);
+        assertTrue(cache.retainedVertices() > 64);
+    }
+
+    @Test
     void lruCapacityEvictionAndClearDropTemplates() {
         ModelPartGeometryCache cache = new ModelPartGeometryCache(2, 100_000);
         List<ModelPart.Cube> cubes = cubeParts(0f, 0f, 0f, 1f, 1f, 1f);

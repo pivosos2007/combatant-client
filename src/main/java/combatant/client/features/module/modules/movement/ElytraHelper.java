@@ -32,8 +32,7 @@ import combatant.client.config.values.NumberValue;
 import combatant.client.events.EventHandler;
 import combatant.client.events.impl.EventSync;
 import combatant.client.events.impl.MovementInputEvent;
-import combatant.client.features.gui.hud.actions.HudAction;
-import combatant.client.features.gui.hud.actions.HudActionRegistry;
+import combatant.client.features.module.hud.HudActionData;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
@@ -51,7 +50,7 @@ import combatant.client.util.pvp.client.CooldownsState;
         displayName = "ElytraHelper",
         category = ModuleCategory.MOVEMENT, subcategory = ModuleSubcategory.BASIC,
         description = "module.elytrahelper.description")
-public class ElytraHelper extends Module {
+public class ElytraHelper extends Module implements HudActionData.ElytraSwapSource, HudActionData.FireworkSource {
 
     private static final String SETTING_AUTO_TAKEOFF = "auto_takeoff";
     private static final String ACTION_SWAP_ELYTRA = "swap_elytra";
@@ -105,18 +104,17 @@ public class ElytraHelper extends Module {
         toggleBind.set(combatant.client.input.InputKeyCatalog.parseValidChord("LEFT_CTRL+R"));
     }
 
-    @HudAction(id = ACTION_SWAP_ELYTRA, label = "Elytra", description = "Swap equipped chest item", icon = "arrow-left-right")
-    public HudActionRegistry.State hudElytra() {
+    @Override
+    public HudActionData.ElytraSwapStatus elytraSwapStatus() {
         LocalPlayer player = client.player;
         boolean equipped = player != null && player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
         boolean swappable = player != null && (equipped
                 ? findPreviousOrAnyChest(player) >= 0 : findElytra(player) >= 0);
-        return new HudActionRegistry.State(new ItemStack(Items.ELYTRA), swappable,
-                equipped && swappable, false, 0.0f);
+        return new HudActionData.ElytraSwapStatus(equipped, swappable);
     }
 
-    @HudAction(id = ACTION_USE_FIREWORK, label = "Firework", description = "Use rocket while gliding", icon = "rocket")
-    public HudActionRegistry.State hudFirework() {
+    @Override
+    public HudActionData.FireworkStatus fireworkStatus() {
         LocalPlayer player = client.player;
         if (player != fireworkHudPlayer) {
             fireworkHudPlayer = player;
@@ -127,7 +125,7 @@ public class ElytraHelper extends Module {
         boolean recentGlide = player != null && lastFireworkGlideTick != Integer.MIN_VALUE
                 && player.tickCount >= lastFireworkGlideTick
                 && player.tickCount - lastFireworkGlideTick <= FIREWORK_HUD_GLIDE_GRACE_TICKS;
-        boolean hasRockets = HudActionRegistry.hasItem(player, Items.FIREWORK_ROCKET);
+        boolean hasRockets = hasItem(player, Items.FIREWORK_ROCKET);
         boolean canTakeoff = player != null && autoTakeoff.get() && !player.isPassenger()
                 && (player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) || findElytra(player) >= 0);
         boolean eligible = hasRockets && (flying || recentGlide || pendingAutoTakeoff
@@ -136,8 +134,17 @@ public class ElytraHelper extends Module {
                 && CooldownsState.MANAGER.isCooling(Items.FIREWORK_ROCKET)
                 || !FireworkUseController.INSTANCE.canPassCooldown(MANUAL_FIREWORK_COOLDOWN_TICKS);
         boolean queued = pendingFirework || queuedFireworkUse;
-        return new HudActionRegistry.State(new ItemStack(Items.FIREWORK_ROCKET), eligible,
-                queued && hasRockets, flying && hasRockets && !cooldown, cooldown ? 1.0f : 0.0f);
+        return new HudActionData.FireworkStatus(eligible, queued && hasRockets,
+                flying && hasRockets && !cooldown, cooldown ? 1.0f : 0.0f);
+    }
+
+    private static boolean hasItem(LocalPlayer player, net.minecraft.world.item.Item item) {
+        if (player == null || item == null) return false;
+        if (player.getOffhandItem().is(item)) return true;
+        for (int slot = 0; slot < 36; slot++) {
+            if (player.getInventory().getItem(slot).is(item)) return true;
+        }
+        return false;
     }
 
     private boolean isRecastActive() {

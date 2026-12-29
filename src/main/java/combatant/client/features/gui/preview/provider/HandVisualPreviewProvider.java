@@ -7,8 +7,8 @@
 
 package combatant.client.features.gui.preview.provider;
 
-import combatant.client.features.gui.clickgui.settings.Setting;
-import combatant.client.features.gui.clickgui.settings.ModuleSettings;
+import combatant.client.features.module.ModuleText;
+
 import combatant.client.features.gui.preview.VisualPreviewControlMode;
 import combatant.client.features.gui.preview.VisualPreviewProvider;
 import combatant.client.features.gui.preview.VisualPreviewSceneContext;
@@ -16,7 +16,6 @@ import combatant.client.features.gui.preview.VisualPreviewInteractionProfile;
 import combatant.client.features.gui.preview.render.VisualPreviewHandRenderer;
 import combatant.client.features.module.Module;
 
-import java.util.List;
 
 public final class HandVisualPreviewProvider implements VisualPreviewProvider {
     private final Module module;
@@ -33,7 +32,7 @@ public final class HandVisualPreviewProvider implements VisualPreviewProvider {
 
     @Override
     public String title() {
-        return module.getDisplayName();
+        return ModuleText.displayName(module);
     }
 
     @Override
@@ -58,11 +57,6 @@ public final class HandVisualPreviewProvider implements VisualPreviewProvider {
         return "viewmodel".equalsIgnoreCase(module.name())
                 ? VisualPreviewInteractionProfile.FIXED
                 : VisualPreviewInteractionProfile.HAND_INSPECTION;
-    }
-
-    @Override
-    public List<Setting> settings() {
-        return ModuleSettings.get(module);
     }
 
     @Override

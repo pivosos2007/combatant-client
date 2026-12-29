@@ -8,6 +8,7 @@
 package combatant.client.features.gui.preview;
 
 import combatant.client.features.module.Module;
+import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.modules.visuals.Chams;
 import combatant.client.features.module.modules.visuals.ViewModel;
 import combatant.client.features.module.modules.visuals.PlayerModel;
@@ -68,6 +69,14 @@ public enum VisualPreviewRegistry {
     public static void unregisterModule(String moduleId) {
         MODULE_PROVIDERS.remove(normalize(moduleId));
         MODULE_ACTIONS.remove(normalize(moduleId));
+    }
+
+    public static List<PreviewAction> actionsFor(String moduleId) {
+        return actions(ModuleManager.get(moduleId));
+    }
+
+    public static boolean openFor(String moduleId, String actionId) {
+        return open(ModuleManager.get(moduleId), actionId);
     }
 
     public static boolean supports(Module module) {

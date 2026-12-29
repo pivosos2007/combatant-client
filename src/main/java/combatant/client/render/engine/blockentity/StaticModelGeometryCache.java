@@ -33,6 +33,7 @@ public final class StaticModelGeometryCache {
     private static final int MAX_PARTS = 4_096;
     private static final int PART_FIELDS = 11;
     private static final int VERTEX_STRIDE = 8;
+    private static final int INITIAL_CAPTURE_VERTICES = 64;
     private static final StaticModelGeometryCache GLOBAL = new StaticModelGeometryCache();
     private static boolean capturingTemplate;
 
@@ -344,7 +345,7 @@ public final class StaticModelGeometryCache {
 
         Recorder(int maxVertices) {
             this.maxVertices = Math.max(0, maxVertices);
-            this.buffer = new float[Math.min(Math.max(1, this.maxVertices), 1024) * VERTEX_STRIDE];
+            this.buffer = new float[Math.min(Math.max(1, this.maxVertices), INITIAL_CAPTURE_VERTICES) * VERTEX_STRIDE];
         }
 
         @Override

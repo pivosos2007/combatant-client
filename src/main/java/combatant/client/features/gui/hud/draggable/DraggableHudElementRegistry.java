@@ -7,7 +7,6 @@
 
 package combatant.client.features.gui.hud.draggable;
 
-import combatant.client.config.ConfigSingleton;
 import combatant.client.render.engine.hud.HudRenderSpace;
 import combatant.client.features.gui.chat.BetterChatRenderer;
 import combatant.client.features.gui.hud.*;
@@ -31,7 +30,6 @@ import net.minecraft.client.gui.screens.ChatScreen;
 /**
  * Registry of HUD elements with drag support when chat is open.
  */
-@ConfigSingleton
 public enum DraggableHudElementRegistry {
     ;
 
@@ -269,11 +267,9 @@ public enum DraggableHudElementRegistry {
             }
         }
 
-        boolean clickGuiOwnsInput = forceVisible
-                && ClientScreen.current() instanceof combatant.client.features.gui.clickgui.ClickGuiScreen;
-        if (!clickGuiOwnsInput) renderDragOverlay(renderer, textRenderer, screenW, screenH);
+        renderDragOverlay(renderer, textRenderer, screenW, screenH);
         BetterChatRenderer.renderCapturedTooltip(ctx);
-        if (phase == HudAnchor.AFTER_SUBTITLES && !clickGuiOwnsInput) {
+        if (phase == HudAnchor.AFTER_SUBTITLES) {
             float uiScale = HudScale.scale(fbw, fbh);
             handleDragging(mc, screenW, screenH, uiScale);
         }

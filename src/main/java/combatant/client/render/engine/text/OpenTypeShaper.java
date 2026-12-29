@@ -175,6 +175,8 @@ public final class OpenTypeShaper {
     /** Borrowed immutable glyph data. The lease must close on the acquiring thread. */
     public static final class ShapedRun implements AutoCloseable {
         private final Layout layout;
+        private final MemorySegment data;
+        private final long address;
         private final Runnable release;
         private final Thread owner = Thread.currentThread();
         private boolean closed;
@@ -182,6 +184,9 @@ public final class OpenTypeShaper {
         ShapedRun(Layout layout, Runnable release) {
             this.layout = layout;
             this.release = release;
+            MemorySegment segment = layout.data();
+            this.data = segment;
+            this.address = segment.isNative() ? segment.address() : 0L;
         }
 
         private void requireOpen() {
@@ -194,18 +199,35 @@ public final class OpenTypeShaper {
             return (long) index * STRIDE;
         }
 
+        private int intAt(long offset) {
+            return address != 0L ? org.lwjgl.system.MemoryUtil.memGetInt(address + offset)
+                    : data.get(ValueLayout.JAVA_INT, offset);
+        }
+
+        private double doubleAt(long offset) {
+            return address != 0L ? org.lwjgl.system.MemoryUtil.memGetDouble(address + offset)
+                    : data.get(ValueLayout.JAVA_DOUBLE, offset);
+        }
+
         public String text() { requireOpen(); return layout.text(); }
         public int glyphCount() { requireOpen(); return layout.count(); }
         public double advance() { requireOpen(); return layout.advance(); }
         public LineMetrics metrics() { requireOpen(); return layout.metrics(); }
-        public int glyphId(int i) { return layout.data().get(ValueLayout.JAVA_INT, offset(i)); }
-        public int codePoint(int i) { return layout.data().get(ValueLayout.JAVA_INT, offset(i) + 4); }
-        public int cluster(int i) { return layout.data().get(ValueLayout.JAVA_INT, offset(i) + 8); }
-        public int codePointIndex(int i) { return layout.data().get(ValueLayout.JAVA_INT, offset(i) + 12); }
-        public double x(int i) { return layout.data().get(ValueLayout.JAVA_DOUBLE, offset(i) + 16); }
-        public double y(int i) { return layout.data().get(ValueLayout.JAVA_DOUBLE, offset(i) + 24); }
-        public double advanceX(int i) { return layout.data().get(ValueLayout.JAVA_DOUBLE, offset(i) + 32); }
-        public double advanceY(int i) { return layout.data().get(ValueLayout.JAVA_DOUBLE, offset(i) + 40); }
+        public int glyphId(int i) { return intAt(offset(i)); }
+        public int codePoint(int i) { return intAt(offset(i) + 4); }
+        public int cluster(int i) { return intAt(offset(i) + 8); }
+        public int codePointIndex(int i) { return intAt(offset(i) + 12); }
+        public double x(int i) { return doubleAt(offset(i) + 16); }
+        public double y(int i) { return doubleAt(offset(i) + 24); }
+        public double advanceX(int i) { return doubleAt(offset(i) + 32); }
+        public double advanceY(int i) { return doubleAt(offset(i) + 40); }
+
+        // Package-internal tight loops validate the lease once through glyphCount()/advance().
+        int rawGlyphId(int i) { return intAt((long) i * STRIDE); }
+        int rawCodePoint(int i) { return intAt((long) i * STRIDE + 4); }
+        int rawCodePointIndex(int i) { return intAt((long) i * STRIDE + 12); }
+        double rawX(int i) { return doubleAt((long) i * STRIDE + 16); }
+        double rawY(int i) { return doubleAt((long) i * STRIDE + 24); }
 
         @Override public void close() {
             if (closed) return;

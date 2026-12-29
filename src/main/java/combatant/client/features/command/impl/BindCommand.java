@@ -7,6 +7,8 @@
 
 package combatant.client.features.command.impl;
 
+import combatant.client.features.module.ModuleText;
+
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import combatant.client.features.command.ClientCommand;
@@ -46,7 +48,7 @@ public final class BindCommand implements ClientCommand {
 
     private void showBind(CommandContext ctx) {
         Module module = ctx.argument("module", Module.class);
-        CommandOutput.send(module.getDisplayName() + " bind: " + module.toggleBind().serialized());
+        CommandOutput.send(ModuleText.displayName(module) + " bind: " + module.toggleBind().serialized());
     }
 
     private void setBind(CommandContext ctx) {
@@ -55,11 +57,11 @@ public final class BindCommand implements ClientCommand {
         String serialized = InputKeyCatalog.serializeChord(chord.keys());
         var result = module.toggleBind().set(chord);
         if (result.isRejected()) {
-            CommandOutput.error("Could not bind " + module.getDisplayName() + ": " + result.reason());
+            CommandOutput.error("Could not bind " + ModuleText.displayName(module) + ": " + result.reason());
             return;
         }
         if (result.isApplied()) module.saveConfig();
-        CommandOutput.success(module.getDisplayName() + " bound to " + serialized);
+        CommandOutput.success(ModuleText.displayName(module) + " bound to " + serialized);
     }
 
     private static void listBinds() {
@@ -72,7 +74,7 @@ public final class BindCommand implements ClientCommand {
         }
         CommandOutput.send("Module binds: " + bound.size());
         for (Module module : bound) {
-            CommandOutput.send(module.getDisplayName() + " - " + module.toggleBind().serialized());
+            CommandOutput.send(ModuleText.displayName(module) + " - " + module.toggleBind().serialized());
         }
     }
 }

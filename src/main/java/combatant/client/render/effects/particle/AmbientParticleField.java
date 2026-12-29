@@ -15,7 +15,6 @@ import combatant.client.render.engine.renderer.Renderer3D;
 import combatant.client.render.engine.uniform.MeshBuilder;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
-import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
@@ -38,8 +37,12 @@ public final class AmbientParticleField {
     private static final int ATLAS_CELL = 128;
     private static final int DASH_STATIONS = 7;
     private static final double TICK_SECONDS = 0.05;
+    static final int MAX_POOLED_SPRITES = 1500;
+    static final int MAX_POOLED_DASHES = 220;
     private final ArrayList<Sprite> sprites = new ArrayList<>();
     private final ArrayList<Dash> dashes = new ArrayList<>();
+    private final ArrayList<Sprite> spritePool = new ArrayList<>();
+    private final ArrayList<Dash> dashPool = new ArrayList<>();
     private final Map<Long, List<AABB>> collisionShapes = new HashMap<>();
     private static final List<AABB> UNLOADED = List.of(new AABB(0, 0, 0, 1, 1, 1));
     private final int[] stripIndices = new int[DASH_STATIONS * 4];
@@ -76,8 +79,8 @@ public final class AmbientParticleField {
                                double spread, boolean motionOnly) {}
 
     public void clear() {
-        sprites.clear();
-        dashes.clear();
+        for (int index = sprites.size() - 1; index >= 0; index--) recycleSprite(sprites.remove(index));
+        for (int index = dashes.size() - 1; index >= 0; index--) recycleDash(dashes.remove(index));
         collisionShapes.clear();
         hasLastPosition = false;
         lastPositionX = 0.0;
@@ -132,15 +135,15 @@ public final class AmbientParticleField {
             Sprite sprite = sprites.get(index);
             if (sprite.dead || now - sprite.born >= sprite.fadeNanos * 2
                     || sprite.kinematics.distanceSquaredTo(centerX, centerY, centerZ) > maxDistanceSq) {
-                sprites.remove(index);
+                recycleSprite(sprites.remove(index));
             }
         }
-        while (sprites.size() > settings.limit) sprites.removeLast();
+        while (sprites.size() > settings.limit) recycleSprite(sprites.removeLast());
         for (int index = 0; index < sprites.size(); index++) {
             sprites.get(index).step(this, level, accelerationX, accelerationY, accelerationZ, settings.collision);
         }
         for (int index = sprites.size() - 1; index >= 0; index--) {
-            if (sprites.get(index).dead) sprites.remove(index);
+            if (sprites.get(index).dead) recycleSprite(sprites.remove(index));
         }
         ThreadLocalRandom random = ThreadLocalRandom.current();
         for (int i = 0; i < settings.attempts && sprites.size() < settings.limit; i++) {
@@ -158,9 +161,11 @@ public final class AmbientParticleField {
             double velocityX = random.nextDouble(-0.04, 0.04) * settings.motion;
             double velocityY = random.nextDouble(0, 0.05) * settings.motion;
             double velocityZ = random.nextDouble(-0.04, 0.04) * settings.motion;
-            sprites.add(new Sprite(px, py, pz, velocityX, velocityY, velocityZ, now,
+            Sprite sprite = spritePool.isEmpty() ? new Sprite() : spritePool.removeLast();
+            sprite.reset(px, py, pz, velocityX, velocityY, velocityZ, now,
                     settings.fadeMs * 1_000_000L, texture, random.nextFloat() * (float) Math.PI,
-                    random.nextInt(360)));
+                    random.nextInt(360));
+            sprites.add(sprite);
         }
     }
 
@@ -193,10 +198,10 @@ public final class AmbientParticleField {
             Dash dash = dashes.get(index);
             if (dash.age >= dash.life
                     || dash.kinematics.distanceSquaredTo(centerX, centerY, centerZ) > limitSq) {
-                dashes.remove(index);
+                recycleDash(dashes.remove(index));
             }
         }
-        while (dashes.size() > settings.count) dashes.removeLast();
+        while (dashes.size() > settings.count) recycleDash(dashes.removeLast());
         int missing = Math.max(0, Math.round(settings.count * intensity) - dashes.size());
         if (missing == 0) { emissionCredit = 0; return; }
         emissionCredit += missing * 5.5 * TICK_SECONDS;
@@ -240,12 +245,30 @@ public final class AmbientParticleField {
             double travelSpeed = (7 + speed * 2.4) * settings.speed;
             double length = 1.7 * settings.length * random.nextDouble(0.5, 1.6) * (0.65 + intensity * 0.55);
             double life = Math.clamp((ahead + settings.radius * 1.45 + length) / Math.max(1, travelSpeed), 0.35, 3);
-            dashes.add(new Dash(px, py, pz, directionX, directionY, directionZ,
+            Dash dash = dashPool.isEmpty() ? new Dash() : dashPool.removeLast();
+            dash.reset(px, py, pz, directionX, directionY, directionZ,
                     travelSpeed * random.nextDouble(0.82, 1.24), length,
                     0.022 * settings.width * random.nextDouble(0.55, 1.5), random.nextFloat(0.55f, 1),
-                    random.nextFloat(0.16f, 0.36f), life, random.nextInt(360)));
+                    random.nextFloat(0.16f, 0.36f), life, random.nextInt(360));
+            dashes.add(dash);
             emitted++;
         }
+    }
+
+    private void recycleSprite(Sprite sprite) {
+        if (sprite != null && spritePool.size() < MAX_POOLED_SPRITES) spritePool.add(sprite);
+    }
+
+    private void recycleDash(Dash dash) {
+        if (dash != null && dashPool.size() < MAX_POOLED_DASHES) dashPool.add(dash);
+    }
+
+    int pooledSpriteCount() {
+        return spritePool.size();
+    }
+
+    int pooledDashCount() {
+        return dashPool.size();
     }
 
     public void renderSprites(Renderer3D renderer, boolean depth, float partial, float size,
@@ -481,22 +504,29 @@ public final class AmbientParticleField {
         return false;
     }
 
-    private static final class Sprite {
+    static final class Sprite {
         private final ParticleKinematics kinematics = new ParticleKinematics();
-        private final long born, fadeNanos;
-        private final int texture, phase;
-        private final float angle;
+        private long born, fadeNanos;
+        private int texture, phase;
+        private float angle;
         private boolean dead, stuck;
 
-        private Sprite(double x, double y, double z, double velocityX, double velocityY, double velocityZ,
-                       long born, long fadeNanos, int texture, float angle, int phase) {
+        Sprite() {
+        }
+
+        private void reset(double x, double y, double z, double velocityX, double velocityY, double velocityZ,
+                           long born, long fadeNanos, int texture, float angle, int phase) {
             kinematics.resetPosition(x, y, z);
+            kinematics.resetRotation(0.0, 0.0, 0.0);
             kinematics.setVelocity(velocityX, velocityY, velocityZ);
+            kinematics.setAngularVelocity(0.0, 0.0, 0.0);
             this.born = born;
             this.fadeNanos = fadeNanos;
             this.texture = texture;
             this.angle = angle;
             this.phase = phase;
+            this.dead = false;
+            this.stuck = false;
         }
 
         private void step(AmbientParticleField field, ClientLevel level,
@@ -577,18 +607,21 @@ public final class AmbientParticleField {
         }
     }
 
-    private static final class Dash {
+    static final class Dash {
         private final ParticleKinematics kinematics = new ParticleKinematics();
-        private final double directionX, directionY, directionZ;
-        private final double length, width, life;
-        private final float brightness, belly;
-        private final int phase;
+        private double directionX, directionY, directionZ;
+        private double length, width, life;
+        private float brightness, belly;
+        private int phase;
         private double age;
 
-        private Dash(double positionX, double positionY, double positionZ,
-                     double directionX, double directionY, double directionZ,
-                     double speed, double length, double width,
-                     float brightness, float belly, double life, int phase) {
+        Dash() {
+        }
+
+        private void reset(double positionX, double positionY, double positionZ,
+                           double directionX, double directionY, double directionZ,
+                           double speed, double length, double width,
+                           float brightness, float belly, double life, int phase) {
             kinematics.resetPosition(positionX, positionY, positionZ);
             double step = speed * TICK_SECONDS;
             kinematics.setVelocity(directionX * step, directionY * step, directionZ * step);
@@ -601,6 +634,7 @@ public final class AmbientParticleField {
             this.belly = belly;
             this.life = life;
             this.phase = phase;
+            this.age = 0.0;
         }
 
         private void step() {

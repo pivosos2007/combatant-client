@@ -40,6 +40,7 @@ public final class FailureRegistry {
     private final IdentityHashMap<Object, Failure> active = new IdentityHashMap<>();
     private final LinkedHashMap<Long, Failure> history = new LinkedHashMap<>();
     private volatile boolean hasActiveFailures;
+    private volatile IdentityHashMap<Object, Failure> activeView = new IdentityHashMap<>();
     private long nextId;
 
     public synchronized Failure report(Object key, Scope scope, String owner, String component,
@@ -74,9 +75,7 @@ public final class FailureRegistry {
 
     public Failure snapshot(Object key) {
         if (!hasActiveFailures) return null;
-        synchronized (this) {
-            return active.get(key);
-        }
+        return activeView.get(key);
     }
     public synchronized Failure byId(long id) {
         Failure historical = history.get(id);
@@ -88,23 +87,17 @@ public final class FailureRegistry {
     public synchronized List<Failure> history() { return List.copyOf(new ArrayList<>(history.values())); }
     public boolean blocked(Object key) {
         if (!hasActiveFailures) return false;
-        synchronized (this) {
-            Failure failure = active.get(key);
-            return failure != null && failure.blocked();
-        }
+        Failure failure = activeView.get(key);
+        return failure != null && failure.blocked();
     }
     public boolean healthy(Object key) {
         if (!hasActiveFailures) return true;
-        synchronized (this) {
-            return !active.containsKey(key);
-        }
+        return !activeView.containsKey(key);
     }
     public boolean current(Object key, long id) {
         if (!hasActiveFailures) return false;
-        synchronized (this) {
-            Failure failure = active.get(key);
-            return failure != null && failure.id() == id;
-        }
+        Failure failure = activeView.get(key);
+        return failure != null && failure.id() == id;
     }
     public synchronized Failure quarantine(Object key) { return transition(key, State.FAILED, State.QUARANTINED); }
     public synchronized Failure beginRecovery(Object key) { return transition(key, State.QUARANTINED, State.RECOVERING); }
@@ -114,18 +107,18 @@ public final class FailureRegistry {
         if (failure == null || failure.state() != State.RECOVERING) return false;
         recordHistory(failure.withState(State.HEALTHY));
         active.remove(key);
-        hasActiveFailures = !active.isEmpty();
+        publishActiveView();
         return true;
     }
     public synchronized Failure forget(Object key) {
         Failure failure = active.remove(key);
-        hasActiveFailures = !active.isEmpty();
+        publishActiveView();
         if (failure != null) recordHistory(failure);
         return failure;
     }
     public synchronized void clear() {
         active.clear();
-        hasActiveFailures = false;
+        publishActiveView();
         history.clear();
     }
 
@@ -138,8 +131,12 @@ public final class FailureRegistry {
     }
     private void publish(Object key, Failure failure) {
         active.put(key, failure);
-        hasActiveFailures = true;
+        publishActiveView();
         recordHistory(failure);
+    }
+    private void publishActiveView() {
+        activeView = new IdentityHashMap<>(active);
+        hasActiveFailures = !active.isEmpty();
     }
     private void recordHistory(Failure failure) {
         history.put(failure.id(), failure);

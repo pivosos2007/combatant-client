@@ -70,7 +70,7 @@ final class UiMaterialResourceOwnershipTest {
             var replay = view(GpuFormat.RGBA8_UNORM, 320, 180);
             var rhi = backend(resources);
             var published = new ArrayList<SampledTextureBinding>();
-            UiNativeTablePaint.appendTexturedMaterial(rhi, bound, color, replay, () -> true, () -> {
+            UiTablePaint.appendTexturedMaterial(rhi, bound, color, replay, () -> true, () -> {
                 // Registration disappears after native acquisition and before command publication.
                 registration.close();
                 registry.registerScoped("test", UiAssetKind.TEXTURE, nextOwner, replacement);
@@ -87,7 +87,7 @@ final class UiMaterialResourceOwnershipTest {
             assertEquals(0, replacement.acquired, "no foreign replacement resource is acquired");
             assertFalse(resources.hasPendingFrameResources(), "refused transfer must not retire pins");
 
-            UiNativeTablePaint.appendTexturedMaterial(rhi, bound, color, replay, () -> true, bindings -> {
+            UiTablePaint.appendTexturedMaterial(rhi, bound, color, replay, () -> true, bindings -> {
                 published.addAll(bindings);
                 return true;
             });
@@ -115,7 +115,7 @@ final class UiMaterialResourceOwnershipTest {
             var color = view(GpuFormat.RGBA8_UNORM, 320, 180);
             var replay = view(GpuFormat.RGBA8_UNORM, 320, 180);
             var rhi = backend(resources);
-            UiNativeTablePaint.appendTexturedMaterial(rhi, bound, color, replay, () -> true, bindings -> {
+            UiTablePaint.appendTexturedMaterial(rhi, bound, color, replay, () -> true, bindings -> {
                 published.addAll(bindings);
                 return true;
             });
@@ -148,7 +148,7 @@ final class UiMaterialResourceOwnershipTest {
             List<SampledTextureBinding> replayCommands = new ArrayList<>();
             for (int i = 0; i < 2; i++) {
                 int command = i;
-                UiNativeTablePaint.appendTexturedMaterial(rhi, bound, color, replay, () -> true, bindings -> {
+                UiTablePaint.appendTexturedMaterial(rhi, bound, color, replay, () -> true, bindings -> {
                     primary.addAll(bindings);
                     replayCommands.addAll(bindings);
                     provider.events.add("publish-" + command);
@@ -209,7 +209,7 @@ final class UiMaterialResourceOwnershipTest {
             var bound = resolve(retained(registry, 2), registry, new UiScopedAssetTextureAccess(registry));
             assertNotNull(bound);
             var published = new ArrayList<SampledTextureBinding>();
-            UiNativeTablePaint.appendTexturedMaterial(backend(resources), bound,
+            UiTablePaint.appendTexturedMaterial(backend(resources), bound,
                     view(GpuFormat.RGBA8_UNORM, 320, 180), null, () -> true, bindings -> {
                         published.addAll(bindings);
                         return true;
@@ -235,7 +235,7 @@ final class UiMaterialResourceOwnershipTest {
             var failure = new IllegalStateException("failed before transfer");
             var published = new ArrayList<SampledTextureBinding>();
             assertSame(failure, assertThrows(IllegalStateException.class,
-                    () -> UiNativeTablePaint.appendTexturedMaterial(backend(resources), bound,
+                    () -> UiTablePaint.appendTexturedMaterial(backend(resources), bound,
                             view(GpuFormat.RGBA8_UNORM, 320, 180), null, () -> true,
                             () -> { throw failure; }, bindings -> {
                                 published.addAll(bindings);
@@ -260,7 +260,7 @@ final class UiMaterialResourceOwnershipTest {
             var failure = new IllegalArgumentException("failed after transfer");
             var published = new ArrayList<SampledTextureBinding>();
             assertSame(failure, assertThrows(IllegalArgumentException.class,
-                    () -> UiNativeTablePaint.appendTexturedMaterial(backend(resources), bound,
+                    () -> UiTablePaint.appendTexturedMaterial(backend(resources), bound,
                             view(GpuFormat.RGBA8_UNORM, 320, 180),
                             view(GpuFormat.RGBA8_UNORM, 320, 180), () -> true, bindings -> {
                                 published.addAll(bindings);
@@ -296,7 +296,7 @@ final class UiMaterialResourceOwnershipTest {
             assertNotNull(bound);
             var color = view(GpuFormat.RGBA8_UNORM, 320, 180);
             var published = new ArrayList<SampledTextureBinding>();
-            UiNativeTablePaint.appendTexturedMaterial(backend(resources), bound, color,
+            UiTablePaint.appendTexturedMaterial(backend(resources), bound, color,
                     view(GpuFormat.RGBA8_UNORM, 320, 180), () -> true, color::close, bindings -> {
                         published.addAll(bindings);
                         return true;

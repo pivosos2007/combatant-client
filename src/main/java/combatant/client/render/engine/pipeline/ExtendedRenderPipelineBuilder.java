@@ -256,7 +256,7 @@ public class ExtendedRenderPipelineBuilder {
             combatantPipeline.combatant$setContract(contract);
             combatantPipeline.combatant$setMetadata(metadata);
         }
-        RenderPipelineRegistry.global().registerNative(pipeline, metadata);
+        RenderPipelineRegistry.global().registerPipeline(pipeline, metadata);
         return pipeline;
     }
 

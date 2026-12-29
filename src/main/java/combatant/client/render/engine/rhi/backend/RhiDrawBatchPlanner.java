@@ -16,7 +16,7 @@ import combatant.client.render.engine.rhi.RhiColorAttachment;
 import combatant.client.render.engine.rhi.RhiSamplerBinding;
 import combatant.client.render.engine.rhi.RhiUniformBinding;
 import combatant.client.render.engine.rhi.RenderPassCompatibility;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4fc;
 
@@ -62,7 +62,7 @@ public final class RhiDrawBatchPlanner {
                                @Nullable IndexType indexType,
                                float lineWidth,
                                @Nullable Matrix4fc transform,
-                               @Nullable NativeDrawScissor scissor,
+                               @Nullable DrawScissor scissor,
                                List<RhiUniformBinding> uniforms,
                                List<RhiSamplerBinding> samplers,
                                int instanceCount,
@@ -74,7 +74,7 @@ public final class RhiDrawBatchPlanner {
 
         /** Builds a narrow key from borrowable mesh fields without retaining them. */
         public static MultiDrawKey of(GpuMeshHandle mesh, RenderPipeline pipeline, float lineWidth,
-                                      @Nullable Matrix4fc transform, @Nullable NativeDrawScissor scissor,
+                                      @Nullable Matrix4fc transform, @Nullable DrawScissor scissor,
                                       List<RhiUniformBinding> uniforms, List<RhiSamplerBinding> samplers,
                                       int instanceCount) {
             Objects.requireNonNull(mesh, "mesh");
@@ -106,7 +106,7 @@ public final class RhiDrawBatchPlanner {
                                      @Nullable GpuMeshHandle mesh,
                                      float lineWidth,
                                      @Nullable Matrix4fc transform,
-                                     @Nullable NativeDrawScissor scissor,
+                                     @Nullable DrawScissor scissor,
                                      @Nullable List<RhiUniformBinding> uniforms,
                                      @Nullable List<RhiSamplerBinding> samplers,
                                      int instanceCount,
@@ -114,7 +114,7 @@ public final class RhiDrawBatchPlanner {
                                      @Nullable GpuMeshHandle nextMesh,
                                      float nextLineWidth,
                                      @Nullable Matrix4fc nextTransform,
-                                     @Nullable NativeDrawScissor nextScissor,
+                                     @Nullable DrawScissor nextScissor,
                                      @Nullable List<RhiUniformBinding> nextUniforms,
                                      @Nullable List<RhiSamplerBinding> nextSamplers,
                                      int nextInstanceCount) {
@@ -132,7 +132,7 @@ public final class RhiDrawBatchPlanner {
                                              @Nullable IndexType indexType,
                                              float lineWidth,
                                              @Nullable Matrix4fc transform,
-                                             @Nullable NativeDrawScissor scissor,
+                                             @Nullable DrawScissor scissor,
                                              @Nullable List<RhiUniformBinding> uniforms,
                                              @Nullable List<RhiSamplerBinding> samplers,
                                              int instanceCount,
@@ -143,7 +143,7 @@ public final class RhiDrawBatchPlanner {
                                              @Nullable IndexType nextIndexType,
                                              float nextLineWidth,
                                              @Nullable Matrix4fc nextTransform,
-                                             @Nullable NativeDrawScissor nextScissor,
+                                             @Nullable DrawScissor nextScissor,
                                              @Nullable List<RhiUniformBinding> nextUniforms,
                                              @Nullable List<RhiSamplerBinding> nextSamplers,
                                              int nextInstanceCount,

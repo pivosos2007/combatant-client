@@ -22,7 +22,7 @@ import combatant.client.render.engine.postprocess.PostProcessRenderResult;
 import combatant.client.render.engine.postprocess.WorldPostProcessRegion;
 import combatant.client.render.engine.rhi.FullscreenDrawCommand;
 import combatant.client.render.engine.rhi.resource.TransientTargetDescriptor;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.uniform.ShaderUniformBindings;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -78,10 +78,10 @@ public record RiftBatch(List<Rift> rifts, Settings settings) {
         if (!matrices.copyInverseViewProjection(CombatantWorldMatrices.Projection.RENDER, INVERSE_VIEW_PROJECTION)) {
             return PostProcessRenderResult.NONE;
         }
-        NativeDrawScissor region = null;
+        DrawScissor region = null;
         if (allowLocalRegion && matrices.copyViewProjection(CombatantWorldMatrices.Projection.RENDER, VIEW_PROJECTION)) {
             boolean bounded = true;
-            NativeDrawScissor union = null;
+            DrawScissor union = null;
             for (Rift rift : rifts) {
                 double extent = RiftGeometry.extent(rift.radius(), settings.chaos(), settings.width());
                 double horizontal = Math.max(0.0, extent) * 2.0
@@ -93,7 +93,7 @@ public record RiftBatch(List<Rift> rifts, Settings settings) {
                     break;
                 }
                 double cx = rift.center().x, cy = rift.center().y, cz = rift.center().z;
-                NativeDrawScissor piece = WorldPostProcessRegion.project(
+                DrawScissor piece = WorldPostProcessRegion.project(
                         VIEW_PROJECTION, camera,
                         cx - horizontal, cy - 0.5, cz - horizontal,
                         cx + horizontal, cy + heightExtent, cz + horizontal,
@@ -118,9 +118,11 @@ public record RiftBatch(List<Rift> rifts, Settings settings) {
                 .vec4("u_DepthTransform", zeroToOne ? 1 : 2, zeroToOne ? 0 : -1, settings.depthTest ? 1 : 0, settings.refraction);
         for (int i = 0; i < rifts.size(); i++) {
             Rift rift = rifts.get(i);
-            Vec3 center = rift.center.subtract(camera);
             int start = i * 6;
-            HEADER.vec4("u_Rifts", start, (float) center.x, (float) center.y, (float) center.z, rift.radius)
+            HEADER.vec4("u_Rifts", start,
+                            (float) (rift.center.x - camera.x),
+                            (float) (rift.center.y - camera.y),
+                            (float) (rift.center.z - camera.z), rift.radius)
                     .vec4("u_Rifts", start + 1, rift.progress, rift.envelope, rift.age,
                             RiftGeometry.extent(rift.radius, settings.chaos, settings.width));
             color(start + 2, rift.color0); color(start + 3, rift.color1);
@@ -138,7 +140,7 @@ public record RiftBatch(List<Rift> rifts, Settings settings) {
         }
         GpuBufferSlice a = A.upload(1), b = B.upload(1);
         GpuTextureView glow = null;
-        NativeDrawScissor glowRegion = null;
+        DrawScissor glowRegion = null;
         if (settings.glow > 0 && settings.height > 0) {
             var target = CombatantRenderSystem.resources().frameTransient(new TransientTargetDescriptor(
                     "combatant-jump-rift-glow", GLOW_RESOLUTION.reducedExtent(width),
@@ -165,7 +167,7 @@ public record RiftBatch(List<Rift> rifts, Settings settings) {
 
     private static void draw(PostProcessExecutionContext execution, GpuTextureView target, GpuTextureView depth,
                              GpuTextureView glow, GpuBufferSlice header, GpuBufferSlice a, GpuBufferSlice b,
-                             NativeDrawScissor scissor) {
+                             DrawScissor scissor) {
         execution.rhi().drawFullscreen(FullscreenDrawCommand.builder("Combatant jump rift")
                 .colorAttachment(target)
                 .pipeline(target.texture().getFormat() == GpuFormat.RGBA16_FLOAT

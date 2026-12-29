@@ -85,13 +85,13 @@ final class UiScriptSurfaceOwnerLifecycleTest {
         }
     }
 
-    private static Object pendingNativeCommit(CachedUiScriptRuntime cached) {
+    private static Object pendingCommit(CachedUiScriptRuntime cached) {
         try {
             var states = CachedUiScriptRuntime.class.getDeclaredField("states");
             states.setAccessible(true);
             var state = ((Map<?, ?>) states.get(cached)).get(DOCUMENT);
             if (state == null) return null;
-            var pending = state.getClass().getDeclaredField("pendingNativeCommit");
+            var pending = state.getClass().getDeclaredField("pendingCommit");
             pending.setAccessible(true);
             return pending.get(state);
         } catch (ReflectiveOperationException failure) {
@@ -390,7 +390,7 @@ final class UiScriptSurfaceOwnerLifecycleTest {
                 intensity.set(.75d);
                 await(() -> {
                     pump.get();
-                    return pendingNativeCommit(cached) != null
+                    return pendingCommit(cached) != null
                             && cached.ownerProgress(DOCUMENT).applied() == predecessor
                             ? Boolean.TRUE : null;
                 });

@@ -18,8 +18,9 @@ import combatant.client.config.values.StringValue;
 import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
+import combatant.client.features.module.ModuleManager;
 import combatant.client.features.module.ModuleSubcategory;
-import combatant.client.features.module.Modules;
+import combatant.client.runtime.RuntimeGate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
@@ -52,6 +53,25 @@ public final class NameProtect extends Module {
     private long snapshotTick = Long.MIN_VALUE;
     private String snapshotSignature = "";
     private volatile long revision = 1L;
+    private static final int DISPLAY_CACHE_SIZE = 512;
+    private final String[] displayCacheInputs = new String[DISPLAY_CACHE_SIZE];
+    private final String[] displayCacheOutputs = new String[DISPLAY_CACHE_SIZE];
+    private final Snapshot[] displayCacheSnapshots = new Snapshot[DISPLAY_CACHE_SIZE];
+    private static volatile NameProtect cachedModule;
+    private static volatile long cachedModuleRevision = Long.MIN_VALUE;
+
+    private static NameProtect currentModule() {
+        if (!RuntimeGate.canRunModules()) return null;
+        long moduleRevision = ModuleManager.registrationRevision();
+        NameProtect cached = cachedModule;
+        if (cached != null && cachedModuleRevision == moduleRevision) return cached;
+        NameProtect found = ModuleManager.get(NameProtect.class);
+        if (found != null) {
+            cachedModuleRevision = moduleRevision;
+            cachedModule = found;
+        }
+        return found;
+    }
 
     public enum State {
         RAW,
@@ -78,14 +98,14 @@ public final class NameProtect extends Module {
 
     public static String apply(String text, State state) {
         if (text == null || text.isEmpty() || state == State.RAW) return text;
-        NameProtect module = Modules.get(NameProtect.class);
+        NameProtect module = currentModule();
         if (module == null || !module.isEnabled()) return text;
         return module.replace(text);
     }
 
     public static DisplayMapping mapDisplay(String text) {
         if (text == null) return new DisplayMapping("", new int[]{0});
-        NameProtect module = Modules.get(NameProtect.class);
+        NameProtect module = currentModule();
         if (module == null || !module.isEnabled() || text.isEmpty()) {
             return DisplayMapping.identity(text);
         }
@@ -93,7 +113,7 @@ public final class NameProtect extends Module {
     }
 
     public static long revision() {
-        NameProtect module = Modules.get(NameProtect.class);
+        NameProtect module = currentModule();
         if (module == null || !module.isEnabled()) return 0L;
         module.currentSnapshot();
         return module.revision;
@@ -102,17 +122,32 @@ public final class NameProtect extends Module {
     private String replace(String text) {
         Snapshot current = currentSnapshot();
         if (current.pattern == null) return text;
+        int hash = text.hashCode();
+        int slot = (hash ^ (hash >>> 16)) & (DISPLAY_CACHE_SIZE - 1);
+        if (displayCacheSnapshots[slot] == current) {
+            String cachedInput = displayCacheInputs[slot];
+            if (cachedInput == text || cachedInput != null && cachedInput.hashCode() == hash && cachedInput.equals(text)) {
+                return displayCacheOutputs[slot];
+            }
+        }
         Matcher matcher = current.pattern.matcher(text);
-        if (!matcher.find()) return text;
-
-        StringBuilder out = new StringBuilder(text.length());
-        int last = 0;
-        do {
-            String replacement = current.replacements.get(matcher.group(1).toLowerCase(Locale.ROOT));
-            out.append(text, last, matcher.start()).append(replacement != null ? replacement : matcher.group(1));
-            last = matcher.end();
-        } while (matcher.find());
-        return out.append(text, last, text.length()).toString();
+        String result;
+        if (!matcher.find()) {
+            result = text;
+        } else {
+            StringBuilder out = new StringBuilder(text.length());
+            int last = 0;
+            do {
+                String replacement = current.replacements.get(matcher.group(1).toLowerCase(Locale.ROOT));
+                out.append(text, last, matcher.start()).append(replacement != null ? replacement : matcher.group(1));
+                last = matcher.end();
+            } while (matcher.find());
+            result = out.append(text, last, text.length()).toString();
+        }
+        displayCacheSnapshots[slot] = current;
+        displayCacheInputs[slot] = text;
+        displayCacheOutputs[slot] = result;
+        return result;
     }
 
     private DisplayMapping map(String text) {

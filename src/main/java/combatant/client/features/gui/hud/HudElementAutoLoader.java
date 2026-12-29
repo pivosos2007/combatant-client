@@ -10,6 +10,7 @@ package combatant.client.features.gui.hud;
 import combatant.client.features.gui.hud.draggable.DraggableHudElement;
 import combatant.client.features.gui.hud.draggable.DraggableHudElementRegistry;
 import combatant.client.features.gui.hud.nondraggable.StaticHudElementRegistry;
+import combatant.client.features.gui.hud.metadata.HudElementMetadataResolver;
 import combatant.client.runtime.discovery.CombatantIndex;
 import combatant.client.util.logging.DebugLog;
 
@@ -77,16 +78,8 @@ public enum HudElementAutoLoader {
         try {
             Class<?> type = Class.forName(className, false, HudElementAutoLoader.class.getClassLoader());
             if (Modifier.isAbstract(type.getModifiers())) return;
-            int order;
-            HudElementInfo elementInfo = type.getAnnotation(HudElementInfo.class);
-            if (elementInfo != null) {
-                order = elementInfo.order();
-            } else {
-                HudElementRegister register = type.getAnnotation(HudElementRegister.class);
-                if (register == null) return;
-                order = register.order();
-            }
-
+            Integer order = HudElementMetadataResolver.orderOf(type);
+            if (order == null) return;
             elements.add(new RegisteredHudElement(type, order));
         } catch (Throwable t) {
             DebugLog.error("Failed to inspect HUD element: %s", t, className);

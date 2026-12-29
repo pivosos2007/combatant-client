@@ -189,12 +189,12 @@ final class UiClipDecisionTest {
     @Test
     void rhiScissorConversionUsesTopLeftCoordinates() {
         var snapshot = new GlobalScissorState.Snapshot(120, 800, 300, 200);
-        var nativeScissor = UiNativeClip.nativeScissor(snapshot, 1080);
-        assertEquals(new combatant.client.render.engine.rhi.scissor.NativeDrawScissor(120, 80, 300, 200),
-                nativeScissor);
-        assertTrue(nativeScissor.empty() == false);
-        assertEquals(800, nativeScissor.glY(1080));
-        assertNull(UiNativeClip.nativeScissor(null, 1080));
+        var drawScissor = UiDrawTransport.drawScissor(snapshot, 1080);
+        assertEquals(new combatant.client.render.engine.rhi.scissor.DrawScissor(120, 80, 300, 200),
+                drawScissor);
+        assertTrue(drawScissor.empty() == false);
+        assertEquals(800, drawScissor.glY(1080));
+        assertNull(UiDrawTransport.drawScissor(null, 1080));
     }
 
     @Test

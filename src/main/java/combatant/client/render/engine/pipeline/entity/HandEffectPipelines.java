@@ -31,21 +31,6 @@ public final class HandEffectPipelines {
     private HandEffectPipelines() {}
 
     @PipelineRegister
-    public static final RenderPipeline HAND_GLASS = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
-            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/hand_glass"))
-            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
-            .withFragmentShader(shader("entity/hand/hand_glass.frag"))
-            .withSampler("u_Src")
-            .withSampler("u_Mask")
-            .withUniform("HandGlass", UniformType.UNIFORM_BUFFER)
-            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
-            .withDepthWrite(false)
-            .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(false)
-            .build();
-
-    @PipelineRegister
     public static final RenderPipeline HAND_CLEAR_GLASS = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
             .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/hand_clear_glass"))
             .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
@@ -82,29 +67,14 @@ public final class HandEffectPipelines {
             .build();
 
     @PipelineRegister
-    public static final RenderPipeline HAND_SMOKE = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
-            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/hand_smoke"))
+    public static final RenderPipeline HAND_PLASMA = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
+            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/hand_plasma"))
             .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
             .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
-            .withFragmentShader(shader("entity/hand/hand_smoke.frag"))
+            .withFragmentShader(shader("entity/hand/hand_plasma.frag"))
             .withSampler("u_Src")
             .withSampler("u_Mask")
-            .withUniform("HandSmoke", UniformType.UNIFORM_BUFFER)
-            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
-            .withDepthWrite(false)
-            .withBlend(BlendFunction.TRANSLUCENT)
-            .withCull(false)
-            .build();
-
-    @PipelineRegister
-    public static final RenderPipeline HAND_RIFT = new ExtendedRenderPipelineBuilder(MESH_UNIFORMS)
-            .withLocation(Identifier.fromNamespaceAndPath("combatant", "pipeline/hand_rift"))
-            .withVertexFormat(CombatantVertexFormats.POS2, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.TRIANGLES)
-            .withVertexShader(shader("common/fullscreen/fullscreen.vert"))
-            .withFragmentShader(shader("entity/hand/hand_rift.frag"))
-            .withSampler("u_Src")
-            .withSampler("u_Mask")
-            .withUniform("HandRift", UniformType.UNIFORM_BUFFER)
+            .withUniform("HandPlasma", UniformType.UNIFORM_BUFFER)
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
             .withDepthWrite(false)
             .withBlend(BlendFunction.TRANSLUCENT)

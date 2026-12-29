@@ -206,6 +206,21 @@ public enum CombatantVertexFormats {
             .addAttribute("Params2", CombatantVertexFormatElements.PARAMS2)
             .build();
 
+    /** Shared palette-driven effect geometry: shape header, three payload vec4s and sixteen ARGB slots. */
+    public static final VertexFormat POS2_LOCAL_COLOR_RECT_PARAMS3_PALETTE4 = VertexFormat.builder(0)
+            .addAttribute("Position", CombatantVertexFormatElements.POS2)
+            .addAttribute("Local", CombatantVertexFormatElements.LOCAL)
+            .addAttribute("Color", CombatantVertexFormatElements.COLOR)
+            .addAttribute("Rect", CombatantVertexFormatElements.RECT)
+            .addAttribute("Params", CombatantVertexFormatElements.PARAMS)
+            .addAttribute("Params2", CombatantVertexFormatElements.PARAMS2)
+            .addAttribute("Params3", CombatantVertexFormatElements.PARAMS3)
+            .addAttribute("Palette0", CombatantVertexFormatElements.PALETTE)
+            .addAttribute("Palette1", CombatantVertexFormatElements.PALETTE)
+            .addAttribute("Palette2", CombatantVertexFormatElements.PALETTE)
+            .addAttribute("Palette3", CombatantVertexFormatElements.PALETTE)
+            .build();
+
     public static final VertexFormat POS2_LOCAL_COLOR_RECT_PARAMS5 = VertexFormat.builder(0)
             .addAttribute("Position", CombatantVertexFormatElements.POS2)
             .addAttribute("Local", CombatantVertexFormatElements.LOCAL)

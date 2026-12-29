@@ -6,6 +6,10 @@
  */
 
 package combatant.client.features.gui.hud.draggable.impl;
+
+import combatant.client.features.gui.hud.presentation.HudElementText;
+
+import combatant.client.features.module.ModuleText;
 import combatant.client.config.CommonSetting;
 
 import combatant.client.render.engine.text.TextRole;
@@ -216,19 +220,19 @@ public final class ModuleList extends DraggableHudElement implements ConfigValue
         boolean any = false;
         for (Module module : ModuleManager.getModules()) {
             if (module == null || !module.isEnabled() || !module.isShownInModuleList()) continue;
-            observe(module, module.getDisplayName(), ModuleListInfoResolver.query(module));
+            observe(module, ModuleText.displayName(module), ModuleListInfoResolver.query(module));
             any = true;
         }
         if (!any && editorPreview) {
             int count = 0;
             for (Module module : ModuleManager.getModules()) {
                 if (module == null || !module.isShownInModuleList()) continue;
-                String label = module.getDisplayName();
+                String label = ModuleText.displayName(module);
                 if (label == null || label.isBlank()) continue;
                 observe(module, label, null);
                 if (++count >= 3) break;
             }
-            if (count == 0) observe(previewKey, getTitle(), null);
+            if (count == 0) observe(previewKey, HudElementText.title(this), null);
         }
 
         boolean measuring = false;

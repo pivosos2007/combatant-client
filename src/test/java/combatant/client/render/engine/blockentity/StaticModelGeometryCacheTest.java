@@ -192,6 +192,7 @@ final class StaticModelGeometryCacheTest {
 
         List<Vertex> expected = vanillaBook(book, lecternState, pose(), LIGHT, OVERLAY, TINT);
         assertFalse(expected.isEmpty());
+        assertTrue(expected.size() > 64);
         assertNull(renderCachedBook(cache, book, lecternState, pose(), LIGHT, OVERLAY, TINT));
         List<Vertex> retained = renderCachedBook(cache, book, lecternState, pose(), LIGHT, OVERLAY, TINT);
         assertNotNull(retained);

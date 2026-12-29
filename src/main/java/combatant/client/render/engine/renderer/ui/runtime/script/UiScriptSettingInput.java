@@ -18,7 +18,7 @@ import combatant.client.render.engine.renderer.ui.runtime.core.UiNode;
 import combatant.client.render.engine.renderer.ui.runtime.core.UiRuntime;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiControlEvent;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiControlLifecycle;
-import combatant.client.render.engine.renderer.ui.runtime.input.UiNativeTextEditorSpec;
+import combatant.client.render.engine.renderer.ui.runtime.input.UiTextEditorSpec;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiKeyboardEvent;
 import combatant.client.render.engine.renderer.ui.runtime.input.UiPointerEvent;
 import combatant.client.runtime.OwnerScope;
@@ -64,7 +64,7 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
     private UiScriptModuleHandle handle;
     private UiRuntime runtime;
     private UiSettingBinding<?> binding;
-    private UiNativeTextEditorSpec nativeEditor;
+    private UiTextEditorSpec nativeEditor;
     private OwnerScope owner;
     private UiScriptSettingState stateProjection;
     private SettingEditTicket ticket;
@@ -98,7 +98,7 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
         this.binding = Objects.requireNonNull(binding);
         this.owner = Objects.requireNonNull(owner);
         if (mode == InputMode.NATIVE_TEXT) {
-            nativeEditor = UiNativeTextEditorSpec.forScalar(runtime.actions(), binding,
+            nativeEditor = UiTextEditorSpec.forScalar(runtime.actions(), binding,
                     UiControlEvent.Text.MAX_UTF16_UNITS, 64, 262_144);
         }
     }
@@ -156,7 +156,7 @@ public final class UiScriptSettingInput implements UiControlLifecycle {
     @Override public boolean keyboardEnabled() { return mode.keyboard; }
     @Override public boolean activationEnabled() { return mode == InputMode.CLICK; }
     @Override public boolean textEnabled() { return mode.text; }
-    @Override public UiNativeTextEditorSpec nativeTextEditor() { checkThread(); return nativeEditor; }
+    @Override public UiTextEditorSpec nativeTextEditor() { checkThread(); return nativeEditor; }
     @Override public boolean canBeginDrag() {
         checkThread();
         return mode.drag && cached != null && !cancelled && !handling && !polling

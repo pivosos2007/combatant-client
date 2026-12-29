@@ -30,6 +30,8 @@ public final class TrailRibbonCurve implements RigRibbonCurve {
     private final boolean lockWorldUp;
     private final Vector3f scratchLeft = new Vector3f();
     private final Vector3f scratchRight = new Vector3f();
+    private int segmentIndex;
+    private float segmentLocal;
 
     public TrailRibbonCurve(List<? extends Vector3fc> input) {
         this(input, false);
@@ -64,8 +66,8 @@ public final class TrailRibbonCurve implements RigRibbonCurve {
 
     @Override
     public Vector3f sample(float t, Vector3f destination) {
-        Segment segment = segment(t);
-        int i = segment.index;
+        locate(t);
+        int i = segmentIndex;
         Vector3fc p1 = points[i];
         Vector3fc p2 = points[i + 1];
 
@@ -84,7 +86,7 @@ public final class TrailRibbonCurve implements RigRibbonCurve {
                 p1.x(), p1.y(), p1.z(),
                 p2.x(), p2.y(), p2.z(),
                 p3x, p3y, p3z,
-                segment.local,
+                segmentLocal,
                 destination
         );
     }
@@ -106,9 +108,9 @@ public final class TrailRibbonCurve implements RigRibbonCurve {
         if (lockWorldUp) destination.y = 0.0f;
 
         if (destination.lengthSquared() <= EPSILON * EPSILON) {
-            Segment segment = segment(t);
-            Vector3fc p1 = points[segment.index];
-            Vector3fc p2 = points[Math.min(points.length - 1, segment.index + 1)];
+            locate(t);
+            Vector3fc p1 = points[segmentIndex];
+            Vector3fc p2 = points[Math.min(points.length - 1, segmentIndex + 1)];
             destination.set(p2).sub(p1);
             if (lockWorldUp) destination.y = 0.0f;
         }
@@ -122,7 +124,7 @@ public final class TrailRibbonCurve implements RigRibbonCurve {
         return totalLength;
     }
 
-    private Segment segment(float t) {
+    private void locate(float t) {
         float target = clamp01(t) * totalLength;
         int low = 0;
         int high = distance.length - 1;
@@ -134,8 +136,8 @@ public final class TrailRibbonCurve implements RigRibbonCurve {
         int index = Math.min(low, points.length - 2);
         float start = distance[index];
         float end = distance[index + 1];
-        float local = end - start > EPSILON ? (target - start) / (end - start) : 0.0f;
-        return new Segment(index, clamp01(local));
+        segmentIndex = index;
+        segmentLocal = clamp01(end - start > EPSILON ? (target - start) / (end - start) : 0.0f);
     }
 
     private static Vector3f centripetal(float p0x, float p0y, float p0z,
@@ -190,8 +192,5 @@ public final class TrailRibbonCurve implements RigRibbonCurve {
 
     private static float clamp01(float value) {
         return Math.max(0.0f, Math.min(1.0f, value));
-    }
-
-    private record Segment(int index, float local) {
     }
 }

@@ -529,6 +529,10 @@ export type UiTextNode = Omit<UiNode, "align"> & {
   textOverflow?: UiInlineStyle["textOverflow"];
   /** Enables clipping mode for scrolling/fading text behavior. */
   marquee?: boolean;
+  runtimeMarquee?: boolean;
+  marqueeAlways?: boolean;
+  marqueeSpeed?: number;
+  marqueeHoldMs?: number;
   /** Glow color (ARGB or color string), independent of the foreground glyph color. */
   textGlowColor?: string | number;
   /** Glow radius in logical UI units, clamped to 0..4 before render scaling. */
@@ -632,6 +636,8 @@ export type UiShapeNode = UiNode & {
     | "rounded-stroke-angular"
     | "grid-beam"
     | "metal-fx"
+    | "halo-glow"
+    | "category-surface"
     | "rounded-soft-shadow"
     | "rounded-shadow"
     | "rounded-glow"
@@ -848,6 +854,13 @@ export type UiShapeNode = UiNode & {
   glassRoughness?: number;
   /** Frosted subsurface scattering [0..1]. */
   glassFrost?: number;
+  glassThemeBlend?: number;
+  effectMode?: number;
+  effectClipKey?: string;
+  effectClipRadius?: number;
+  effectSeedKey?: string;
+  effectPalette?: readonly (string | number)[];
+  effectParams?: readonly number[];
   /** Thin-film coating thickness in nanometers. */
   glassFilmThicknessNm?: number;
   /** Angular interference contribution [0..1]. */
@@ -856,6 +869,8 @@ export type UiShapeNode = UiNode & {
   glassCoatingResponse?: number;
   /** Fluid optical response only when explicitly enabled on this surface. */
   glassInteraction?: boolean;
+  glassTintStrength?: number;
+  glassBlurScale?: number;
   /** Optional liquidGL-like SDF deformation; never implied by reactive refraction. */
   glassDeformShape?: boolean;
   /** Opt-in ordered snapshot of underlying UI/lenses; incurs an extra capture. */

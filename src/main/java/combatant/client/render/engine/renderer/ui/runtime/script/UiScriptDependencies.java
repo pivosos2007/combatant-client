@@ -93,10 +93,24 @@ public final class UiScriptDependencies {
     private static final class TrackedDependencies extends AbstractList<Dependency> implements RandomAccess {
         private final List<Dependency> paths;
         private volatile FieldReadSet compiled;
+        private volatile List<Dependency> nonProps;
 
         private TrackedDependencies(List<Dependency> paths) { this.paths = paths; }
         @Override public Dependency get(int index) { return paths.get(index); }
         @Override public int size() { return paths.size(); }
+
+        List<Dependency> nonProps() {
+            List<Dependency> cached = nonProps;
+            if (cached != null) return cached;
+            ArrayList<Dependency> selected = new ArrayList<>();
+            for (Dependency dependency : paths) {
+                List<String> path = dependency.path();
+                if (path.isEmpty() || !"props".equals(path.get(0))) selected.add(dependency);
+            }
+            cached = selected.isEmpty() ? List.of() : List.copyOf(selected);
+            nonProps = cached;
+            return cached;
+        }
 
         FieldReadSet fields(UiScriptDataStore.Schema schema) {
             FieldReadSet previous = compiled;
@@ -168,6 +182,17 @@ public final class UiScriptDependencies {
     }
 
     static boolean equivalent(List<Dependency> deps, Inputs previous, Inputs current) {
+        return equivalent(deps, previous, current, false);
+    }
+
+    /** Comparison for a host whose unchanged immutable props map identity guarantees the same
+     * props graph; props-rooted dependencies are skipped and all other inputs are still checked. */
+    static boolean equivalentIgnoringProps(List<Dependency> deps, Inputs previous, Inputs current) {
+        return equivalent(deps, previous, current, true);
+    }
+
+    private static boolean equivalent(List<Dependency> deps, Inputs previous, Inputs current,
+                                      boolean stableProps) {
         if (previous == null || current == null) return false;
         if (deps == null) {
             return previous.frame == current.frame
@@ -175,23 +200,27 @@ public final class UiScriptDependencies {
                     && Double.doubleToLongBits(previous.delta) == Double.doubleToLongBits(current.delta)
                     && Float.floatToIntBits(previous.width) == Float.floatToIntBits(current.width)
                     && Float.floatToIntBits(previous.height) == Float.floatToIntBits(current.height)
-                    && equalValues(previous.props, current.props, 0)
+                    && (stableProps || equalValues(previous.props, current.props, 0))
                     && equalValues(previous.surfaceMaterials, current.surfaceMaterials, 0);
         }
         if (deps.isEmpty()) return true;
-        if (deps instanceof TrackedDependencies tracked
-                && previous.props instanceof UiScriptDataStore.Snapshot before
-                && current.props instanceof UiScriptDataStore.Snapshot after
-                && before.sameSource(after)) {
-            FieldReadSet readSet = tracked.fields(before.schema());
-            if (readSet.unchanged(before, after)) deps = readSet.context;
+        if (deps instanceof TrackedDependencies tracked) {
+            if (stableProps) deps = tracked.nonProps();
+            if (previous.props instanceof UiScriptDataStore.Snapshot before
+                    && current.props instanceof UiScriptDataStore.Snapshot after
+                    && before.sameSource(after)) {
+                FieldReadSet readSet = tracked.fields(before.schema());
+                if (readSet.unchanged(before, after)) deps = readSet.context;
+            }
         }
+        if (deps.isEmpty()) return true;
         Cursor a = null, b = null;
         for (Dependency dep : deps) {
+            if (stableProps && !dep.path().isEmpty() && "props".equals(dep.path().get(0))) continue;
             if (previous.props instanceof UiScriptDataStore.Snapshot before
                     && current.props instanceof UiScriptDataStore.Snapshot after
                     && before.unchangedDependency(after, dep.kind, dep.path)) continue;
-            if (a == null) { a = new Cursor(); b = new Cursor(); }
+            if (a == null) { Cursor[] scratch = scratchCursors(); a = scratch[0]; b = scratch[1]; }
             read(previous, dep.path, a);
             read(current, dep.path, b);
             boolean same = switch (dep.kind) {
@@ -267,6 +296,10 @@ public final class UiScriptDependencies {
         }
     }
 
+    private static final ThreadLocal<Cursor[]> SCRATCH_CURSORS =
+            ThreadLocal.withInitial(() -> new Cursor[]{new Cursor(), new Cursor()});
+    private static Cursor[] scratchCursors() { return SCRATCH_CURSORS.get(); }
+
     private static boolean numeric(int kind) { return kind >= I8 && kind <= F64; }
 
     private static long numberBits(int kind, long bits) {
@@ -296,7 +329,8 @@ public final class UiScriptDependencies {
             if (current instanceof UiScriptOrderedRecord record) {
                 if (!record.readDependency(part, out)) out.object(MISSING);
             } else if (current instanceof Map<?, ?> map) {
-                out.object(map.containsKey(part) ? map.get(part) : MISSING);
+                Object value = map.get(part);
+                out.object(value != null || map.containsKey(part) ? value : MISSING);
             } else if (current instanceof List<?> list) {
                 if (part.equals("length")) out.primitive(I32, list.size());
                 else {
@@ -376,14 +410,27 @@ public final class UiScriptDependencies {
         if (a == b) return true;
         if (a == null || b == null || depth >= MAX_DEPTH) return false;
         if (a instanceof Number x && b instanceof Number y) {
+            if (plainNumber(x) && plainNumber(y)) {
+                return Double.doubleToLongBits(x.doubleValue()) == Double.doubleToLongBits(y.doubleValue());
+            }
             boolean xBig = isScriptBigInt(x), yBig = isScriptBigInt(y);
             if (xBig || yBig) return xBig && yBig && exactIntegersEqual(x, y);
             return Double.doubleToLongBits(x.doubleValue()) == Double.doubleToLongBits(y.doubleValue());
         }
         if (a instanceof Map<?, ?> left && b instanceof Map<?, ?> right) {
+            if (left instanceof UiScriptSnapshot.SnapshotMap snapLeft && right instanceof UiScriptSnapshot.SnapshotMap snapRight) {
+                return snapLeft.equals(snapRight);
+            }
+            if (left instanceof UiScriptSnapshot.SnapshotMap snapshot && !(right instanceof UiScriptOrderedRecord)) {
+                return snapshotEqualsMap(snapshot, right, depth);
+            }
+            if (right instanceof UiScriptSnapshot.SnapshotMap snapshot && !(left instanceof UiScriptOrderedRecord)) {
+                return snapshotEqualsMap(snapshot, left, depth);
+            }
             if (!sameMapKeys(left, right)) return false;
             if (left instanceof UiScriptOrderedRecord || right instanceof UiScriptOrderedRecord) {
-                Cursor x = new Cursor(), y = new Cursor();
+                Cursor[] scratch = scratchCursors();
+                Cursor x = scratch[0], y = scratch[1];
                 if (left instanceof UiScriptOrderedRecord record) {
                     for (int i = 0; i < record.size(); i++) {
                         record.readDependency(i, x);
@@ -405,6 +452,17 @@ public final class UiScriptDependencies {
             }
             return true;
         }
+        if (a instanceof UiScriptSnapshot.SnapshotList snapLeft && b instanceof UiScriptSnapshot.SnapshotList snapRight) {
+            return snapLeft.equals(snapRight);
+        }
+        if (a instanceof List<?> leftList && b instanceof List<?> rightList) {
+            int size = leftList.size();
+            if (size != rightList.size()) return false;
+            for (int i = 0; i < size; i++) {
+                if (!equalValues(leftList.get(i), rightList.get(i), depth + 1)) return false;
+            }
+            return true;
+        }
         if (a instanceof List<?> list) return equalSequence(list, b, depth);
         if (a.getClass().isArray()) return equalSequence(a, b, depth);
         if (a instanceof Collection<?> collection) return equalSequence(collection, b, depth);
@@ -414,6 +472,34 @@ public final class UiScriptDependencies {
             return false;
         }
         return Objects.equals(a, b);
+    }
+
+    private static boolean snapshotEqualsMap(UiScriptSnapshot.SnapshotMap snapshot, Map<?, ?> other, int depth) {
+        if (snapshot == other) return true;
+        int size = snapshot.keys.length;
+        if (other.size() != size) return false;
+        if (other instanceof UiScriptSnapshot.SnapshotMap map) {
+            return snapshot.equals(map);
+        }
+        for (int i = 0; i < size; i++) {
+            String key = snapshot.keys[i];
+            Object theirs = other.get(key);
+            if (theirs == null) {
+                if (!other.containsKey(key)) return false;
+                if (snapshot.values[i] == null) continue;
+                return false;
+            }
+            Object mine = snapshot.values[i];
+            if (mine == null || mine != theirs && !equalValues(mine, theirs, depth + 1)) return false;
+        }
+        return true;
+    }
+
+    private static boolean plainNumber(Number value) {
+        Class<?> type = value.getClass();
+        return type == Integer.class || type == Float.class || type == Double.class
+                || type == Short.class || type == Byte.class
+                || type == Long.class && UiScriptPacket.safeInteger(value.longValue());
     }
 
     private static boolean isScriptBigInt(Number value) {
@@ -470,7 +556,8 @@ public final class UiScriptDependencies {
             if (left instanceof char[] a && right instanceof char[] b) return Arrays.equals(a, b);
         }
         Iterator<?> a = sequenceIterator(left), b = sequenceIterator(right);
-        Cursor x = new Cursor(), y = new Cursor();
+        Cursor[] scratch = scratchCursors();
+        Cursor x = scratch[0], y = scratch[1];
         for (int i = 0; i < size; i++) {
             readSequence(left, a, i, x);
             readSequence(right, b, i, y);

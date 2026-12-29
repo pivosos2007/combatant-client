@@ -38,8 +38,39 @@ final class UiContentBlurPass {
     private static final int[] RANGES = new int[4];
     private static final int[] NO_INDICES = new int[0];
     private static final int FILTER = 0, REDUCE = 1, EXPAND = 2, CONSTANT_RESOLVE = 4, CLAMP_EDGES = 8;
+    private static final ThreadLocal<AxisPass> MULTISCALE_PASS = ThreadLocal.withInitial(AxisPass::new);
 
     private UiContentBlurPass() {}
+
+    static final class AxisPass implements UiMultiscaleFilter.Pass {
+        GpuSampler sampler;
+        boolean vertical;
+        boolean clampEdges;
+
+        @Override
+        public void draw(UiMultiscaleFilter.Operation operation, GpuTextureView input,
+                         GpuTextureView output, float amount) {
+            pass(switch (operation) {
+                case GAUSSIAN -> FILTER;
+                case REDUCE -> REDUCE;
+                case EXPAND -> EXPAND;
+            }, input, input, output, sampler, vertical, amount, 0f, clampEdges);
+        }
+    }
+
+    static AxisPass acquireMultiscalePass(GpuSampler sampler, boolean vertical, boolean clampEdges) {
+        AxisPass pass = MULTISCALE_PASS.get();
+        pass.sampler = sampler;
+        pass.vertical = vertical;
+        pass.clampEdges = clampEdges;
+        return pass;
+    }
+
+    static void releaseMultiscalePass(AxisPass pass) {
+        pass.sampler = null;
+        pass.vertical = false;
+        pass.clampEdges = false;
+    }
 
     /** @return number of full-size borrowed slots needed for this operation */
     static int scratchCount(UiContentBlur blur) {
@@ -147,12 +178,12 @@ final class UiContentBlurPass {
     /** Full-size identity on a zero-support axis is a copy into the separate output slot. */
     private static void filterAxis(GpuTextureView input, GpuTextureView output, float radius, boolean vertical,
                                    GpuSampler sampler, boolean clampEdges) {
-        UiMultiscaleFilter.render(input, output, radius, vertical, (operation, from, to, amount) ->
-                pass(switch (operation) {
-                    case GAUSSIAN -> FILTER;
-                    case REDUCE -> REDUCE;
-                    case EXPAND -> EXPAND;
-                }, from, from, to, sampler, vertical, amount, 0f, clampEdges));
+        AxisPass pass = acquireMultiscalePass(sampler, vertical, clampEdges);
+        try {
+            UiMultiscaleFilter.render(input, output, radius, vertical, pass);
+        } finally {
+            releaseMultiscalePass(pass);
+        }
     }
 
     /** Submits one full-target filter or constant-strength resolve. No field table is read. */

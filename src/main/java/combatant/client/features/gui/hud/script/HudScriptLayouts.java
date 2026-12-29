@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.hud.script;
 
+import combatant.client.features.gui.hud.presentation.HudElementText;
+
 import combatant.client.features.hmi_recode.HoldMyItems;
 import combatant.client.features.playeranimator.PlayerAnimator;
 import combatant.client.features.command.CommandOutput;
@@ -247,7 +249,7 @@ public enum HudScriptLayouts {
         BaseHudElement owner = ACTIVE_OWNER.get();
         if (owner == null) return false;
         if (ErrorHandler.failure(owner) == null) {
-            FailureIsolation.reportComponent(owner, owner.getTitle(), "script",
+            FailureIsolation.reportComponent(owner, HudElementText.title(owner), "script",
                     new HudScriptFailure(message, stack, cause));
             synchronized (FAILED_SCRIPT_OWNERS) { FAILED_SCRIPT_OWNERS.add(owner); }
         }

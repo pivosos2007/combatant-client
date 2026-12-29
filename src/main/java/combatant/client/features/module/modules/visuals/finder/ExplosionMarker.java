@@ -6,6 +6,8 @@
  */
 
 package combatant.client.features.module.modules.visuals.finder;
+
+import combatant.client.features.module.ModuleText;
 import combatant.client.config.SettingId;
 import combatant.client.config.CommonSetting;
 
@@ -112,7 +114,7 @@ public final class ExplosionMarker extends Module implements WorldRenderContribu
                 long prev = lastAlerts.getOrDefault(chunk, Long.MIN_VALUE);
                 if (prev == Long.MIN_VALUE || now - prev >= alertCooldownSeconds.get() * 1000L) {
                     lastAlerts.put(chunk, now);
-                    FinderAlerts.found(getDisplayName(), match.count > 1 ? "Explosions x" + match.count : "Explosion",
+                    FinderAlerts.found(ModuleText.displayName(this), match.count > 1 ? "Explosions x" + match.count : "Explosion",
                             Mth.floor(match.center.x), Mth.floor(match.center.y), Mth.floor(match.center.z),
                             chatAlerts.get(), false);
                 }

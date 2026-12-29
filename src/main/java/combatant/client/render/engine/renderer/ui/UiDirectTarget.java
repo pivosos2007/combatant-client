@@ -20,9 +20,9 @@ record UiDirectTarget(GpuTextureView primary, @Nullable GpuTextureView replay,
                       float width, float height, boolean isolated) {
     static UiDirectTarget isolated(UiSurfaceCompositor.Destination destination) {
         UiSurfaceCompositor.requireActiveSource(destination);
-        var viewport = UiNativeClip.compatibleViewport();
+        var viewport = UiDrawTransport.compatibleViewport();
         var view = destination.view();
-        if (viewport == null || !UiNativeClip.compatibleTarget(view, viewport, null))
+        if (viewport == null || !UiDrawTransport.compatibleTarget(view, viewport, null))
             throw new IllegalArgumentException("Isolated direct UI requires the current screen viewport");
         return new UiDirectTarget(view, null, view.getWidth(0), view.getHeight(0), true);
     }

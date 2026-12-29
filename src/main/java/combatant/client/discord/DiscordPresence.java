@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -33,6 +34,7 @@ public enum DiscordPresence implements RuntimeShutdownParticipant {
     private static final Pattern NAME = Pattern.compile("[a-zA-Z0-9_]{1,16}");
     /** Latest permitted snapshot, or {@code null} to disconnect. Only the worker owns transport resources. */
     private volatile Activity desired;
+    private volatile DiscordUser user;
     /** A stop invalidates the session even when resume replaces the null snapshot before the next poll. */
     private volatile long generation;
     /** Guarded by the singleton monitor until the worker observes a stop request and retires. */
@@ -121,6 +123,15 @@ public enum DiscordPresence implements RuntimeShutdownParticipant {
                 config.discordShowName(), name));
     }
 
+    /**
+     * Reads the latest desktop RPC snapshot without waiting for Discord.
+     *
+     * @return empty while disconnected, disabled or awaiting the initial lookup
+     */
+    public Optional<DiscordUser> currentUser() {
+        return Optional.ofNullable(user);
+    }
+
     @Override public String id() { return "discord-presence"; }
     /**
      * Requests asynchronous withdrawal on either panic transition.
@@ -161,7 +172,10 @@ public enum DiscordPresence implements RuntimeShutdownParticipant {
         if (shuttingDown && next != null) return;
         if (Objects.equals(desired, next)) return;
         desired = next;
-        if (next == null) generation++;
+        if (next == null) {
+            generation++;
+            user = null;
+        }
         if (worker == null && next != null) {
             worker = Thread.ofPlatform().daemon().name("Combatant Discord").start(this::run);
         }
@@ -193,7 +207,7 @@ public enum DiscordPresence implements RuntimeShutdownParticipant {
                     return;
                 }
             }
-            try (var sdk = new NativePresence(api)) {
+            try (var sdk = new DiscordSdkSession(api)) {
                 boolean announced = false;
                 while (true) {
                     Activity current = desired;
@@ -203,9 +217,15 @@ public enum DiscordPresence implements RuntimeShutdownParticipant {
                         announced = true;
                         reportedFailure = false;
                     }
+                    DiscordUser snapshot = sdk.pollUser(System.nanoTime());
+                    synchronized (this) {
+                        if (sessionGeneration != generation) break;
+                        user = snapshot;
+                    }
                     pause(current, 100);
                 }
             } catch (IOException | RuntimeException | LinkageError unavailable) {
+                user = null;
                 // Native errors and parser messages can contain private payload fragments.
                 if (!reportedFailure) {
                     LOG.debug("Discord activity unavailable ({}), retrying", unavailable.getClass().getSimpleName());
@@ -239,7 +259,7 @@ public enum DiscordPresence implements RuntimeShutdownParticipant {
         try {
             wait(millis);
         } catch (InterruptedException interrupted) {
-            desired = null;
+            stop();
         }
     }
 }

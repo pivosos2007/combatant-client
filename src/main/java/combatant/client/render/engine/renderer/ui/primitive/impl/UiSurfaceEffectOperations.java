@@ -9,40 +9,47 @@ package combatant.client.render.engine.renderer.ui.primitive.impl;
 
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
 import combatant.client.render.engine.renderer.ui.primitive.UiDrawOperation;
+import combatant.client.render.engine.ui.material.UiEffectPalette;
+import java.util.Objects;
 
 public final class UiSurfaceEffectOperations {
     private UiSurfaceEffectOperations() {}
 
     public record HaloGlow(double x, double y, double w, double h, float radius,
                            int variant, float phase, float progress, boolean translucent, float emphasized,
-                           int rim, boolean reducedMotion, int color) implements UiDrawOperation {
+                           boolean reducedMotion, int color, UiEffectPalette palette) implements UiDrawOperation {
+        public HaloGlow {
+            palette = Objects.requireNonNull(palette, "palette");
+        }
         @Override public void encode(UiDrawContext context) {
             context.surfaceEffect().haloGlow(x, y, w, h, radius, variant, phase, progress, translucent,
-                    emphasized, rim, reducedMotion, color);
+                    emphasized, reducedMotion, color, palette);
         }
     }
 
     public record GridBeam(double x, double y, double w, double h, float radius,
-                           int rows, int cols, int variant, boolean light,
-                           float phase, float duration, float strength, boolean breathe,
-                           boolean active, boolean reducedMotion, float[] colors, int color) implements UiDrawOperation {
+                           int rows, int cols, float phase, float duration, float strength, boolean breathe,
+                           boolean active, boolean reducedMotion, int color, UiEffectPalette palette)
+            implements UiDrawOperation {
         public GridBeam {
-            colors = colors == null ? new float[12] : colors.clone();
-            if (colors.length != 12) throw new IllegalArgumentException("grid-beam requires 12 palette colors");
+            palette = Objects.requireNonNull(palette, "palette");
         }
         @Override public void encode(UiDrawContext context) {
-            context.surfaceEffect().gridBeam(x, y, w, h, radius, rows, cols, variant, light,
-                    phase, duration, strength, breathe, active, reducedMotion, colors, color);
+            context.surfaceEffect().gridBeam(x, y, w, h, radius, rows, cols, phase, duration, strength,
+                    breathe, active, reducedMotion, color, palette);
         }
     }
 
     public record MetalFx(double x, double y, double w, double h, float radius,
-                          int preset, boolean light, int variant, float phase, float strength,
-                          float ringCssPx, float shaderScale, float scale, boolean paused,
-                          boolean disableGlow, boolean reducedMotion, int color) implements UiDrawOperation {
+                          int variant, float phase, float strength, float ringCssPx, float shaderScale,
+                          float scale, boolean paused, boolean disableGlow, boolean reducedMotion,
+                          int color, UiEffectPalette palette) implements UiDrawOperation {
+        public MetalFx {
+            palette = Objects.requireNonNull(palette, "palette");
+        }
         @Override public void encode(UiDrawContext context) {
-            context.surfaceEffect().metalFx(x, y, w, h, radius, preset, light, variant,
-                    phase, strength, ringCssPx, shaderScale, scale, paused, disableGlow, reducedMotion, color);
+            context.surfaceEffect().metalFx(x, y, w, h, radius, variant, phase, strength,
+                    ringCssPx, shaderScale, scale, paused, disableGlow, reducedMotion, color, palette);
         }
     }
 

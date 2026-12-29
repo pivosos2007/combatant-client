@@ -72,7 +72,7 @@ class UiScriptReorderTest {
         return virtual ? direct.children().getFirst() : direct;
     }
 
-    @Test void nativeCapturedActionRequestsOwnerOrderAndRetiresOnUnmount() throws Exception {
+    @Test void editorCapturedActionRequestsOwnerOrderAndRetiresOnUnmount() throws Exception {
         for (boolean virtual : new boolean[]{false, true}) {
             var module = module(virtual);
             var runtime = new UiRuntime();

@@ -21,7 +21,7 @@ public final class BlockEntityRenderStateCache<S> {
     public static final int DEFAULT_MAX_ENTRIES = 2_048;
 
     private static final class Entry<S> {
-        final Object blockEntity;
+        Object blockEntity;
         Object level;
         Object blockState;
         Object renderer;
@@ -45,6 +45,7 @@ public final class BlockEntityRenderStateCache<S> {
     private final int maxEntries;
     private Entry<S> head;
     private Entry<S> tail;
+    private Entry<S> freeHead;
     private long generation;
 
     public BlockEntityRenderStateCache() {
@@ -67,6 +68,7 @@ public final class BlockEntityRenderStateCache<S> {
                 || entry.blockState != blockState || entry.renderer != renderer) {
             unlink(entry);
             entries.remove(blockEntity);
+            recycle(entry);
             return null;
         }
         moveToTail(entry);
@@ -90,7 +92,7 @@ public final class BlockEntityRenderStateCache<S> {
             return;
         }
         if (entries.size() >= maxEntries) evictOldest();
-        Entry<S> entry = new Entry<>(blockEntity, level, blockState, renderer, generation, state);
+        Entry<S> entry = acquire(blockEntity, level, blockState, renderer, generation, state);
         entries.put(blockEntity, entry);
         appendToTail(entry);
     }
@@ -114,11 +116,49 @@ public final class BlockEntityRenderStateCache<S> {
         return generation;
     }
 
+    int pooledEntries() {
+        int count = 0;
+        for (Entry<S> entry = freeHead; entry != null; entry = entry.next) count++;
+        return count;
+    }
+
+    private Entry<S> acquire(Object blockEntity, Object level, Object blockState, Object renderer,
+                             long generation, S state) {
+        Entry<S> recycled = freeHead;
+        if (recycled == null) {
+            return new Entry<>(blockEntity, level, blockState, renderer, generation, state);
+        }
+        freeHead = recycled.next;
+        recycled.blockEntity = blockEntity;
+        recycled.level = level;
+        recycled.blockState = blockState;
+        recycled.renderer = renderer;
+        recycled.generation = generation;
+        recycled.state = state;
+        recycled.previous = null;
+        recycled.next = null;
+        return recycled;
+    }
+
+    private void recycle(Entry<S> entry) {
+        entry.blockEntity = null;
+        entry.level = null;
+        entry.blockState = null;
+        entry.renderer = null;
+        entry.generation = 0L;
+        entry.state = null;
+        entry.previous = null;
+        entry.next = freeHead;
+        freeHead = entry;
+    }
+
     private void evictOldest() {
         Entry<S> oldest = head;
         if (oldest == null) return;
+        Object key = oldest.blockEntity;
         unlink(oldest);
-        entries.remove(oldest.blockEntity);
+        entries.remove(key);
+        recycle(oldest);
     }
 
     private void appendToTail(Entry<S> entry) {

@@ -16,7 +16,7 @@ import combatant.client.render.engine.postprocess.PostProcessPass;
 import combatant.client.render.engine.postprocess.PostProcessRegionedPass;
 import combatant.client.render.engine.postprocess.PostProcessRenderResult;
 import combatant.client.render.engine.rhi.CombatantRhi;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.rhi.shader.RhiStorageImage;
 
 import java.util.ArrayList;
@@ -234,6 +234,6 @@ public final class PostProcessGraph implements AutoCloseable {
     public interface GraphCopy {
         void copy(GpuTextureView src, GpuTextureView dst);
 
-        void copyRegion(GpuTextureView src, GpuTextureView dst, NativeDrawScissor region);
+        void copyRegion(GpuTextureView src, GpuTextureView dst, DrawScissor region);
     }
 }

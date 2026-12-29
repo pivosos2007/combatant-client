@@ -21,7 +21,7 @@ import combatant.client.mixininterface.IGlBackendInfo;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiCapabilities;
 import combatant.client.render.engine.rhi.RhiStats;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.rhi.upload.DynamicMeshWrites;
 import combatant.client.render.engine.rhi.shader.*;
 import combatant.client.util.logging.DebugLog;
@@ -60,12 +60,12 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
     public EnumSet<RhiShaderStage> stages() {
         EnumSet<RhiShaderStage> result = EnumSet.of(RhiShaderStage.VERTEX, RhiShaderStage.FRAGMENT);
         RhiCapabilities capabilities = RhiCapabilities.current();
-        if (capabilities.nativeComputeSubmission()) result.add(RhiShaderStage.COMPUTE);
-        if (capabilities.nativeTessellationSubmission()) {
+        if (capabilities.computeSubmission()) result.add(RhiShaderStage.COMPUTE);
+        if (capabilities.tessellationSubmission()) {
             result.add(RhiShaderStage.TESS_CONTROL);
             result.add(RhiShaderStage.TESS_EVALUATION);
         }
-        if (capabilities.nativeGeometrySubmission()) result.add(RhiShaderStage.GEOMETRY);
+        if (capabilities.geometrySubmission()) result.add(RhiShaderStage.GEOMETRY);
         return result;
     }
 
@@ -132,7 +132,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         if (!capabilities.shaderStorageBuffers() || GlBackendAccess.current() == null) {
             throw new UnsupportedOperationException("Native OpenGL SSBO backend is unavailable");
         }
-        return new GlStorageBuffer(descriptor, capabilities.nativeDirectStateAccess(), stats);
+        return new GlStorageBuffer(descriptor, capabilities.directStateAccess(), stats);
     }
 
     @Override
@@ -260,14 +260,14 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
     public RhiComputePipeline createComputePipeline(ComputePipelineDescriptor descriptor) {
         requireOpen();
         if (descriptor == null) throw new IllegalArgumentException("descriptor");
-        if (!RhiCapabilities.current().nativeComputeSubmission()) {
+        if (!RhiCapabilities.current().computeSubmission()) {
             throw new UnsupportedOperationException("Native OpenGL compute backend is unavailable");
         }
         if (descriptor.resources().count(ShaderResourceKind.UNIFORM_BUFFER) != 0)
             throw new IllegalArgumentException("Compute dispatch has no uniform-buffer binding contract");
         validateResourceLayout(descriptor.resources(), "OpenGL compute");
 
-        String source = CombatantShaderSources.loadNativeStage(
+        String source = CombatantShaderSources.loadStage(
                 Minecraft.getInstance().getResourceManager(), descriptor.shader(), CombatantShaderSources.COMPUTE_EXTENSION);
         String cacheKey = GlShaderProgramCache.keyForStages("native-compute",
                 List.of(new GlShaderProgramCache.StageSource(GL43C.GL_COMPUTE_SHADER, source)));
@@ -289,22 +289,22 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
 
     @Override
     public RhiPatchPipeline createPatchPipeline(PatchPipelineDescriptor descriptor) {
-        return createNativeGraphicsPipeline(descriptor);
+        return createGraphicsPipeline(descriptor);
     }
 
     @Override
     public RhiMeshPipeline createMeshPipeline(MeshPipelineDescriptor descriptor) {
-        return createNativeGraphicsPipeline(descriptor);
+        return createGraphicsPipeline(descriptor);
     }
 
-    private GlPatchPipeline createNativeGraphicsPipeline(NativeGraphicsDescriptor descriptor) {
+    private GlPatchPipeline createGraphicsPipeline(GraphicsPipelineDescriptor descriptor) {
         requireOpen();
         if (descriptor == null) throw new IllegalArgumentException("descriptor");
         RhiCapabilities caps = RhiCapabilities.current();
-        if (descriptor.controlPoints() > 0 && !caps.nativeTessellationSubmission()) {
+        if (descriptor.controlPoints() > 0 && !caps.tessellationSubmission()) {
             throw new UnsupportedOperationException("Native OpenGL tessellation backend is unavailable");
         }
-        if (descriptor.geometryShader() != null && !caps.nativeGeometrySubmission()) {
+        if (descriptor.geometryShader() != null && !caps.geometrySubmission()) {
             throw new UnsupportedOperationException("Patch pipeline requests geometry stage but it is unsupported");
         }
         validateResourceLayout(descriptor.resources(), "OpenGL patch");
@@ -313,13 +313,13 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         String vertexSource = CombatantShaderSources.load(rm, descriptor.vertexShader(),
                 com.mojang.renderpearl.api.pipeline.ShaderType.VERTEX);
         String tessControlSource = descriptor.controlPoints() > 0
-                ? CombatantShaderSources.loadNativeStage(rm, descriptor.tessControlShader(),
+                ? CombatantShaderSources.loadStage(rm, descriptor.tessControlShader(),
                         CombatantShaderSources.TESS_CONTROL_EXTENSION) : null;
         String tessEvaluationSource = descriptor.controlPoints() > 0
-                ? CombatantShaderSources.loadNativeStage(rm, descriptor.tessEvaluationShader(),
+                ? CombatantShaderSources.loadStage(rm, descriptor.tessEvaluationShader(),
                         CombatantShaderSources.TESS_EVALUATION_EXTENSION) : null;
         String geometrySource = descriptor.geometryShader() != null
-                ? CombatantShaderSources.loadNativeStage(rm, descriptor.geometryShader(),
+                ? CombatantShaderSources.loadStage(rm, descriptor.geometryShader(),
                         CombatantShaderSources.GEOMETRY_EXTENSION) : null;
         String fragmentSource = CombatantShaderSources.load(rm, descriptor.fragmentShader(),
                 com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT);
@@ -404,7 +404,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             restoreSampledVolumeState(sampledVolumeState);
             restoreSampledTextureState(sampledTextureState);
             restoreImageUnitState(imageUnitState);
-            GlNativeStateTracker.restoreBlaze3dProgram();
+            GlStateTracker.restoreBlaze3dProgram();
         }
     }
 
@@ -462,7 +462,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                     + pipeline.descriptor.colorFormats().size() + " draw=" + colors.size());
         }
         GlTextureView color0 = colors.get(0);
-        NativeDrawScissor scissor = command.scissor() == null ? null
+        DrawScissor scissor = command.scissor() == null ? null
                 : command.scissor().intersectTarget(color0.getWidth(0), color0.getHeight(0));
         for (int i = 0; i < colors.size(); i++) {
             GlTextureView color = colors.get(i);
@@ -517,7 +517,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 || !(mesh.indexBuffer() instanceof IGlBufferAccess index)) {
             throw new IllegalArgumentException("Patch mesh is not backed by Mojang GlBuffer objects");
         }
-        var format = pipeline.descriptor.vertexLayout().nativeFormat();
+        var format = pipeline.descriptor.vertexLayout().vertexFormat();
         if (mesh.vertexStride() > 0 && mesh.vertexStride() != format.getVertexSize()) {
             throw new IllegalArgumentException("Patch mesh stride " + mesh.vertexStride()
                     + " does not match pipeline vertex format stride " + format.getVertexSize());
@@ -543,11 +543,11 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                 ? GL11C.glGetInteger(GL11C.GL_CULL_FACE_MODE)
                 : 0;
         boolean scissorWasEnabled = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
-        try (GlNativeDrawState drawState = GlNativeDrawState.capture(scissor, ordered);
+        try (GlDrawState drawState = GlDrawState.capture(scissor, ordered);
              GlUniformState uniformState = captureUniformState(command.uniformBindings())) {
             state._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, fbo);
             GL11C.glViewport(0, 0, color0.getWidth(0), color0.getHeight(0));
-            GlNativeStateTracker.markNativeGraphicsMutation();
+            GlStateTracker.markGraphicsMutation();
             drawState.apply(scissor, color0.getHeight(0));
             applyRasterState(pipeline.descriptor);
             GL20C.glUseProgram(pipeline.program);
@@ -628,7 +628,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             restoreImageUnitState(imageUnitState);
             if (previousCullFace != 0) GL11C.glCullFace(previousCullFace);
             if (scissorWasEnabled) state._enableScissorTest();
-            GlNativeStateTracker.restoreBlaze3dProgram();
+            GlStateTracker.restoreBlaze3dProgram();
             restoreFramebufferBindings(previousReadFbo, previousDrawFbo, state::_glBindFramebuffer);
         }
     }
@@ -725,12 +725,12 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
     }
 
     /** Save state changed by a native pass, including the previous scissor box, not only its enable bit. */
-    private record GlNativeDrawState(MemoryStack stack, java.nio.IntBuffer scissorBox,
+    private record GlDrawState(MemoryStack stack, java.nio.IntBuffer scissorBox,
                                      boolean scissorEnabled, boolean ordered,
                                      boolean stencilEnabled, boolean alphaToCoverage,
                                      int colorMask, int blendRgb, int blendAlpha,
                                      boolean indexedBlend) implements AutoCloseable {
-        static GlNativeDrawState capture(NativeDrawScissor scissor, boolean ordered) {
+        static GlDrawState capture(DrawScissor scissor, boolean ordered) {
             MemoryStack stack = MemoryStack.stackPush();
             try {
                 boolean enabled = GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
@@ -748,7 +748,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                     alpha = indexed ? GL30C.glGetIntegeri(GL20C.GL_BLEND_EQUATION_ALPHA, 0)
                             : GL11C.glGetInteger(GL20C.GL_BLEND_EQUATION_ALPHA);
                 }
-                return new GlNativeDrawState(stack, box, enabled, ordered,
+                return new GlDrawState(stack, box, enabled, ordered,
                         ordered && GL11C.glIsEnabled(GL11C.GL_STENCIL_TEST),
                         ordered && GL11C.glIsEnabled(GL13C.GL_SAMPLE_ALPHA_TO_COVERAGE),
                         mask, rgb, alpha, indexed);
@@ -758,7 +758,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             }
         }
 
-        void apply(NativeDrawScissor scissor, int targetHeight) {
+        void apply(DrawScissor scissor, int targetHeight) {
             GlStateManager state = stateManager();
             if (scissor == null) {
                 state._disableScissorTest();
@@ -769,7 +769,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
             if (ordered) {
                 // Foreign renderers may have left stencil testing enabled. This draw owns no stencil attachment.
                 if (stencilEnabled) GL11C.glDisable(GL11C.GL_STENCIL_TEST);
-                GlNativeStateTracker.sampleAlphaToCoverage(false);
+                GlStateTracker.sampleAlphaToCoverage(false);
                 state._colorMask(0, 15);
                 blendEquation(GL14C.GL_FUNC_ADD, GL14C.GL_FUNC_ADD);
             }
@@ -791,7 +791,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
                     state._colorMask(0, colorMask);
                     blendEquation(blendRgb, blendAlpha);
                     if (stencilEnabled) GL11C.glEnable(GL11C.GL_STENCIL_TEST);
-                    GlNativeStateTracker.sampleAlphaToCoverage(alphaToCoverage);
+                    GlStateTracker.sampleAlphaToCoverage(alphaToCoverage);
                 }
             } finally {
                 stack.close();
@@ -799,29 +799,29 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         }
     }
 
-    private void validateUniformRanges(List<NativeUniformBinding> uniforms) {
+    private void validateUniformRanges(List<PipelineUniformBinding> uniforms) {
         if (uniforms.isEmpty()) return;
         if (uniformAlignment == 0) {
             uniformAlignment = Math.max(1, GL11C.glGetInteger(GL31C.GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT));
             maxUniformRange = GL11C.glGetInteger(GL31C.GL_MAX_UNIFORM_BLOCK_SIZE);
             maxUniformBindings = GL11C.glGetInteger(GL31C.GL_MAX_UNIFORM_BUFFER_BINDINGS);
         }
-        for (NativeUniformBinding binding : uniforms) {
+        for (PipelineUniformBinding binding : uniforms) {
             binding.validateRange(uniformAlignment, maxUniformRange);
             if (!(binding.slice().buffer() instanceof IGlBufferAccess) || binding.binding() >= maxUniformBindings)
                 throw new IllegalArgumentException("Invalid OpenGL uniform binding " + binding.binding());
         }
     }
 
-    private static void bindUniforms(List<NativeUniformBinding> uniforms) {
-        for (NativeUniformBinding binding : uniforms) {
+    private static void bindUniforms(List<PipelineUniformBinding> uniforms) {
+        for (PipelineUniformBinding binding : uniforms) {
             var slice = binding.slice();
             GL30C.glBindBufferRange(GL31C.GL_UNIFORM_BUFFER, binding.binding(),
                     ((IGlBufferAccess) slice.buffer()).combatant$glBufferHandle(), slice.offset(), slice.length());
         }
     }
 
-    private static GlUniformState captureUniformState(List<NativeUniformBinding> uniforms) {
+    private static GlUniformState captureUniformState(List<PipelineUniformBinding> uniforms) {
         if (uniforms.isEmpty()) return null;
         MemoryStack stack = MemoryStack.stackPush();
         try {
@@ -843,7 +843,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
     }
 
     /** Preserve indexed and generic UBO bindings cached by RenderPearl. */
-    private record GlUniformState(MemoryStack stack, List<NativeUniformBinding> uniforms,
+    private record GlUniformState(MemoryStack stack, List<PipelineUniformBinding> uniforms,
                                   int generic, java.nio.IntBuffer ids, java.nio.LongBuffer offsets,
                                   java.nio.LongBuffer lengths) implements AutoCloseable {
         @Override public void close() {
@@ -1216,7 +1216,7 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
         return type == IndexType.SHORT ? GL11C.GL_UNSIGNED_SHORT : GL11C.GL_UNSIGNED_INT;
     }
 
-    private static void applyRasterState(NativeGraphicsDescriptor descriptor) {
+    private static void applyRasterState(GraphicsPipelineDescriptor descriptor) {
         GlStateManager state = stateManager();
         switch (descriptor.depthMode()) {
             case DISABLED -> {
@@ -1303,12 +1303,12 @@ public final class GlAdvancedShaderBackend implements AdvancedShaderBackend {
     }
 
     private static final class GlPatchPipeline implements RhiMeshPipeline {
-        private final NativeGraphicsDescriptor descriptor;
+        private final GraphicsPipelineDescriptor descriptor;
         private final int program;
         private final int vao;
         private boolean closed;
 
-        private GlPatchPipeline(NativeGraphicsDescriptor descriptor, int program) {
+        private GlPatchPipeline(GraphicsPipelineDescriptor descriptor, int program) {
             this.descriptor = descriptor;
             this.program = program;
             this.vao = GL30C.glGenVertexArrays();

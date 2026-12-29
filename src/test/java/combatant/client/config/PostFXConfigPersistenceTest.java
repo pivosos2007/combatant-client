@@ -101,7 +101,7 @@ final class PostFXConfigPersistenceTest {
                   "settings": { "threshold": 1.9, "intensity": 2.0 }
                 }
                 """).getAsJsonObject();
-        ConfigSerializer.applyJsonObject(module, oldShape, Path.of("postfx-legacy-ignored.json"));
+        ConfigSerializer.applyJsonObject(ModuleConfigView.of(module), oldShape, Path.of("postfx-legacy-ignored.json"));
         assertFactoryBloomDefaults(module);
         assertEquals("Soft", module.getConfigValue("postFxPreset").get());
         assertEquals(0.2f, number(module, "postFxSharpen").get());
@@ -139,7 +139,7 @@ final class PostFXConfigPersistenceTest {
 
         PostFX reloaded = new PostFX();
         try {
-            ConfigSerializer.applyJsonObject(reloaded, saved, Path.of("postfx-reloaded.json"));
+            ConfigSerializer.applyJsonObject(ModuleConfigView.of(reloaded), saved, Path.of("postfx-reloaded.json"));
             assertEquals(Boolean.TRUE, bool(reloaded, "enabled").get());
             assertEquals(Boolean.TRUE, bool(reloaded, "postFxBloomEnabled").get());
             assertEquals(1.25f, number(reloaded, "postFxBloomThreshold").get());
@@ -148,14 +148,14 @@ final class PostFXConfigPersistenceTest {
             assertEquals(0.75f, number(reloaded, "postFxBloomSoftKnee").get());
             assertEquals("#336699", color(reloaded, "postFxBloomTint").get());
             PostFX reloadedOnce = reloaded;
-            ConfigSerializer.applyJsonObject(reloadedOnce, saved, Path.of("postfx-reloaded-twice.json"));
+            ConfigSerializer.applyJsonObject(ModuleConfigView.of(reloadedOnce), saved, Path.of("postfx-reloaded-twice.json"));
             assertEquals(2, reloadedOnce.postProcessPasses().size());
             assertSame(reloadedOnce.postProcessPasses().get(0), reloadedOnce.postProcessPasses().get(0));
             assertSame(reloadedOnce.postProcessPasses().get(1), reloadedOnce);
 
             PostFX fresh = new PostFX();
             try {
-                ConfigSerializer.applyJsonObject(fresh, new JsonObject(), Path.of("postfx-empty.json"));
+                ConfigSerializer.applyJsonObject(ModuleConfigView.of(fresh), new JsonObject(), Path.of("postfx-empty.json"));
                 assertFactoryBloomDefaults(fresh);
                 assertFalse(bool(fresh, "enabled").get());
             } finally {

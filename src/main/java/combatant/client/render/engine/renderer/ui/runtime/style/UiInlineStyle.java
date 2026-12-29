@@ -483,30 +483,35 @@ public final class UiInlineStyle {
 
     private Float firstNumber(String... keys) {
         for (String key : keys) {
-            Float value = number(key);
-            if (value != null || values.containsKey(key)) return value;
+            if (!values.containsKey(key)) continue;
+            Object raw = values.get(key);
+            return raw == null ? null : numeric(raw, null, key);
         }
         return null;
     }
 
     private String firstText(String... keys) {
         for (String key : keys) {
-            String value = text(key);
-            if (value != null || values.containsKey(key)) return value;
+            if (!values.containsKey(key)) continue;
+            Object raw = values.get(key);
+            if (raw == null) return null;
+            if (raw instanceof String value) return value;
+            invalid("UI inline style '" + key + "' must be string.");
+            return null;
         }
         return null;
     }
 
     private Integer firstColor(String... keys) {
         for (String key : keys) {
-            Integer value = color(key);
-            if (value != null || values.containsKey(key)) return value;
+            if (!values.containsKey(key)) continue;
+            Object raw = values.get(key);
+            return raw == null ? null : color(raw, 0x00000000, key);
         }
         return null;
     }
 
     private Float number(String key) {
-        if (!values.containsKey(key)) return null;
         Object raw = values.get(key);
         if (raw == null) return null;
         return numeric(raw, null, key);
@@ -518,7 +523,6 @@ public final class UiInlineStyle {
     }
 
     private Boolean bool(String key) {
-        if (!values.containsKey(key)) return null;
         Object raw = values.get(key);
         if (raw == null) return null;
         if (raw instanceof Boolean value) return value;
@@ -527,7 +531,6 @@ public final class UiInlineStyle {
     }
 
     private String text(String key) {
-        if (!values.containsKey(key)) return null;
         Object raw = values.get(key);
         if (raw == null) return null;
         if (raw instanceof String value) return value;
@@ -536,7 +539,6 @@ public final class UiInlineStyle {
     }
 
     private Integer color(String key) {
-        if (!values.containsKey(key)) return null;
         Object raw = values.get(key);
         if (raw == null) return null;
         return color(raw, 0x00000000, key);
@@ -590,12 +592,19 @@ public final class UiInlineStyle {
         if (value != null) consumer.accept(value);
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> NORMALIZED_KEYS =
+            new java.util.concurrent.ConcurrentHashMap<>(256);
+
     private static String normalizeKey(String raw) {
+        return NORMALIZED_KEYS.computeIfAbsent(raw, UiInlineStyle::computeNormalizedKey);
+    }
+
+    private static String computeNormalizedKey(String raw) {
         StringBuilder out = new StringBuilder(raw.length());
         for (int i = 0; i < raw.length(); i++) {
             char c = raw.charAt(i);
             if (c == '-' || c == '_' || Character.isWhitespace(c)) continue;
-            out.append(Character.toLowerCase(c));
+            out.append(c >= 'A' && c <= 'Z' ? (char) (c + 32) : c);
         }
         return out.toString();
     }

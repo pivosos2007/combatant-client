@@ -23,6 +23,7 @@ import combatant.client.features.module.Module;
 import combatant.client.features.module.ModuleCategory;
 import combatant.client.features.module.ModuleInfo;
 import combatant.client.features.module.ModuleSubcategory;
+import combatant.client.features.module.hud.HudActionData;
 import combatant.client.util.player.ResetAttackCooldown;
 import combatant.client.util.player.inventory.InventoryActionKind;
 import combatant.client.util.player.inventory.InventorySwap;
@@ -32,7 +33,7 @@ import combatant.client.util.player.inventory.InventorySwap;
         displayName = "ClickPearl",
         category = ModuleCategory.PLAYER, subcategory = ModuleSubcategory.AUTOMATION,
         description = "module.clickpearl.description")
-public class ClickPearl extends Module {
+public class ClickPearl extends Module implements HudActionData.PearlSource {
     private static final String ACTION_CLICKPEARL = "clickpearl";
 
     @SettingId("use_offhand") private final BooleanValue useOffhand = new BooleanValue("clickPearlUseOffhand", true);
@@ -51,16 +52,14 @@ public class ClickPearl extends Module {
         toggleBind.set(combatant.client.input.InputKeyCatalog.parseValidChord("LEFT_CTRL+Z"));
     }
 
-    @combatant.client.features.gui.hud.actions.HudAction(id = ACTION_CLICKPEARL,
-            label = "Pearl", description = "Throw an ender pearl", icon = "circle-dot")
-    public combatant.client.features.gui.hud.actions.HudActionRegistry.State hudPearl() {
+    @Override
+    public HudActionData.PearlStatus pearlStatus() {
         var player = client.player;
         boolean hasPearl = player != null && (useOffhand.get() && isPearl(player.getOffhandItem())
                 || findPearlInHotbar(player) >= 0
                 || searchInventory.get() && findPearlInInventory(player) >= 0);
         boolean cooling = player != null && player.getCooldowns().isOnCooldown(new ItemStack(Items.ENDER_PEARL));
-        return new combatant.client.features.gui.hud.actions.HudActionRegistry.State(
-                new ItemStack(Items.ENDER_PEARL), hasPearl, false, false, cooling ? 1.0f : 0.0f);
+        return new HudActionData.PearlStatus(hasPearl, cooling ? 1.0f : 0.0f);
     }
 
     @Override

@@ -12,15 +12,15 @@ import {
   CultHaloDropzone, CultHaloField, CultHaloInput, CultHaloNotification, CultHaloProgress,
   CultHaloSearch, CultHaloSegmented, CultHaloSwitch, CultHaloTabs, CultHaloTextarea,
   CultHaloToast, CultHaloToggleGroup, CultHaloUploadRow, CultMetalButton, CultMetalIconButton,
-  CultMinimalCard, CultTextAnimate, CultTextureButton, CultTextureCard,
+  CultMinimalCard, CultTextAnimate, CultTextureButton, CultTextureCard, CultColorPicker,
 } from '../common/cult.js';
 import { textStyle, withOpacity } from '../common/base.js';
-import { galleryField } from '../common/field-gallery.js';
+import { galleryField, galleryFieldState } from '../common/field-gallery.js';
 
 export const CULT_GALLERY_GROUPS = Object.freeze([
   ['Actions', [['actions', 'Buttons & Cards'], ['controls', 'Animated Controls']]],
   ['Effects', [['effects', 'Effects & Motion']]],
-  ['Forms', [['forms', 'Inputs & Fields']]],
+  ['Forms', [['forms', 'Inputs & Fields'], ['color-picker', 'Color Picker']]],
   ['Search', [['search', 'Search']]],
   ['Upload', [['dropzone', 'Dropzone']]],
   ['Selection', [['selection', 'Selection']]],
@@ -29,7 +29,7 @@ export const CULT_GALLERY_GROUPS = Object.freeze([
   ['Navigation', [['navigation', 'Tabs']]],
 ]);
 export const CULT_GALLERY_PAGES = Object.freeze([
-  'actions', 'controls', 'effects', 'forms', 'search', 'dropzone', 'selection', 'display', 'overlays', 'navigation',
+  'actions', 'controls', 'effects', 'forms', 'color-picker', 'search', 'dropzone', 'selection', 'display', 'overlays', 'navigation',
 ]);
 
 const FONT = 'Inter';
@@ -41,6 +41,7 @@ const PAGE_HEIGHTS = Object.freeze({
   controls: Object.freeze({ wide: 1440, mid: 1562, narrow: 1887, tiny: 2073 }),
   effects: Object.freeze({ wide: 2117, mid: 3056, narrow: 3528, tiny: 4061 }),
   forms: Object.freeze({ wide: 1063, mid: 1125, narrow: 1165, tiny: 1165 }),
+  'color-picker': Object.freeze({ wide: 686, mid: 748, narrow: 808, tiny: 808 }),
   search: Object.freeze({ wide: 450, mid: 532, narrow: 590, tiny: 648 }),
   dropzone: Object.freeze({ wide: 898, mid: 1000, narrow: 1058, tiny: 1140 }),
   selection: Object.freeze({ wide: 460, mid: 608, narrow: 712, tiny: 784 }),
@@ -770,6 +771,38 @@ function renderForms(data, contentWidth, pageWidth, pageHeight) {
     ], FOOTER);
 }
 
+function renderColorPicker(data, contentWidth, pageWidth, pageHeight) {
+  const color = typeof data.cultColor === 'string' ? data.cultColor : '#FF3B30';
+  const fieldState = galleryFieldState(data, 'cult-color-input');
+  const field = galleryField(data, 'cult-color-input');
+  const draft = typeof fieldState.display === 'string' ? fieldState.display
+    : typeof fieldState.value === 'string' ? fieldState.value : color;
+  const open = data.cultColorOpen !== false;
+  const picker = CultColorPicker.render({
+    key: 'cultg:color-picker:open', color, open,
+    inputValue: draft, inputFocused: field.focused, inputCaretOffset: field.caretOffset,
+    inputSelectionStart: field.selectionStart, inputSelectionEnd: field.selectionEnd,
+    inputScrollOffset: field.scrollOffset, inputCompositionStart: field.compositionStart,
+    inputCompositionWidth: field.compositionWidth,
+    onToggle: 'lab:cult:color:toggle', onChange: 'lab:cult:color:area',
+    onHueChange: 'lab:cult:color:hue', onInputFocus: field.onClick,
+    presetActionPrefix: 'lab:cult:color:preset:',
+  });
+  const closed = CultColorPicker.render({
+    key: 'cultg:color-picker:closed', color: '#007AFF', inputValue: '#007AFF',
+    open: false, onToggle: 'lab:cult:color:toggle',
+  });
+  return pageShell('color-picker', 'Cult UI - Color Picker',
+    'ColorPicker ports the source trigger, saturation/lightness area, hue track, hex/HSL input, preview swatch and twelve presets on native controls.',
+    contentWidth, pageWidth, pageHeight, [
+      section('cultg:color-picker:demo', 'ColorPicker',
+        'Open panel and closed trigger; the host owns open, draft, focus and pointer geometry through action props.',
+        contentWidth, [
+          row('cultg:color-picker:showcase', contentWidth, [picker, closed], { align: 'start', gap: 24, lineGap: 20 }),
+        ]),
+    ], FOOTER);
+}
+
 function renderSearch(data, contentWidth, pageWidth, pageHeight) {
   const searchWidth = Math.min(672, contentWidth);
   const loading = data.cultSearchLoading === true;
@@ -1122,6 +1155,8 @@ export function renderCultGallery(data, width, page) {
     detail = renderEffects(data, contentWidth, pageWidth, pageHeight);
   } else if (activePage === 'forms') {
     detail = renderForms(data, contentWidth, pageWidth, pageHeight);
+  } else if (activePage === 'color-picker') {
+    detail = renderColorPicker(data, contentWidth, pageWidth, pageHeight);
   } else if (activePage === 'search') {
     detail = renderSearch(data, contentWidth, pageWidth, pageHeight);
   } else if (activePage === 'dropzone') {

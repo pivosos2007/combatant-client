@@ -7,9 +7,7 @@
 
 package combatant.client.features.gui.preview;
 
-import combatant.client.features.gui.clickgui.settings.Setting;
 import combatant.client.render.engine.renderer.ui.context.UiDrawContext;
-import java.util.List;
 
 public interface VisualPreviewProvider {
     String id();
@@ -23,10 +21,6 @@ public interface VisualPreviewProvider {
 
     default VisualPreviewInteractionProfile interactionProfile() {
         return VisualPreviewInteractionProfile.fromLegacy(controlMode());
-    }
-
-    default List<Setting> settings() {
-        return List.of();
     }
 
     default float initialZoom() {

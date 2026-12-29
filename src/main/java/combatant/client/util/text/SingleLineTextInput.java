@@ -196,6 +196,16 @@ public final class SingleLineTextInput implements CombatantTextInputTarget {
         if (caretLayout == null || !displayed().equals(laidOutText)) refreshCarets();
     }
 
+    public float caretOffset() {
+        ensureCarets();
+        return caretLayout.position(cursor(), leadingAffinity);
+    }
+
+    public float characterOffset(int index) {
+        ensureCarets();
+        return pos(index);
+    }
+
     private float pos(int index) {
         return caretLayout.position(Math.max(0, Math.min(index, text().length())));
     }

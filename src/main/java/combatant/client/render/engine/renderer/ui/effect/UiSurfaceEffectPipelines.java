@@ -140,7 +140,7 @@ public final class UiSurfaceEffectPipelines {
                 to.combatant$setContract(from.combatant$getContract());
                 to.combatant$setLineSmooth(from.combatant$getLineSmooth());
             }
-            registry.registerNative(this, metadata);
+            registry.registerPipeline(this, metadata);
         }
     }
 }

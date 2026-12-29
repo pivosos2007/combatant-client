@@ -23,7 +23,7 @@ import combatant.client.mixininterface.IVulkanCommandEncoderAccess;
 import combatant.client.render.engine.rhi.GpuMeshHandle;
 import combatant.client.render.engine.rhi.RhiCapabilities;
 import combatant.client.render.engine.rhi.RhiStats;
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.rhi.upload.DynamicMeshWrites;
 import combatant.client.render.engine.rhi.backend.vulkan.VulkanShaderCache;
 import combatant.client.render.engine.rhi.shader.*;
@@ -53,7 +53,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
     private static final int DESCRIPTOR_SETS_PER_POOL = 64;
 
     private final RhiStats stats;
-    private final VulkanNativeShaderCompiler compiler = new VulkanNativeShaderCompiler();
+    private final VulkanShaderCompiler compiler = new VulkanShaderCompiler();
     private final Map<DescriptorPoolKey, DescriptorPoolBatch> descriptorPools = new HashMap<>();
     private long descriptorSubmitIndex = Long.MIN_VALUE;
     private volatile boolean closed;
@@ -67,12 +67,12 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
     public EnumSet<RhiShaderStage> stages() {
         EnumSet<RhiShaderStage> stages = EnumSet.of(RhiShaderStage.VERTEX, RhiShaderStage.FRAGMENT);
         RhiCapabilities capabilities = RhiCapabilities.current();
-        if (capabilities.nativeComputeSubmission()) stages.add(RhiShaderStage.COMPUTE);
-        if (capabilities.nativeTessellationSubmission()) {
+        if (capabilities.computeSubmission()) stages.add(RhiShaderStage.COMPUTE);
+        if (capabilities.tessellationSubmission()) {
             stages.add(RhiShaderStage.TESS_CONTROL);
             stages.add(RhiShaderStage.TESS_EVALUATION);
         }
-        if (capabilities.nativeGeometrySubmission()) stages.add(RhiShaderStage.GEOMETRY);
+        if (capabilities.geometrySubmission()) stages.add(RhiShaderStage.GEOMETRY);
         return stages;
     }
 
@@ -141,10 +141,11 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         return graphicsLimits().tables();
     }
 
-    private void validateUniformRanges(List<NativeUniformBinding> uniforms) {
+    private void validateUniformRanges(List<PipelineUniformBinding> uniforms) {
         if (uniforms.isEmpty()) return;
         GraphicsLimits limits = graphicsLimits();
-        for (NativeUniformBinding binding : uniforms) {
+        for (int i = 0, n = uniforms.size(); i < n; i++) {
+            PipelineUniformBinding binding = uniforms.get(i);
             binding.validateRange(limits.uniformAlignment(), limits.maxUniformRange());
             if (!(binding.slice().buffer() instanceof VulkanGpuBuffer))
                 throw new IllegalArgumentException("Uniform buffer belongs to another Vulkan backend");
@@ -281,7 +282,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
     public RhiComputePipeline createComputePipeline(ComputePipelineDescriptor descriptor) {
         requireOpen();
         if (descriptor == null) throw new IllegalArgumentException("descriptor");
-        if (!RhiCapabilities.current().nativeComputeSubmission()) {
+        if (!RhiCapabilities.current().computeSubmission()) {
             throw new UnsupportedOperationException("Native Vulkan compute submission is unavailable");
         }
         if (descriptor.resources().count(ShaderResourceKind.UNIFORM_BUFFER) != 0)
@@ -291,7 +292,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         IVulkanBackendInfo backend = requireBackend();
         VulkanDevice ownerDevice = requireMojangDevice(backend);
         VkDevice device = backend.combatant$vkDevice();
-        String source = CombatantShaderSources.loadNativeStage(
+        String source = CombatantShaderSources.loadStage(
                 Minecraft.getInstance().getResourceManager(), descriptor.shader(), CombatantShaderSources.COMPUTE_EXTENSION);
         ByteBuffer spirv = compiler.compile(descriptor.shader().toString(), source, shaderc_compute_shader);
         long shaderModule = 0L;
@@ -332,22 +333,22 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
 
     @Override
     public RhiPatchPipeline createPatchPipeline(PatchPipelineDescriptor descriptor) {
-        return createNativeGraphicsPipeline(descriptor);
+        return createGraphicsPipeline(descriptor);
     }
 
     @Override
     public RhiMeshPipeline createMeshPipeline(MeshPipelineDescriptor descriptor) {
-        return createNativeGraphicsPipeline(descriptor);
+        return createGraphicsPipeline(descriptor);
     }
 
-    private VulkanPatchPipeline createNativeGraphicsPipeline(NativeGraphicsDescriptor descriptor) {
+    private VulkanPatchPipeline createGraphicsPipeline(GraphicsPipelineDescriptor descriptor) {
         requireOpen();
         if (descriptor == null) throw new IllegalArgumentException("descriptor");
         RhiCapabilities capabilities = RhiCapabilities.current();
-        if (descriptor.controlPoints() > 0 && !capabilities.nativeTessellationSubmission()) {
+        if (descriptor.controlPoints() > 0 && !capabilities.tessellationSubmission()) {
             throw new UnsupportedOperationException("Native Vulkan tessellation submission is unavailable");
         }
-        if (descriptor.geometryShader() != null && !capabilities.nativeGeometrySubmission()) {
+        if (descriptor.geometryShader() != null && !capabilities.geometrySubmission()) {
             throw new UnsupportedOperationException("Patch pipeline requests geometry stage but Vulkan geometry shaders are unavailable");
         }
         validateResourceLayout(descriptor.resources(), "Vulkan patch");
@@ -399,7 +400,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                         .pName(stack.UTF8("main"));
             }
 
-            var format = descriptor.vertexLayout().nativeFormat();
+            var format = descriptor.vertexLayout().vertexFormat();
             var elements = format.getElements();
             VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(elements.size(), stack);
             for (int i = 0; i < elements.size(); i++) {
@@ -456,7 +457,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                     .sType$Default()
                     .pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
 
-            renderPass = createNativeRenderPass(device, descriptor, stack);
+            renderPass = createRenderPass(device, descriptor, stack);
             VkGraphicsPipelineCreateInfo.Buffer pipelineInfo = VkGraphicsPipelineCreateInfo.calloc(1, stack);
             pipelineInfo.get(0).sType$Default()
                     .pStages(stageInfos)
@@ -629,7 +630,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                     + pipeline.descriptor.colorFormats().size() + " draw=" + colors.size());
         }
         VulkanGpuTextureView color0 = colors.get(0);
-        NativeDrawScissor clip = command.scissor() == null ? null
+        DrawScissor clip = command.scissor() == null ? null
                 : command.scissor().intersectTarget(color0.getWidth(0), color0.getHeight(0));
         VulkanGpuTextureView depth = null;
         if (command.depthAttachment() != null) {
@@ -646,8 +647,8 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                 command.sampledVolumes(), command.uniformBindings());
         validateUniformRanges(command.uniformBindings());
         if (depth == null && colors.size() == 1 && command.indirectCommands() == null) {
-            for (SampledTextureBinding binding : sampled) {
-                if (binding.texture().texture() == color0.texture())
+            for (int si = 0, sn = sampled.size(); si < sn; si++) {
+                if (sampled.get(si).texture().texture() == color0.texture())
                     throw new IllegalArgumentException("Native draw samples its color attachment");
             }
         }
@@ -661,7 +662,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
             throw new IllegalArgumentException("Patch mesh is not backed by Mojang VulkanGpuBuffer objects");
         }
         if (mesh.vertexStride() > 0
-                && mesh.vertexStride() != pipeline.descriptor.vertexLayout().nativeFormat().getVertexSize()) {
+                && mesh.vertexStride() != pipeline.descriptor.vertexLayout().vertexFormat().getVertexSize()) {
             throw new IllegalArgumentException("Patch mesh stride does not match pipeline vertex layout");
         }
 
@@ -817,14 +818,14 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
             source = CombatantShaderSources.load(Minecraft.getInstance().getResourceManager(), shader,
                     com.mojang.renderpearl.api.pipeline.ShaderType.FRAGMENT);
         } else {
-            source = CombatantShaderSources.loadNativeStage(Minecraft.getInstance().getResourceManager(), shader, extension);
+            source = CombatantShaderSources.loadStage(Minecraft.getInstance().getResourceManager(), shader, extension);
         }
         ByteBuffer spirv = compiler.compile(shader.toString(), source, shadercKind);
         long module = createShaderModule(device, spirv, stack, shader.toString());
         return new StageModule(vkStage, module, spirv);
     }
 
-    private static long createNativeRenderPass(VkDevice device, NativeGraphicsDescriptor descriptor, MemoryStack stack) {
+    private static long createRenderPass(VkDevice device, GraphicsPipelineDescriptor descriptor, MemoryStack stack) {
         int colorCount = descriptor.colorFormats().size();
         boolean depthEnabled = descriptor.depthMode() != AdvancedDepthMode.DISABLED;
         if (colorCount == 0) throw new IllegalArgumentException("Native Vulkan patch pipeline requires a color attachment");
@@ -953,7 +954,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                                          List<StorageImageBinding> images,
                                          List<StorageVolumeBinding> volumes,
                                          List<SampledVolumeBinding> sampledVolumes,
-                                         List<NativeUniformBinding> uniforms,
+                                         List<PipelineUniformBinding> uniforms,
                                          String label) {
         if (descriptorSetLayout == 0L) return;
 
@@ -966,7 +967,8 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
             int write = 0;
             long storageAlignment = storageBufferOffsetAlignment();
             long maxStorageRange = maxStorageBufferRange();
-            for (StorageBinding binding : buffers) {
+            for (int bi = 0, bn = buffers.size(); bi < bn; bi++) {
+                StorageBinding binding = buffers.get(bi);
                 if (!(binding.buffer() instanceof VulkanStorageBuffer buffer)) {
                     throw new IllegalArgumentException("Storage binding does not belong to the active Vulkan backend");
                 }
@@ -988,7 +990,8 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                         .descriptorCount(1)
                         .pBufferInfo(info);
             }
-            for (NativeUniformBinding binding : uniforms) {
+            for (int ui = 0, un = uniforms.size(); ui < un; ui++) {
+                PipelineUniformBinding binding = uniforms.get(ui);
                 var slice = binding.slice();
                 VkDescriptorBufferInfo.Buffer info = VkDescriptorBufferInfo.calloc(1, stack);
                 info.get(0).buffer(((VulkanGpuBuffer) slice.buffer()).vkBuffer())
@@ -1000,7 +1003,8 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                         .descriptorCount(1)
                         .pBufferInfo(info);
             }
-            for (SampledTextureBinding binding : sampled) {
+            for (int si = 0, sn = sampled.size(); si < sn; si++) {
+                SampledTextureBinding binding = sampled.get(si);
                 if (!(binding.texture() instanceof VulkanGpuTextureView texture) || texture.isClosed()) {
                     GpuTextureView supplied = binding.texture();
                     Object suppliedTexture = supplied != null ? supplied.texture() : null;
@@ -1026,7 +1030,8 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                         .descriptorCount(1)
                         .pImageInfo(info);
             }
-            for (SampledVolumeBinding binding : sampledVolumes) {
+            for (int svi = 0, svn = sampledVolumes.size(); svi < svn; svi++) {
+                SampledVolumeBinding binding = sampledVolumes.get(svi);
                 if (!(binding.view().volume() instanceof VulkanStorageVolume volume)) {
                     throw new RhiResourceOwnershipException("Sampled volume does not belong to the active Vulkan backend: binding="
                             + binding.binding());
@@ -1048,7 +1053,8 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                         .descriptorCount(1)
                         .pImageInfo(info);
             }
-            for (StorageImageBinding binding : images) {
+            for (int ii = 0, in = images.size(); ii < in; ii++) {
+                StorageImageBinding binding = images.get(ii);
                 if (!(binding.image().storageView(binding.mipLevel()) instanceof VulkanGpuTextureView texture) || texture.isClosed()) {
                     throw new IllegalArgumentException("Storage image does not belong to the active Vulkan backend");
                 }
@@ -1063,7 +1069,8 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
                         .descriptorCount(1)
                         .pImageInfo(info);
             }
-            for (StorageVolumeBinding binding : volumes) {
+            for (int vi = 0, vn = volumes.size(); vi < vn; vi++) {
+                StorageVolumeBinding binding = volumes.get(vi);
                 if (!(binding.volume() instanceof VulkanStorageVolume volume)) {
                     throw new IllegalArgumentException("Storage volume does not belong to the active Vulkan backend");
                 }
@@ -1211,7 +1218,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
         }
     }
 
-    private static void validatePatchTarget(NativeGraphicsDescriptor descriptor,
+    private static void validatePatchTarget(GraphicsPipelineDescriptor descriptor,
                                             List<VulkanGpuTextureView> colors,
                                             VulkanGpuTextureView depth) {
         if (colors.size() != descriptor.colorFormats().size()) {
@@ -1423,7 +1430,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
     private static final class VulkanPatchPipeline implements RhiMeshPipeline {
         private final VulkanDevice ownerDevice;
         private final VkDevice device;
-        private final NativeGraphicsDescriptor descriptor;
+        private final GraphicsPipelineDescriptor descriptor;
         private final long descriptorSetLayout;
         private final long pipelineLayout;
         private final long pipeline;
@@ -1432,7 +1439,7 @@ final class VulkanAdvancedShaderBackend implements AdvancedShaderBackend {
 
         private VulkanPatchPipeline(VulkanDevice ownerDevice,
                                     VkDevice device,
-                                    NativeGraphicsDescriptor descriptor,
+                                    GraphicsPipelineDescriptor descriptor,
                                     long descriptorSetLayout,
                                     long pipelineLayout,
                                     long pipeline,

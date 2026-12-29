@@ -45,8 +45,10 @@ final class CultHaloShaderCompileTest {
                         vulkan ? shaderc_env_version_vulkan_1_2 : shaderc_env_version_opengl_4_5);
                 for (String name : new String[]{"ui/effects/ui_halo_glow_batch.frag",
                         "ui/effects/ui_grid_beam_batch.frag", "ui/effects/ui_metal_fx_batch.frag",
+                        "ui/geometry/rounded_rect_stroke_angular_batch.frag",
                         "common/geometry/pos_local_color_rect_params5.vert",
-                        "common/geometry/pos_local_color_rect_params7_generic.vert"}) {
+                        "common/geometry/pos_local_color_rect_params7_generic.vert",
+                        "common/geometry/pos_local_color_rect_params3_palette4.vert"}) {
                     for (int variant = 0; variant < (name.endsWith(".frag") ? 2 : 1); variant++) {
                         Identifier id = Identifier.fromNamespaceAndPath("combatant", "shaders/" + name);
                         if ((variant & 1) != 0) id = CombatantShaderSources.analyticClipVariantId(id);

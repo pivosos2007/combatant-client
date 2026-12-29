@@ -15,7 +15,7 @@ public interface UiControlLifecycle {
     /** Text admission is distinct from keyboard activation. */
     default boolean textEnabled() { return false; }
     /** Optional native scalar editor policy. Null preserves the existing authored input route. */
-    default UiNativeTextEditorSpec nativeTextEditor() { return null; }
+    default UiTextEditorSpec nativeTextEditor() { return null; }
     /** Optional primary press recognizer; null preserves immediate drag and ordinary click. */
     default UiPointerGesture.Policy pointerGesturePolicy() { return null; }
     /** An opted-in gesture must not supersede a pending transaction. */

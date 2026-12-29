@@ -10,10 +10,6 @@ package combatant.client.mixins;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.sugar.Local;
-import combatant.client.features.gui.clickgui.ClickGuiEditorScreen;
-import combatant.client.features.gui.clickgui.ClickGuiPickerScreen;
-import combatant.client.features.gui.clickgui.ClickGuiRenderer;
-import combatant.client.features.gui.clickgui.ClickGuiScreen;
 import combatant.client.features.gui.hud.nondraggable.impl.CustomBar;
 import combatant.client.features.gui.hud.nondraggable.impl.BetterTooltips;
 import combatant.client.features.gui.hud.nondraggable.impl.DebugHudReplacement;
@@ -21,8 +17,6 @@ import combatant.client.features.gui.hud.nondraggable.impl.DynamicIsland;
 import combatant.client.features.gui.preview.VisualPreviewRenderer;
 import combatant.client.features.gui.preview.VisualPreviewRuntime;
 import combatant.client.features.gui.preview.VisualPreviewScreen;
-import combatant.client.features.module.ModuleManager;
-import combatant.client.features.module.modules.misc.ClickGui;
 import combatant.client.render.engine.core.CombatantRenderSystem;
 import combatant.client.render.engine.core.RenderPhase;
 import combatant.client.render.engine.core.RenderPhaseScope;
@@ -73,40 +67,6 @@ public abstract class GuiMixin {
         }
     }
 
-    @Inject(method = "setScreen", at = @At("HEAD"))
-    private void combatant$closeClickGuiOnScreen(Screen screen, CallbackInfo ci) {
-        if (!ModuleManager.isEnabled("clickgui")) {
-            return;
-        }
-
-        // A real replacement screen (especially DeathScreen) must always win over ClickGUI input.
-        // Keeping the module alive while waiting for a bind makes MouseMixin consume that screen's
-        // clicks, including the respawn button.
-        if (ClickGuiRenderer.waitingForKey && screen == null) {
-            return;
-        }
-
-        if (screen instanceof ClickGuiScreen
-                || screen instanceof ClickGuiPickerScreen
-                || screen instanceof ClickGuiEditorScreen
-                || screen instanceof VisualPreviewScreen) {
-            return;
-        }
-
-        if (screen != null) {
-            ClickGui.setSuppressScreenClose(true);
-            try {
-                ModuleManager.setEnabled("clickgui", false);
-            } finally {
-                ClickGui.setSuppressScreenClose(false);
-                // Gui#setScreen replaces one non-null screen with another, so vanilla assumes the
-                // cursor is already released. ClickGUI's immediate shutdown disables it; restore
-                // the normal screen cursor explicitly for DeathScreen and every other GUI.
-                ClickGuiRenderer.ensureCursorShown();
-            }
-        }
-    }
-
     @Inject(method = "extractRenderState", at = @At("HEAD"))
     private void combatant$beginDebugHudFrame(DeltaTracker tickCounter, boolean renderLevel,
                                              boolean renderScreens, CallbackInfo ci) {
@@ -130,9 +90,6 @@ public abstract class GuiMixin {
         combatant$extractCustomBarHeads(drawContext, tickCounter);
         VisualPreviewRenderer.renderTopLayer(drawContext, tickCounter.getGameTimeDeltaTicks());
         DynamicIsland.renderScreenOverlay(drawContext, tickCounter.getGameTimeDeltaTicks());
-        if (!VisualPreviewRuntime.isActive()) {
-            ClickGuiRenderer.renderTopLayer(drawContext, tickCounter.getGameTimeDeltaTicks());
-        }
         DebugHudReplacement.renderTopLayer(drawContext);
         BetterTooltips.extractFoodTooltip(drawContext);
     }

@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
 final class CultHaloLayoutTest {
     private static Path repo() { return Path.of("").toAbsolutePath(); }
 
-    private static Map<UiScriptModuleId, String> sources(boolean devOverlay) throws Exception {
+    static Map<UiScriptModuleId, String> sources(boolean devOverlay) throws Exception {
         Map<UiScriptModuleId, String> map = new HashMap<>();
         for (String root : devOverlay
                 ? new String[]{"src/main/resources/assets/combatant/ui/api", "src/dev/resources/assets/combatant/ui/api"}
@@ -47,7 +47,7 @@ final class CultHaloLayoutTest {
         return map;
     }
 
-    private static TextRenderer fakeFont() {
+    static TextRenderer fakeFont() {
         final float[] size = {14f};
         return (TextRenderer) java.lang.reflect.Proxy.newProxyInstance(
                 TextRenderer.class.getClassLoader(), new Class<?>[]{TextRenderer.class},
@@ -69,7 +69,7 @@ final class CultHaloLayoutTest {
 
     private static float textWidth(String text, float size) { return text.length() * size * 0.55f; }
 
-    private static UiNode find(UiNode root, String key) {
+    static UiNode find(UiNode root, String key) {
         if (key.equals(root.key())) return root;
         for (UiNode child : root.children()) {
             UiNode found = find(child, key);
@@ -853,6 +853,7 @@ final class CultHaloLayoutTest {
                 {"forms", "cultg:input:value", "cultg:input:empty", "cultg:input:invalid",
                         "cultg:input:disabled", "cultg:textarea:value", "cultg:textarea:disabled",
                         "cultg:field:email"},
+                {"color-picker", "cultg:color-picker:open", "cultg:color-picker:closed"},
                 {"search", "cultg:search:field", "cultg:btn:search-run", "cultg:btn:search-fill",
                         "cultg:btn:search-clear"},
                 {"dropzone", "cultg:dropzone", "cultg:btn:drop-pick", "cultg:btn:drop-drag",
@@ -931,7 +932,7 @@ final class CultHaloLayoutTest {
 
     @Test
     void haloGalleryStaysInsideExplicitExtentAcrossNarrowWidths() throws Exception {
-        String[] pages = {"actions", "controls", "effects", "forms", "search", "dropzone", "selection", "display", "overlays", "navigation"};
+        String[] pages = {"actions", "controls", "effects", "forms", "color-picker", "search", "dropzone", "selection", "display", "overlays", "navigation"};
         StringBuilder mismatches = new StringBuilder();
         for (String pageName : pages) {
             for (float pageWidth : new float[]{300f, 360f, 520f, 600f, 900f}) {

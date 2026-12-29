@@ -7,7 +7,7 @@
 
 package combatant.client.features.gui.hud.draggable;
 
-import combatant.client.render.engine.rhi.scissor.NativeDrawScissor;
+import combatant.client.render.engine.rhi.scissor.DrawScissor;
 import combatant.client.render.engine.ui.geometry.UiRect;
 import org.junit.jupiter.api.Test;
 
@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class HudDragWaveRegionTest {
     @Test
     void localizesRingAroundDraggedWidget() {
-        NativeDrawScissor region = HudDragWaveRegion.resolve(
+        DrawScissor region = HudDragWaveRegion.resolve(
                 UiRect.of(860f, 490f, 200f, 100f), 1920f, 1080f,
                 1920, 1080, 0.5f, 0.2f, 0.08f);
         assertNotNull(region);
@@ -31,7 +31,7 @@ final class HudDragWaveRegionTest {
 
     @Test
     void mapsLogicalCenterToScaledTargetAndClipsEdges() {
-        NativeDrawScissor region = HudDragWaveRegion.resolve(
+        DrawScissor region = HudDragWaveRegion.resolve(
                 UiRect.of(200f, 200f, 200f, 100f), 1920f, 1080f,
                 960, 540, 0.5f, 0.2f, 0.08f);
         assertNotNull(region);
@@ -43,7 +43,7 @@ final class HudDragWaveRegionTest {
 
     @Test
     void offscreenRingReturnsEmptyRegion() {
-        NativeDrawScissor region = HudDragWaveRegion.resolve(
+        DrawScissor region = HudDragWaveRegion.resolve(
                 UiRect.of(-5000f, -5000f, 10f, 10f), 1920f, 1080f,
                 1920, 1080, 0.5f, 0.2f, 0.08f);
         assertNotNull(region);
@@ -76,10 +76,10 @@ final class HudDragWaveRegionTest {
 
     @Test
     void phaseAndWobbleExpandTheConservativeExtent() {
-        NativeDrawScissor early = HudDragWaveRegion.resolve(
+        DrawScissor early = HudDragWaveRegion.resolve(
                 UiRect.of(860f, 490f, 200f, 100f), 1920f, 1080f,
                 1920, 1080, 0.1f, 0.2f, 0.08f);
-        NativeDrawScissor late = HudDragWaveRegion.resolve(
+        DrawScissor late = HudDragWaveRegion.resolve(
                 UiRect.of(860f, 490f, 200f, 100f), 1920f, 1080f,
                 1920, 1080, 0.9f, 0.2f, 0.08f);
         assertNotNull(early);

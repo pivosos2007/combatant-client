@@ -7,10 +7,6 @@
 
 package combatant.client.runtime.error;
 
-import combatant.client.config.model.SettingFailure;
-import combatant.client.config.values.BooleanValue;
-import combatant.client.features.gui.clickgui.settings.Setting;
-import combatant.client.features.gui.clickgui.settings.SettingIsolation;
 import combatant.client.runtime.OwnerScope;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -178,33 +174,4 @@ final class ErrorHandlingAndScopeTest {
         }
     }
 
-    @Test
-    void settingFailureKeysOnValueAndSurvivesRecreation() {
-        BooleanValue value = new BooleanValue("flag", false);
-        Setting first = testSetting(value);
-        SettingFailure.report(value, "write", new RuntimeException("boom"));
-        ErrorHandler.quarantine(value);
-        assertNotNull(ErrorHandler.failure(value));
-        assertNull(ErrorHandler.failure(first));
-        assertTrue(SettingIsolation.settingBlocked(first));
-        Setting recreated = testSetting(value);
-        assertTrue(SettingIsolation.settingBlocked(recreated));
-        assertNotNull(SettingIsolation.settingFailure(recreated));
-        AtomicBoolean ran = new AtomicBoolean();
-        assertFalse(SettingIsolation.runSetting(recreated, "click", () -> ran.set(true)));
-        assertFalse(ran.get());
-        assertTrue(SettingFailure.retry(value, () -> {
-            value.set(true);
-            return true;
-        }));
-        assertFalse(SettingIsolation.settingBlocked(recreated));
-    }
-
-    private static Setting testSetting(BooleanValue value) {
-        return new Setting("flag", value) {
-            @Override public void render(float x, float y, float width, float mouseX, float mouseY) { }
-            @Override public void mouseClicked(double mx, double my, int button) { }
-            @Override public float getHeight() { return 12f; }
-        };
-    }
 }

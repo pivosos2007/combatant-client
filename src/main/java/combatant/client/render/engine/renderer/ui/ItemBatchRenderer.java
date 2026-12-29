@@ -1132,7 +1132,7 @@ public final class ItemBatchRenderer {
         if (!UiSceneResources.isLive(mainView)) return false;
         uiUnderlayView = RhiColorReplay.distinctTarget(mainView, uiUnderlayView);
         if (clip.usesAnalyticPipeline()) {
-            if (UiNativeClip.drawItemOverlay(CombatantRenderSystem.rhi(), pipeline, mesh,
+            if (UiDrawTransport.drawItemOverlay(CombatantRenderSystem.rhi(), pipeline, mesh,
                     mainView, uiUnderlayView, clip, scissorSnapshot, effects)) return true;
             pipeline = itemOverlayClipPipeline(pipeline);
             uiBatchUniform = true;

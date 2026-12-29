@@ -1185,13 +1185,10 @@ public final class UiRuntime {
             ObjectArrayList<UiNode> nodes = nodesByKey.get(key);
             validatePatchTarget(key, nodes, "props");
             if (nodes == null || nodes.isEmpty()) continue;
-            for (UiNode node : nodes) {
-                // Check the small set of layout dependencies BEFORE mutating the
-                // runtime-owned prop slots. No per-frame props/map allocation.
-                boolean geometryChanged = !propPatchRequiresLayout
-                        && UiPropLayoutDependency.requiresLayout(node.type(), node.props(), patch);
+            for (int i = 0, n = nodes.size(); i < n; i++) {
+                UiNode node = nodes.get(i);
                 if (node.patchProps(patch)) {
-                    if (geometryChanged) propPatchRequiresLayout = true;
+                    if (node.lastPatchChangedLayout()) propPatchRequiresLayout = true;
                     patched++;
                 }
             }
@@ -1208,7 +1205,8 @@ public final class UiRuntime {
             ObjectArrayList<UiNode> nodes = nodesByKey.get(key);
             validatePatchTarget(key, nodes, "bounds");
             if (nodes == null || nodes.isEmpty()) continue;
-            for (UiNode node : nodes) {
+            for (int i = 0, n = nodes.size(); i < n; i++) {
+                UiNode node = nodes.get(i);
                 if (!bounds.equals(node.bounds())) {
                     node.setBounds(bounds);
                     patched++;
@@ -1331,8 +1329,13 @@ public final class UiRuntime {
             children.add(resolveStyles(child, old, oldResolved));
         }
         children.trim();
+        var resolvedStyle = previous != null && resolved != null
+                && spec.style() == previous.style()
+                && spec.inlineStyle() == previous.inlineStyle()
+                && spec.styleClass().equals(previous.styleClass())
+                ? resolved.style() : styleResolver.resolve(spec);
         if (spec.isDetachedSnapshot()) {
-            return UiNodeSpec.fromDetachedSnapshot(spec.key(), spec.type(), spec.props(), styleResolver.resolve(spec),
+            return UiNodeSpec.fromDetachedSnapshot(spec.key(), spec.type(), spec.props(), resolvedStyle,
                     spec.styleClass(), UiInlineStyle.EMPTY,
                     spec.events(), spec.metadata(), children);
         }
@@ -1340,7 +1343,7 @@ public final class UiRuntime {
                 spec.key(),
                 spec.type(),
                 spec.props(),
-                styleResolver.resolve(spec),
+                resolvedStyle,
                 spec.styleClass(),
                 spec.events(),
                 spec.metadata(),

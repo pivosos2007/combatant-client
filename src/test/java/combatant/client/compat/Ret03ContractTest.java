@@ -14,7 +14,7 @@ import combatant.client.config.subsystem.FoodConfig;
 import combatant.client.config.subsystem.GearDiffSettings;
 import combatant.client.config.values.ConfigValue;
 import combatant.client.features.food.FoodDisplay;
-import combatant.client.features.gui.clickgui.layout.screen.settings.subsystem.FoodSettingsContributor;
+import combatant.client.features.gui.settings.FoodSettingsContributor;
 import combatant.client.runtime.ClientRuntime;
 import combatant.client.runtime.ClientRuntimeTestSupport;
 import combatant.client.runtime.error.FailureIsolation;

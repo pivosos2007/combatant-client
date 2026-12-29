@@ -7,6 +7,8 @@
 
 package combatant.client.features.gui.hud;
 
+import combatant.client.features.gui.hud.presentation.HudElementText;
+
 import combatant.client.addon.AddonManager;
 import combatant.client.config.ConfigObject;
 import combatant.client.config.profile.ConfigProfileCatalogs;
@@ -40,11 +42,13 @@ public final class HudProfileSource implements ClientServiceProvider, ConfigProf
         List<Owner> out = new ArrayList<>();
         for (DraggableHudElement widget : DraggableHudElementRegistry.getWidgets()) {
             String ownerId = AddonManager.draggableHudProfileOwnerId(widget.getId());
-            out.add(new Owner(ownerId, AddonManager.profileDisplayName(ownerId, widget.getTitle()), widget));
+            out.add(new Owner(ownerId, AddonManager.profileDisplayName(ownerId, HudElementText.title(widget)),
+                    HudElementConfigView.of(widget)));
         }
         for (AbstractHudElement element : StaticHudElementRegistry.getAll()) {
             String ownerId = AddonManager.staticHudProfileOwnerId(element.getId());
-            out.add(new Owner(ownerId, AddonManager.profileDisplayName(ownerId, element.getTitle()), element));
+            out.add(new Owner(ownerId, AddonManager.profileDisplayName(ownerId, HudElementText.title(element)),
+                    HudElementConfigView.of(element)));
         }
         return out;
     }
@@ -53,10 +57,12 @@ public final class HudProfileSource implements ClientServiceProvider, ConfigProf
     public ConfigObject resolveOwner(String ownerId) {
         if (ownerId == null) return null;
         if (ownerId.startsWith("hud.draggable:")) {
-            return DraggableHudElementRegistry.getById(ownerId.substring("hud.draggable:".length()));
+            return HudElementConfigView.of(
+                    DraggableHudElementRegistry.getById(ownerId.substring("hud.draggable:".length())));
         }
         if (ownerId.startsWith("hud.static:")) {
-            return StaticHudElementRegistry.getById(ownerId.substring("hud.static:".length()));
+            return HudElementConfigView.of(
+                    StaticHudElementRegistry.getById(ownerId.substring("hud.static:".length())));
         }
         return null;
     }

@@ -76,7 +76,7 @@ try {
   ok(CultCompactCard.prototype instanceof abstract.AbstractSurfaceComponent, 'compact card extends surface');
   ok(CultGridBeam.prototype instanceof abstract.AbstractSurfaceComponent, 'grid beam extends surface');
   ok(CultTextAnimate.prototype instanceof abstract.AbstractSurfaceComponent, 'text animate extends surface');
-  eq(Object.keys(cultKit).length, 30, 'thirty Cult kit elements');
+  eq(Object.keys(cultKit).length, 31, 'thirty-one Cult kit elements');
   for (const [name, value] of [
     ['MetalButton', CultMetalButton], ['MetalIconButton', CultMetalIconButton],
     ['CutoutCard', CultCutoutCard], ['CompactCard', CultCompactCard], ['GridBeam', CultGridBeam],
@@ -701,7 +701,7 @@ try {
   const { renderCultGallery, CULT_GALLERY_PAGES, CULT_GALLERY_GROUPS } = await import(
     new URL('kits/cult/gallery.js', stage.api));
   ok(CULT_GALLERY_PAGES.includes('effects'), 'gallery exposes effects page');
-  eq(CULT_GALLERY_PAGES.length, 10, 'ten gallery pages');
+  eq(CULT_GALLERY_PAGES.length, 11, 'eleven gallery pages');
   eq(CULT_GALLERY_GROUPS.length, 9, 'nine gallery groups');
   const effects = renderCultGallery({}, 1440, 'effects')[0];
   validateTree(effects, 'gallery-effects');
